@@ -58,7 +58,7 @@ fn hash(seed: vec3<u32>) -> vec4<f32> {
 fn grass_colour(colours: i32, local: vec3<i32>) -> vec3<f32> {
     let word = column_colours[u32(colours) + u32(local.z * 32 + local.x) * 3u];
     let c = unpack4x8unorm(word).rgb;
-    return select(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), c > vec3(0.04045));
+    return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
 }
 
 // How many of a block's blades still grow at a distance: all of them near, a quarter at

@@ -242,6 +242,31 @@ impl Look {
     }
 }
 
+/// Reusable cache storage for one coarser `LodGrid` level, keyed by a generation stamp so
+/// consecutive chunks never allocate or clear it.
+#[derive(Default)]
+struct LodGridBuf {
+    blocks: Vec<(u32, BlockId)>,
+    lights: Vec<(u32, u8)>,
+    generation: u32,
+}
+
+impl LodGridBuf {
+    fn prepare(&mut self, size: usize) -> u32 {
+        self.generation = self.generation.wrapping_add(1);
+        if self.generation == 0 {
+            self.blocks.fill((0, BlockId::AIR));
+            self.lights.fill((0, 0));
+            self.generation = 1;
+        }
+        if self.blocks.len() < size {
+            self.blocks.resize(size, (0, BlockId::AIR));
+            self.lights.resize(size, (0, 0));
+        }
+        self.generation
+    }
+}
+
 /// A chunk's working tables, kept per thread between chunks: allocating and clearing
 /// fresh ones cost as much as filling them.
 struct Scratch {
@@ -255,6 +280,19 @@ struct Scratch {
     joins: Joins,
     /// Leaf cells, as bit columns along x.
     leaves: Box<[[u64; P]; P]>,
+    /// Reusable caches for `detail == 2` and `detail == 4` LOD grids.
+    lod2: LodGridBuf,
+    lod4: LodGridBuf,
+    /// Reusable scratch for plant and model cell indices.
+    plants: Vec<usize>,
+    models: Vec<usize>,
+    /// Which optional tables the previous chunk wrote to, so `reset` skips clean ones.
+    dirty_opaque: bool,
+    dirty_cutout: bool,
+    dirty_translucent: bool,
+    dirty_leaves: bool,
+    dirty_hidden: bool,
+    dirty_single: bool,
     /// Every block's look, and the registry they were read from (its address and size).
     looks: Vec<Look>,
     registry: (usize, usize),
@@ -271,6 +309,16 @@ impl Default for Scratch {
             translucent: Axes::default(),
             joins: Joins::default(),
             leaves: Box::new([[0; P]; P]),
+            lod2: LodGridBuf::default(),
+            lod4: LodGridBuf::default(),
+            plants: Vec::new(),
+            models: Vec::new(),
+            dirty_opaque: true,
+            dirty_cutout: true,
+            dirty_translucent: true,
+            dirty_leaves: true,
+            dirty_hidden: true,
+            dirty_single: true,
             looks: Vec::new(),
             registry: (0, 0),
         }
@@ -278,13 +326,37 @@ impl Default for Scratch {
 }
 
 impl Scratch {
-    /// Clears the bit tables; every cell is written before it is read.
+    /// Clears the bit tables written by the previous chunk; every cell is written before it is read.
     fn reset(&mut self, registry: &BlockRegistry) {
         self.cells.resize(P * P * P, Cell::default());
-        for axes in [&mut self.occ, &mut self.walled, &mut self.opaque, &mut self.cutout, &mut self.translucent, &mut self.joins.hidden, &mut self.joins.single] {
-            axes.clear();
+        self.occ.clear();
+        self.walled.clear();
+        if self.dirty_opaque {
+            self.opaque.clear();
+            self.dirty_opaque = false;
         }
-        *self.leaves = [[0; P]; P];
+        if self.dirty_cutout {
+            self.cutout.clear();
+            self.dirty_cutout = false;
+        }
+        if self.dirty_translucent {
+            self.translucent.clear();
+            self.dirty_translucent = false;
+        }
+        if self.dirty_hidden {
+            self.joins.hidden.clear();
+            self.dirty_hidden = false;
+        }
+        if self.dirty_single {
+            self.joins.single.clear();
+            self.dirty_single = false;
+        }
+        if self.dirty_leaves {
+            *self.leaves = [[0; P]; P];
+            self.dirty_leaves = false;
+        }
+        self.plants.clear();
+        self.models.clear();
         let key = (registry as *const BlockRegistry as usize, registry.len());
         if self.registry != key {
             self.registry = key;
@@ -294,13 +366,33 @@ impl Scratch {
 }
 
 fn mesh_with(scratch: &mut Scratch, registry: &BlockRegistry, region: &LitRegion, column: &Column, cy: i32, detail: i32) -> ChunkMesh {
-    let Scratch { cells, occ, walled, opaque, cutout, translucent, joins, leaves, looks, .. } = scratch;
+    let Scratch {
+        cells,
+        occ,
+        walled,
+        opaque,
+        cutout,
+        translucent,
+        joins,
+        leaves,
+        lod2,
+        lod4,
+        plants,
+        models,
+        dirty_opaque,
+        dirty_cutout,
+        dirty_translucent,
+        dirty_leaves,
+        dirty_hidden,
+        dirty_single,
+        looks,
+        ..
+    } = scratch;
     let origin = IVec3::new(-1, cy * CHUNK_SIZE - 1, -1);
-    let mut plants = Vec::new();
-    let mut models = Vec::new();
-    let mut grids: Vec<LodGrid> =
-        LEVELS.into_iter().filter(|&level| level > 1).map(|level| LodGrid::new(looks, region, origin, level)).collect();
+    let mut grid2 = LodGrid::new(looks, region, origin, 2, lod2);
+    let mut grid4 = LodGrid::new(looks, region, origin, 4, lod4);
     let (mut occluding, mut grass) = (0, false);
+    let (mut has_opaque, mut has_cutout, mut has_translucent, mut has_leaves, mut has_hidden) = (false, false, false, false, false);
     // A row of nothing but air, in full detail, leaves only its light: no face, and no
     // bit in the tables (half of a chunk at the surface).
     let air = looks[BlockId::AIR.0 as usize];
@@ -315,17 +407,19 @@ fn mesh_with(scratch: &mut Scratch, registry: &BlockRegistry, region: &LitRegion
                 && let Some((blocks, lights)) = row
                 && blocks.iter().all(|block| block.is_air())
             {
+                let base = pidx(0, y, z);
                 for (x, &light) in lights.iter().enumerate() {
-                    cells[pidx(x, y, z)] = Cell { block: BlockId::AIR, occludes: false, shades: false, light, fluid: 0 };
+                    cells[base + x] = Cell { block: BlockId::AIR, occludes: false, shades: false, light, fluid: 0 };
                 }
                 continue;
             }
+            let z_side = z == 0 || z == P - 1;
+            let row_base = pidx(0, y, z);
             for x in 0..P {
                 let pos = origin + IVec3::new(x as i32, y as i32, z as i32);
                 let (block, light) = match row {
-                    Some(_) if detail > 1 => {
-                        grids.iter_mut().find(|grid| grid.detail == detail).expect("a grid for every coarser level").get(pos)
-                    }
+                    Some(_) if detail == 2 => grid2.get(pos),
+                    Some(_) if detail == 4 => grid4.get(pos),
                     Some((blocks, lights)) => (blocks[x], lights[x]),
                     None if world_y < 0 => (BlockId::AIR, 0),
                     None => (BlockId::AIR, MAX_LIGHT << 4),
@@ -342,20 +436,26 @@ fn mesh_with(scratch: &mut Scratch, registry: &BlockRegistry, region: &LitRegion
                 let mut shades = occludes || render == RenderKind::Leaves;
                 // A chunk beside this one may be drawn at another level of detail, so a
                 // border face is only hidden by a block every level shows there.
-                let side = x == 0 || x == P - 1 || z == 0 || z == P - 1;
+                let side = z_side || x == 0 || x == P - 1;
                 if side && occludes && let Some((blocks, _)) = row {
-                    for level in LEVELS.into_iter().filter(|&level| level != detail) {
-                        let other = match grids.iter_mut().find(|grid| grid.detail == level) {
-                            Some(grid) => grid.block(pos),
-                            None => blocks[x],
-                        };
-                        let other = looks[other.0 as usize];
+                    if detail != 1 {
+                        let other = looks[blocks[x].0 as usize];
+                        occludes &= other.occludes;
+                        shades &= other.occludes || other.render == RenderKind::Leaves;
+                    }
+                    if (occludes || shades) && detail != 2 {
+                        let other = looks[grid2.block(pos).0 as usize];
+                        occludes &= other.occludes;
+                        shades &= other.occludes || other.render == RenderKind::Leaves;
+                    }
+                    if (occludes || shades) && detail != 4 {
+                        let other = looks[grid4.block(pos).0 as usize];
                         occludes &= other.occludes;
                         shades &= other.occludes || other.render == RenderKind::Leaves;
                     }
                 }
                 let cell = Cell { block, occludes, shades, light, fluid: look.fluid };
-                cells[pidx(x, y, z)] = cell;
+                cells[row_base + x] = cell;
                 if occludes {
                     occ.set(x, y, z);
                     walled.set(x, y, z);
@@ -365,33 +465,54 @@ fn mesh_with(scratch: &mut Scratch, registry: &BlockRegistry, region: &LitRegion
                 }
                 grass |= look.grass_top;
                 match render {
-                    RenderKind::Opaque => opaque.set(x, y, z),
-                    RenderKind::Cutout => cutout.set(x, y, z),
+                    RenderKind::Opaque => {
+                        opaque.set(x, y, z);
+                        has_opaque = true;
+                    }
+                    RenderKind::Cutout => {
+                        cutout.set(x, y, z);
+                        has_cutout = true;
+                    }
                     RenderKind::Leaves => {
                         cutout.set(x, y, z);
                         leaves[y][z] |= 1 << x;
+                        has_cutout = true;
+                        has_leaves = true;
                     }
-                    RenderKind::Translucent => translucent.set(x, y, z),
-                    RenderKind::Plant if [x, y, z].iter().all(|c| (1..=S).contains(c)) => plants.push(pidx(x, y, z)),
-                    RenderKind::Model if [x, y, z].iter().all(|c| (1..=S).contains(c)) => models.push(pidx(x, y, z)),
+                    RenderKind::Translucent => {
+                        translucent.set(x, y, z);
+                        has_translucent = true;
+                    }
+                    RenderKind::Plant if x >= 1 && x <= S && y >= 1 && y <= S && z >= 1 && z <= S => plants.push(row_base + x),
+                    RenderKind::Model if x >= 1 && x <= S && y >= 1 && y <= S && z >= 1 && z <= S => models.push(row_base + x),
                     RenderKind::Plant | RenderKind::Model | RenderKind::Invisible => {}
                 }
                 if matches!(render, RenderKind::Cutout | RenderKind::Translucent) {
                     // Cells with a lower coordinate are already filled in.
                     let hidden = &mut joins.hidden;
-                    if x > 0 && cells[pidx(x - 1, y, z)].joins(&cell) {
+                    if x > 0 && cells[row_base + x - 1].joins(&cell) {
                         hidden.x[y][z] |= 1 << (x - 1);
+                        has_hidden = true;
                     }
                     if y > 0 && cells[pidx(x, y - 1, z)].joins(&cell) {
                         hidden.y[z][x] |= 1 << (y - 1);
+                        has_hidden = true;
                     }
                     if z > 0 && cells[pidx(x, y, z - 1)].joins(&cell) {
                         hidden.z[y][x] |= 1 << (z - 1);
+                        has_hidden = true;
                     }
                 }
             }
         }
     }
+    *dirty_opaque = has_opaque;
+    *dirty_cutout = has_cutout;
+    *dirty_translucent = has_translucent;
+    *dirty_leaves = has_leaves;
+    *dirty_hidden = has_hidden;
+    *dirty_single = false;
+
     // Buried in solid blocks on every side: nothing to draw.
     if occluding == P * P * P {
         return ChunkMesh { connectivity: Connectivity::NONE, ..Default::default() };
@@ -399,23 +520,35 @@ fn mesh_with(scratch: &mut Scratch, registry: &BlockRegistry, region: &LitRegion
     let (cells, occ, walled, opaque, cutout, translucent, joins, leaves) =
         (&*cells, &*occ, &*walled, &*opaque, &*cutout, &*translucent, joins, &**leaves);
 
-    join_leaves(leaves, occ, joins);
+    if has_leaves {
+        join_leaves(leaves, occ, joins);
+        *dirty_hidden = true;
+        *dirty_single = true;
+    }
 
     let mut mesher =
         Mesher { registry, looks, region, cells, chunk_y: cy * CHUNK_SIZE, detail, open_water: RefCell::default(), planes: [[0; S]; S], keys: [[0; S]; S] };
     let mut mesh = ChunkMesh { connectivity: Connectivity::compute(|x, y, z| cells[pidx(x + 1, y + 1, z + 1)].occludes), ..Default::default() };
     for face in Face::ALL {
-        mesher.mesh_faces(face, occ, opaque, joins, &mut mesh.opaque);
-        mesher.mesh_faces(face, occ, cutout, joins, &mut mesh.cutout);
-        mesher.mesh_faces(face, walled, translucent, joins, &mut mesh.translucent);
+        if has_opaque {
+            mesher.mesh_faces(face, occ, opaque, joins, &mut mesh.opaque);
+        }
+        if has_cutout {
+            mesher.mesh_faces(face, occ, cutout, joins, &mut mesh.cutout);
+        }
+        if has_translucent {
+            mesher.mesh_faces(face, walled, translucent, joins, &mut mesh.translucent);
+        }
     }
-    mesh.inner = split_inner(&mut mesh.cutout);
+    if has_leaves {
+        mesh.inner = split_inner(&mut mesh.cutout);
+    }
     // Shapes' quads after the cut-out cube faces they are drawn with, before the plants.
-    for i in models {
+    for &i in models.iter() {
         let local = IVec3::new((i % P) as i32, (i / (P * P)) as i32, (i / P % P) as i32) - 1;
-        emit_model(&mut mesh.cutout, registry, &cells, i, local);
+        emit_model(&mut mesh.cutout, registry, cells, i, local);
     }
-    for i in plants {
+    for &i in plants.iter() {
         let local = IVec3::new((i % P) as i32, (i / (P * P)) as i32, (i / P % P) as i32) - 1;
         emit_plant(&mut mesh.cutout, registry, column, &cells[i], local, cy * CHUNK_SIZE);
     }
@@ -425,13 +558,15 @@ fn mesh_with(scratch: &mut Scratch, registry: &BlockRegistry, region: &LitRegion
     if grass {
         mesh.blades = grass_tops(looks, cells);
     }
-    for (y, plane) in leaves.iter().enumerate().take(S + 1).skip(1) {
-        for (z, &bits) in plane.iter().enumerate().take(S + 1).skip(1) {
-            let mut row = bits & !1 & !(1 << (S + 1));
-            while row != 0 {
-                let x = row.trailing_zeros() as usize;
-                row &= row - 1;
-                emit_fringe(&mut mesh.fringe, registry, cells, IVec3::new(x as i32, y as i32, z as i32));
+    if has_leaves {
+        for (y, plane) in leaves.iter().enumerate().take(S + 1).skip(1) {
+            for (z, &bits) in plane.iter().enumerate().take(S + 1).skip(1) {
+                let mut row = bits & !1 & !(1 << (S + 1));
+                while row != 0 {
+                    let x = row.trailing_zeros() as usize;
+                    row &= row - 1;
+                    emit_fringe(&mut mesh.fringe, registry, cells, IVec3::new(x as i32, y as i32, z as i32));
+                }
             }
         }
     }
@@ -455,96 +590,141 @@ struct LodGrid<'a> {
     looks: &'a [Look],
     region: &'a LitRegion,
     detail: i32,
+    shift: u32,
     /// The grid's first group and first layer, and its width in groups.
     first: IVec2,
     bottom: i32,
     width: i32,
-    blocks: Vec<Option<BlockId>>,
-    lights: Vec<Option<u8>>,
+    generation: u32,
+    buf: &'a mut LodGridBuf,
 }
 
 impl<'a> LodGrid<'a> {
     /// A grid over the padded chunk whose first cell is `origin`.
-    fn new(looks: &'a [Look], region: &'a LitRegion, origin: IVec3, detail: i32) -> Self {
-        let group = |x: i32, z: i32| IVec2::new(x.div_euclid(detail), z.div_euclid(detail));
+    fn new(looks: &'a [Look], region: &'a LitRegion, origin: IVec3, detail: i32, buf: &'a mut LodGridBuf) -> Self {
+        let shift = detail.trailing_zeros();
+        let group = |x: i32, z: i32| IVec2::new(x >> shift, z >> shift);
         let first = group(origin.x, origin.z);
         let width = (group(origin.x + P as i32 - 1, origin.z + P as i32 - 1) - first).max_element() + 1;
         let size = (width * width) as usize * P;
-        Self { looks, region, detail, first, bottom: origin.y, width, blocks: vec![None; size], lights: vec![None; size] }
+        let generation = buf.prepare(size);
+        Self { looks, region, detail, shift, first, bottom: origin.y, width, generation, buf }
     }
 
+    #[inline]
     fn get(&mut self, pos: IVec3) -> (BlockId, u8) {
-        (self.block(pos), self.light(pos))
+        let (i, corner) = self.group(pos);
+        (self.block_at(i, corner), self.light_at(i, corner))
     }
 
     /// The cell's group (its index) and the group's first block in the layer.
+    #[inline]
     fn group(&self, pos: IVec3) -> (usize, IVec3) {
-        let group = IVec2::new(pos.x.div_euclid(self.detail), pos.z.div_euclid(self.detail));
-        let local = group - self.first;
-        let i = ((pos.y - self.bottom) * self.width * self.width + local.y * self.width + local.x) as usize;
-        (i, IVec3::new(group.x * self.detail, pos.y, group.y * self.detail))
+        let gx = pos.x >> self.shift;
+        let gz = pos.z >> self.shift;
+        let lx = gx - self.first.x;
+        let lz = gz - self.first.y;
+        let i = ((pos.y - self.bottom) * self.width * self.width + lz * self.width + lx) as usize;
+        (i, IVec3::new(gx << self.shift, pos.y, gz << self.shift))
     }
 
+    #[inline]
     fn block(&mut self, pos: IVec3) -> BlockId {
         let (i, corner) = self.group(pos);
-        if let Some(block) = self.blocks[i] {
-            return block;
+        self.block_at(i, corner)
+    }
+
+    fn block_at(&mut self, i: usize, corner: IVec3) -> BlockId {
+        let entry = self.buf.blocks[i];
+        if entry.0 == self.generation {
+            return entry.1;
         }
         // At most 16 distinct blocks in a group of 4×4.
-        let mut counts = [(BlockId::AIR, 0); 16];
-        let (mut distinct, mut solid) = (0, 0);
-        for dz in 0..self.detail {
-            for dx in 0..self.detail {
-                let Some(block) = self.region.block(corner + IVec3::new(dx, 0, dz)) else { continue };
-                if block.is_air() || matches!(self.looks[block.0 as usize].render, RenderKind::Plant | RenderKind::Invisible) {
-                    continue;
-                }
-                solid += 1;
-                match counts[..distinct].iter_mut().find(|(b, _)| *b == block) {
-                    Some((_, n)) => *n += 1,
-                    None => {
-                        counts[distinct] = (block, 1);
-                        distinct += 1;
+        let mut counts = [(BlockId::AIR, 0u8); 16];
+        let (mut distinct, mut solid) = (0usize, 0i32);
+        let mut has_opaque = false;
+        let detail = self.detail as usize;
+        if (0..WORLD_HEIGHT).contains(&corner.y) {
+            for dz in 0..self.detail {
+                let (row, _) = self.region.row(corner.x, corner.y, corner.z + dz, detail);
+                for &block in row {
+                    if block.is_air() {
+                        continue;
+                    }
+                    let render = self.looks[block.0 as usize].render;
+                    if matches!(render, RenderKind::Plant | RenderKind::Invisible) {
+                        continue;
+                    }
+                    has_opaque |= render == RenderKind::Opaque;
+                    solid += 1;
+                    match counts[..distinct].iter_mut().find(|(b, _)| *b == block) {
+                        Some((_, n)) => *n += 1,
+                        None => {
+                            counts[distinct] = (block, 1);
+                            distinct += 1;
+                        }
                     }
                 }
             }
         }
-        let block = if solid * 2 < self.detail * self.detail {
-            self.pillar(corner).unwrap_or(BlockId::AIR)
+        let block = if solid == 0 {
+            BlockId::AIR
+        } else if solid * 2 < self.detail * self.detail {
+            if has_opaque { self.pillar(corner).unwrap_or(BlockId::AIR) } else { BlockId::AIR }
         } else {
             counts[..distinct].iter().max_by_key(|&&(_, n)| n).map_or(BlockId::AIR, |&(block, _)| block)
         };
-        self.blocks[i] = Some(block);
+        self.buf.blocks[i] = (self.generation, block);
         block
     }
 
-    fn light(&mut self, pos: IVec3) -> u8 {
-        let (i, corner) = self.group(pos);
-        if let Some(light) = self.lights[i] {
-            return light;
+    fn light_at(&mut self, i: usize, corner: IVec3) -> u8 {
+        let entry = self.buf.lights[i];
+        if entry.0 == self.generation {
+            return entry.1;
         }
-        let (mut sky, mut torch) = (0, 0);
-        for dz in 0..self.detail {
-            for dx in 0..self.detail {
-                let light = self.region.light(corner + IVec3::new(dx, 0, dz));
-                sky = sky.max(light >> 4);
-                torch = torch.max(light & 0xF);
+        let light = if corner.y >= WORLD_HEIGHT {
+            MAX_LIGHT << 4
+        } else if corner.y < 0 {
+            0
+        } else {
+            let (mut sky, mut torch) = (0u8, 0u8);
+            let detail = self.detail as usize;
+            for dz in 0..self.detail {
+                let (_, row) = self.region.row(corner.x, corner.y, corner.z + dz, detail);
+                for &lv in row {
+                    sky = sky.max(lv >> 4);
+                    torch = torch.max(lv & 0xF);
+                }
             }
-        }
-        let light = sky << 4 | torch;
-        self.lights[i] = Some(light);
+            sky << 4 | torch
+        };
+        self.buf.lights[i] = (self.generation, light);
         light
     }
 
     /// An opaque block of the group's layer at `corner` with the same block above and below.
     fn pillar(&self, corner: IVec3) -> Option<BlockId> {
-        (0..self.detail * self.detail).find_map(|i| {
-            let at = corner + IVec3::new(i % self.detail, 0, i / self.detail);
-            let block = self.region.block(at)?;
-            let opaque = self.looks[block.0 as usize].render == RenderKind::Opaque;
-            let runs = |dy: i32| self.region.block(at + IVec3::Y * dy) == Some(block);
-            (opaque && runs(1) && runs(-1)).then_some(block)
-        })
+        let detail = self.detail as usize;
+        if corner.y <= 0 || corner.y + 1 >= WORLD_HEIGHT {
+            return None;
+        }
+        for dz in 0..self.detail {
+            let (row, _) = self.region.row(corner.x, corner.y, corner.z + dz, detail);
+            let (above, _) = self.region.row(corner.x, corner.y + 1, corner.z + dz, detail);
+            let (below, _) = self.region.row(corner.x, corner.y - 1, corner.z + dz, detail);
+            for dx in 0..detail {
+                let block = row[dx];
+                if !block.is_air()
+                    && self.looks[block.0 as usize].render == RenderKind::Opaque
+                    && above[dx] == block
+                    && below[dx] == block
+                {
+                    return Some(block);
+                }
+            }
+        }
+        None
     }
 }
 
@@ -816,45 +996,81 @@ impl Mesher<'_> {
         let surface = info.layers[face as usize] as u64 | (tint as u64) << 12;
 
         let front = pos + face.normal();
-        let (du, dv) = (unit(fa.col), unit(fa.row));
         let center = self.padded(front);
         // Faces under water are lit as the water's surface above them is: the water shader
         // dims what lies beneath by the path light really takes through the water, which
         // the light engine's falloff per block of water would only darken a second time.
         let surface_sky = self.sky_above_water(front);
-        let mut ao = 0u64;
-        let mut light = 0u64;
-        for (corner, (su, sv)) in [(-1, -1), (1, -1), (1, 1), (-1, 1)].into_iter().enumerate() {
-            let side_u = self.padded(front + du * su);
-            let side_v = self.padded(front + dv * sv);
-            let diagonal = self.padded(front + du * su + dv * sv);
-            let corner_ao = if side_u.shades && side_v.shades {
-                0
-            } else {
-                3 - (side_u.shades as u64 + side_v.shades as u64 + diagonal.shades as u64)
-            };
-            ao |= corner_ao << (corner * 2);
+        let state = (info.render == RenderKind::Translucent && info.fluid != 0).then(|| self.registry.fluid(self.padded(pos).block)).flatten();
+        let inner_leaf = inner && info.render == RenderKind::Leaves;
+        let even_far = self.detail > 1 && state.is_none();
 
-            // Smooth light: average of the open cells touching this vertex. The diagonal
-            // is unreachable when both sides are walls.
-            let both_sides = side_u.occludes && side_v.occludes;
-            let (mut sky, mut block, mut count) = ((center.light >> 4) as u32, (center.light & 0xF) as u32, 1);
-            for (cell, open) in [(side_u, !side_u.occludes), (side_v, !side_v.occludes), (diagonal, !diagonal.occludes && !both_sides)] {
-                if open {
-                    sky += (cell.light >> 4) as u32;
-                    block += (cell.light & 0xF) as u32;
+        let (mut ao, light) = if inner_leaf {
+            // One double-sided face serves both leaves: lit evenly by both, and shaded as
+            // the inside of a crown. Even light also lets these faces merge widely.
+            let (a, b) = (self.padded(pos).light as u64, center.light as u64);
+            let average = |shift: u32| ((a >> shift & 15) + (b >> shift & 15)).div_ceil(2) << shift;
+            (INNER_LEAF_AO * 0b0101_0101, (average(4) | average(0)) * 0x0101_0101)
+        } else if even_far {
+            // Far away a face is a few pixels: lit evenly, without occlusion at its
+            // corners, so neighbours merge into far fewer quads.
+            let even = center.light.max((surface_sky as u8) << 4) as u64;
+            (0b1111_1111, even * 0x0101_0101)
+        } else {
+            let (du, dv) = (unit(fa.col), unit(fa.row));
+            let side_u_neg = self.padded(front - du);
+            let side_u_pos = self.padded(front + du);
+            let side_v_neg = self.padded(front - dv);
+            let side_v_pos = self.padded(front + dv);
+            let sides = [
+                (side_u_neg, side_v_neg, self.padded(front - du - dv)),
+                (side_u_pos, side_v_neg, self.padded(front + du - dv)),
+                (side_u_pos, side_v_pos, self.padded(front + du + dv)),
+                (side_u_neg, side_v_pos, self.padded(front - du + dv)),
+            ];
+            let c_sky = (center.light >> 4) as u32;
+            let c_block = (center.light & 0xF) as u32;
+            let mut ao = 0u64;
+            let mut light = 0u64;
+            for (corner, (side_u, side_v, diagonal)) in sides.into_iter().enumerate() {
+                if state.is_none() {
+                    let corner_ao = if side_u.shades && side_v.shades {
+                        0
+                    } else {
+                        3 - (side_u.shades as u64 + side_v.shades as u64 + diagonal.shades as u64)
+                    };
+                    ao |= corner_ao << (corner * 2);
+                }
+
+                // Smooth light: average of the open cells touching this vertex. The diagonal
+                // is unreachable when both sides are walls.
+                let both_sides = side_u.occludes && side_v.occludes;
+                let (mut sky, mut block, mut count) = (c_sky, c_block, 1u32);
+                if !side_u.occludes {
+                    sky += (side_u.light >> 4) as u32;
+                    block += (side_u.light & 0xF) as u32;
                     count += 1;
                 }
+                if !side_v.occludes {
+                    sky += (side_v.light >> 4) as u32;
+                    block += (side_v.light & 0xF) as u32;
+                    count += 1;
+                }
+                if !diagonal.occludes && !both_sides {
+                    sky += (diagonal.light >> 4) as u32;
+                    block += (diagonal.light & 0xF) as u32;
+                    count += 1;
+                }
+                let sky = ((sky + count / 2) / count).max(surface_sky);
+                let packed = (sky << 4) | ((block + count / 2) / count);
+                light |= (packed as u64) << (corner * 8);
             }
-            let sky = ((sky + count / 2) / count).max(surface_sky);
-            let packed = (sky << 4) | ((block + count / 2) / count);
-            light |= (packed as u64) << (corner * 8);
-        }
+            (ao, light)
+        };
         // Faces of see-through fluids carry the fluid's surface and flow in place of ambient
         // occlusion, which water's shading has no use for (see the module docs).
         let mut fluid = 0u128;
         let mut falling = false;
-        let state = (info.render == RenderKind::Translucent && info.fluid != 0).then(|| self.registry.fluid(self.padded(pos).block)).flatten();
         let mut open = 0u128;
         if let Some(state) = state {
             ao = 0;
@@ -883,21 +1099,6 @@ impl Mesher<'_> {
                 };
                 falling = state.falling || pours();
             }
-        }
-        if self.detail > 1 && state.is_none() {
-            // Far away a face is a few pixels: lit evenly, without occlusion at its
-            // corners, so neighbours merge into far fewer quads.
-            let even = center.light.max((surface_sky as u8) << 4) as u64;
-            light = even * 0x0101_0101;
-            ao = 0b1111_1111;
-        }
-        if inner && info.render == RenderKind::Leaves {
-            // One double-sided face serves both leaves: lit evenly by both, and shaded as
-            // the inside of a crown. Even light also lets these faces merge widely.
-            let (a, b) = (self.padded(pos).light as u64, center.light as u64);
-            let average = |shift: u32| ((a >> shift & 15) + (b >> shift & 15)).div_ceil(2) << shift;
-            light = (average(4) | average(0)) * 0x0101_0101;
-            ao = INNER_LEAF_AO * 0b0101_0101;
         }
         (surface | ao << 24 | light << 32) as u128
             | (inner as u128) << 64
