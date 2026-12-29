@@ -11,15 +11,25 @@
 //! slow, heavy drips that carry on for a while after the rain stops. A sparser layer of
 //! fainter streaks in a box three times as wide carries the rain into the distance.
 
+use std::sync::Arc;
+
 use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::camera::visibility::NoFrustumCulling;
+use bevy::ecs::system::SystemParamItem;
+use bevy::ecs::system::lifetimeless::SRes;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues};
 use bevy::pbr::{DistanceFog, MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
+use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
+use bevy::render::render_resource::binding_types::uniform_buffer;
 use bevy::render::render_resource::{
-    AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, VertexFormat,
+    AsBindGroup, AsBindGroupError, BindGroupLayout, BindGroupLayoutEntries, BindGroupLayoutEntry, BindingResources, Buffer,
+    BufferDescriptor, BufferUsages, OwnedBindingResource, RenderPipelineDescriptor, ShaderStages, ShaderType,
+    SpecializedMeshPipelineError, UnpreparedBindGroup, VertexFormat, encase,
 };
+use bevy::render::renderer::{RenderDevice, RenderQueue};
+use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::ShaderRef;
 use voxmar_engine::block::{BlockId, BlockRegistry, RenderKind, Sound};
 use voxmar_engine::coords::{CHUNK_SIZE, COLUMN_CHUNKS, ColumnPos, local_index};
@@ -65,57 +75,151 @@ pub struct PrecipitationPlugin;
 impl Plugin for PrecipitationPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "precipitation.wgsl");
-        app.add_plugins(MaterialPlugin::<PrecipitationMaterial>::default())
+        app.add_plugins((MaterialPlugin::<PrecipitationMaterial>::default(), ExtractResourcePlugin::<PrecipitationState>::default()))
             .init_resource::<SkyMap>()
+            .init_resource::<PrecipitationState>()
             .add_systems(Startup, spawn_drops)
             .add_systems(PostUpdate, update.after(TransformSystems::Propagate));
+        if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+            render_app
+                .add_systems(RenderStartup, create_buffer)
+                .add_systems(Render, write_buffer.in_set(RenderSystems::PrepareResources));
+        }
+    }
+}
+
+/// The dynamic header of `Params` in `precipitation.wgsl` (everything before `heights`),
+/// updated via a small 432-byte `write_buffer` when showing; `heights` (16 KiB) is uploaded
+/// separately only when `SkyMap` refreshes.
+#[derive(ShaderType, Clone, Copy, Debug, PartialEq)]
+struct PrecipitationHeader {
+    camera: Vec4,
+    map: Vec4,
+    rain: Vec4,
+    snow: Vec4,
+    streak: Vec4,
+    light: Vec4,
+    haze: Vec4,
+    far: Vec4,
+    drizzle: Vec4,
+    sleet: Vec4,
+    hail: Vec4,
+    dust: Vec4,
+    motes: Vec4,
+    dust_color: Vec4,
+    wind: Vec4,
+    ambient: [Vec4; 3 * AMBIENT_SETS],
+}
+
+impl Default for PrecipitationHeader {
+    fn default() -> Self {
+        Self {
+            camera: Vec4::ZERO,
+            map: Vec4::ZERO,
+            rain: Vec4::ZERO,
+            snow: Vec4::ZERO,
+            streak: Vec4::NEG_Y,
+            light: Vec4::ZERO,
+            haze: Vec4::ZERO,
+            far: Vec4::ZERO,
+            drizzle: Vec4::ZERO,
+            sleet: Vec4::ZERO,
+            hail: Vec4::ZERO,
+            dust: Vec4::ZERO,
+            motes: Vec4::ZERO,
+            dust_color: Vec4::ZERO,
+            wind: Vec4::ZERO,
+            ambient: [Vec4::ZERO; 3 * AMBIENT_SETS],
+        }
     }
 }
 
 #[derive(ShaderType, Clone, Copy, Debug)]
 struct PrecipitationParams {
-    /// xyz: the camera's position within the box (wrapped), w: seconds.
-    camera: Vec4,
-    /// xz: the camera's position from the height map's corner, w: its height.
-    map: Vec4,
-    /// xyz: how far rain has fallen and drifted (wrapped into the box), w: amount 0..1.
-    rain: Vec4,
-    /// xyz: how far snow has fallen less where the camera is (wrapped into its box, 0.6 as
-    /// wide as the rain's), w: the fraction falling as snow.
-    snow: Vec4,
-    /// xyz: direction rain falls in, w: streak length in blocks.
-    streak: Vec4,
-    /// rgb: light falling on the drops; w: how heavy the rain, snow or dust is, 0..1.
-    light: Vec4,
-    /// rgb: the colour of the sky's haze, which rain takes on in part.
-    haze: Vec4,
-    /// xyz: how far the distant layer of rain has fallen less where the camera is (wrapped
-    /// into a box three times as wide), w: how many drips fall from leaves.
-    far: Vec4,
-    /// Of the rain that is not snow: xyz how far drizzle, sleet and hail have fallen, w
-    /// the fraction of it that is each.
-    drizzle: Vec4,
-    sleet: Vec4,
-    hail: Vec4,
-    /// xyz: how far dust and motes have drifted, w: how much of each the air holds.
-    dust: Vec4,
-    motes: Vec4,
-    /// rgb: the dust's colour (linear); w: unused.
-    dust_color: Vec4,
-    /// xyz: the wind, in blocks per second.
-    wind: Vec4,
-    /// Up to `AMBIENT_SETS` sets of ambient particles, three entries each: xyz how far
-    /// they have drifted, w how many; rgb their colour (linear), w 1 if they glow; x their
-    /// size in blocks, y how they move (see `motion_code`).
-    ambient: [Vec4; 3 * AMBIENT_SETS],
+    header: PrecipitationHeader,
     /// Each column of the map, as `TOP_BITS`, `WATER` and `LEAVES` describe.
     heights: [UVec4; MAP_WORDS],
 }
 
-#[derive(Asset, TypePath, AsBindGroup, Clone)]
-pub struct PrecipitationMaterial {
-    #[uniform(0)]
-    params: PrecipitationParams,
+#[derive(Resource, ExtractResource, Clone)]
+struct PrecipitationState {
+    header: PrecipitationHeader,
+    heights: Arc<[u32]>,
+    heights_version: u64,
+}
+
+impl Default for PrecipitationState {
+    fn default() -> Self {
+        Self {
+            header: PrecipitationHeader::default(),
+            heights: Arc::from(vec![0u32; (MAP * MAP) as usize]),
+            heights_version: 0,
+        }
+    }
+}
+
+#[derive(Resource)]
+pub struct PrecipitationBuffer(Buffer);
+
+fn create_buffer(mut commands: Commands, device: Res<RenderDevice>) {
+    let buffer = device.create_buffer(&BufferDescriptor {
+        label: Some("precipitation_params"),
+        size: PrecipitationParams::min_size().get(),
+        usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    commands.insert_resource(PrecipitationBuffer(buffer));
+}
+
+fn write_buffer(
+    state: Res<PrecipitationState>,
+    buffer: Res<PrecipitationBuffer>,
+    queue: Res<RenderQueue>,
+    mut last_header: Local<Option<PrecipitationHeader>>,
+    mut last_heights: Local<Option<u64>>,
+) {
+    if last_header.as_ref() != Some(&state.header) {
+        *last_header = Some(state.header);
+        let mut bytes = [0u8; 432];
+        debug_assert_eq!(bytes.len() as u64, PrecipitationHeader::min_size().get());
+        let mut uniform = encase::UniformBuffer::new(bytes.as_mut_slice());
+        uniform.write(&state.header).expect("precipitation header fits a uniform");
+        queue.write_buffer(&buffer.0, 0, &bytes);
+    }
+    if *last_heights != Some(state.heights_version) {
+        *last_heights = Some(state.heights_version);
+        queue.write_buffer(&buffer.0, PrecipitationHeader::min_size().get(), bytemuck::cast_slice(&state.heights));
+    }
+}
+
+#[derive(Asset, TypePath, Clone, Default)]
+pub struct PrecipitationMaterial;
+
+impl AsBindGroup for PrecipitationMaterial {
+    type Data = ();
+    type Param = SRes<PrecipitationBuffer>;
+
+    fn label() -> &'static str {
+        "precipitation_material"
+    }
+
+    fn bind_group_data(&self) -> Self::Data {}
+
+    fn unprepared_bind_group(
+        &self,
+        _layout: &BindGroupLayout,
+        _render_device: &RenderDevice,
+        buffer: &mut SystemParamItem<'_, '_, Self::Param>,
+        _force_no_bindless: bool,
+    ) -> Result<UnpreparedBindGroup, AsBindGroupError> {
+        Ok(UnpreparedBindGroup {
+            bindings: BindingResources(vec![(0, OwnedBindingResource::Buffer(buffer.0.clone()))]),
+        })
+    }
+
+    fn bind_group_layout_entries(_render_device: &RenderDevice, _force_no_bindless: bool) -> Vec<BindGroupLayoutEntry> {
+        BindGroupLayoutEntries::single(ShaderStages::VERTEX_FRAGMENT, uniform_buffer::<PrecipitationParams>(false)).to_vec()
+    }
 }
 
 impl Material for PrecipitationMaterial {
@@ -197,10 +301,6 @@ impl SkyMap {
                 }
             }
         }
-    }
-
-    fn packed(&self) -> [UVec4; MAP_WORDS] {
-        std::array::from_fn(|i| UVec4::from_slice(&self.heights[i * 4..i * 4 + 4]))
     }
 }
 
@@ -306,26 +406,7 @@ fn spawn_drops(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mat
                 .with_inserted_indices(Indices::U32(indices)),
         )
     };
-    let params = PrecipitationParams {
-        camera: Vec4::ZERO,
-        map: Vec4::ZERO,
-        rain: Vec4::ZERO,
-        snow: Vec4::ZERO,
-        streak: Vec4::NEG_Y,
-        light: Vec4::ZERO,
-        haze: Vec4::ZERO,
-        far: Vec4::ZERO,
-        drizzle: Vec4::ZERO,
-        sleet: Vec4::ZERO,
-        hail: Vec4::ZERO,
-        dust: Vec4::ZERO,
-        motes: Vec4::ZERO,
-        dust_color: Vec4::ZERO,
-        wind: Vec4::ZERO,
-        ambient: [Vec4::ZERO; 3 * AMBIENT_SETS],
-        heights: [UVec4::ZERO; MAP_WORDS],
-    };
-    let material = materials.add(PrecipitationMaterial { params });
+    let material = materials.add(PrecipitationMaterial);
     for drops in Drops::ALL {
         let visibility = if drops == Drops::Warm { Visibility::Inherited } else { Visibility::Hidden };
         commands.spawn((drops, Mesh3d(mesh(drops.range())), MeshMaterial3d(material.clone()), visibility, NoFrustumCulling, NotShadowCaster));
@@ -415,13 +496,12 @@ fn update(
     world: Res<ClientWorld>,
     mut map: ResMut<SkyMap>,
     camera: Query<(&GlobalTransform, &AmbientLight, &DistanceFog), With<Camera3d>>,
-    mut drops: Query<(&Drops, &MeshMaterial3d<PrecipitationMaterial>, &mut Visibility)>,
-    mut materials: ResMut<Assets<PrecipitationMaterial>>,
+    mut drops: Query<(&Drops, &mut Visibility)>,
+    mut state: ResMut<PrecipitationState>,
     mut fallen: Local<Fallen>,
     (pack, sky_open): (Res<super::pack::ActivePack>, Res<super::exposure::SkyOpen>),
 ) {
     let Ok((camera, ambient, fog)) = camera.single() else { return };
-    let Some(handle) = drops.iter().next().map(|(_, material, _)| material.0.clone()) else { return };
     let shown = &weather.current;
     // Leaves keep dripping for a few minutes after the rain, as the ground dries.
     let rain = shown.precipitation * (1.0 - shown.snow);
@@ -433,7 +513,7 @@ fn update(
     // a few orbs, which these are not): nothing glows in the rain.
     let dry = 1.0 - ((shown.precipitation - 0.02) / 0.18).clamp(0.0, 1.0);
     let motes = shown.motes.max(shown.wisps * 0.3) * dry;
-    for (kind, _, mut visibility) in &mut drops {
+    for (kind, mut visibility) in &mut drops {
         let shows = match kind {
             // The distant layer carries blowing dust as well as rain and snow.
             Drops::Falling => shown.precipitation > 0.01 || drips > 0.0 || shown.dust > 0.01,
@@ -452,17 +532,13 @@ fn update(
     }
     if shown.precipitation <= 0.01 && drips <= 0.0 && shown.dust <= 0.01 && shown.motes <= 0.01 && glints <= 0.01 && mist <= 0.01 && air.particles.is_empty() {
         // Nothing shows: only the warm drop is drawn, and the shader hides it too.
-        let showing = |p: &PrecipitationParams| {
-            p.rain.w > 0.0 || p.far.w > 0.0 || p.dust.w > 0.0 || p.motes.w > 0.0 || p.ambient.iter().step_by(3).any(|a| a.w > 0.0)
-        };
-        if materials.get(&handle).is_some_and(|m| showing(&m.params))
-            && let Some(mut material) = materials.get_mut(&handle)
-        {
-            material.params.rain.w = 0.0;
-            material.params.far.w = 0.0;
-            material.params.dust.w = 0.0;
-            material.params.motes.w = 0.0;
-            material.params.ambient.iter_mut().step_by(3).for_each(|a| a.w = 0.0);
+        let p = &state.header;
+        if p.rain.w > 0.0 || p.far.w > 0.0 || p.dust.w > 0.0 || p.motes.w > 0.0 || p.ambient.iter().step_by(3).any(|a| a.w > 0.0) {
+            state.header.rain.w = 0.0;
+            state.header.far.w = 0.0;
+            state.header.dust.w = 0.0;
+            state.header.motes.w = 0.0;
+            state.header.ambient.iter_mut().step_by(3).for_each(|a| a.w = 0.0);
         }
         return;
     }
@@ -472,6 +548,8 @@ fn update(
     // A map never read has no origin to measure from (its sentinel would overflow).
     if map.origin == IVec2::MAX || (column - (map.origin + MAP / 2)).abs().max_element() > RECENTER || map.age > REFRESH {
         map.refresh(&world, column);
+        state.heights = Arc::from(map.heights.as_slice());
+        state.heights_version = state.heights_version.wrapping_add(1);
     }
 
     let dt = time.delta_secs();
@@ -546,10 +624,9 @@ fn update(
         sets[slot * 3 + 2] = Vec4::new(2.6, MIST, ceiling, 0.0);
     }
 
-    let Some(mut material) = materials.get_mut(&handle) else { return };
     let light = ambient.color.to_linear();
     let haze = fog.color.to_linear();
-    material.params = PrecipitationParams {
+    state.header = PrecipitationHeader {
         camera: eye.rem_euclid(BOX).extend(time.elapsed_secs_wrapped()),
         map: Vec4::new(eye.x - map.origin.x as f32, 0.0, eye.z - map.origin.y as f32, eye.y),
         rain: fallen.rain.extend(density(shown.precipitation)),
@@ -566,6 +643,5 @@ fn update(
         dust_color: Color::srgb_u8(shown.dust_color[0], shown.dust_color[1], shown.dust_color[2]).to_linear().to_vec4(),
         wind: wind.extend(0.0),
         ambient: sets,
-        heights: map.packed(),
     };
 }

@@ -99,27 +99,36 @@ fn shade_normal(
     // Sunlight only reaches places open to the sky (never into caves, whatever the shadow
     // maps missed); the shadow maps add the exact shapes, and passing clouds their shade.
     let open = smoothstep(0.35, 0.75, sky);
+    var cloud = 1.0;
+    var cloud_known = false;
     var sunlit = 0.0;
     if facing > 0.0 && open > 0.0 {
         sunlit = open * sun_shadow(world, normal, soft);
         if sunlit > 0.0 {
-            sunlit *= cloud_light(atmosphere, view.world_position, world, to_sun);
+            cloud = cloud_light(atmosphere, view.world_position, world, to_sun);
+            cloud_known = true;
+            sunlit *= cloud;
         }
     }
-    let direct = sun_color() * facing * sunlit;
+    let sun_col = sun_color();
+    let direct = sun_col * facing * sunlit;
     // Sky light falls off steeply with the sky light level, so forest floors, overhangs and
     // the inside of crowns are much darker than open ground; occlusion grounds corners.
-    let occlusion = pow(ao, atmosphere.surface.y);
+    let occlusion = select(pow(ao, atmosphere.surface.y), 1.0, ao >= 0.999);
+    let sky_factor = select(select(pow(sky, atmosphere.surface.x), 1.0, sky >= 0.999), 0.0, sky <= 0.001);
     // At dusk and dawn, faces turned towards the sun take the warmer sky on its side, those
     // turned away the cooler one.
-    let ambient = lights.ambient_color.rgb * dusk_tint(atmosphere, normal * 0.5) * pow(sky, atmosphere.surface.x) * ambient_shade * occlusion;
-    let torch = BLOCK_LIGHT_COLOR * light_curve(max(block, held_light(world, normal))) * 1.4 * mix(ambient_shade, 1.0, 0.5) * ao;
+    let ambient = lights.ambient_color.rgb * dusk_tint(atmosphere, normal * 0.5) * sky_factor * ambient_shade * occlusion;
+    var torch = vec3(0.0);
+    if block > 0.0 || atmosphere.held.w > 0.0 {
+        torch = BLOCK_LIGHT_COLOR * light_curve(max(block, held_light(world, normal))) * 1.4 * mix(ambient_shade, 1.0, 0.5) * ao;
+    }
     let floor = vec3(0.010, 0.010, 0.014) * ao;
     // Sunlight bounced off the sunlit ground around: a wall sees half ground, an underside
     // all of it. Without it the shaded side of a one-block step was lit by the sky alone,
     // several times darker than the sunlit ground beside it, and the corners of terraced
     // beaches and grass ledges stood out as dark teeth.
-    let bounce = sun_color() * max(to_sun.y, 0.0) * GROUND_ALBEDO * 0.5 * (1.0 - normal.y) * open * ao
+    let bounce = sun_col * max(to_sun.y, 0.0) * GROUND_ALBEDO * 0.5 * (1.0 - normal.y) * open * ao
         * atmosphere.ground.w;
     var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + torch + floor;
     if foliage && open > 0.0 && atmosphere.surface.z > 0.0 {
@@ -132,16 +141,102 @@ fn shade_normal(
         if sunlit < 0.5 {
             let through = 0.6 * open * sun_shadow(world + to_sun * 1.25, to_sun, false);
             if through > glow {
-                glow = through * cloud_light(atmosphere, view.world_position, world, to_sun);
+                if !cloud_known {
+                    cloud = cloud_light(atmosphere, view.world_position, world, to_sun);
+                }
+                glow = through * cloud;
             }
         }
         if glow > 0.0 {
             let to_eye = normalize(view.world_position - world);
-            let through = pow(max(dot(-to_eye, to_sun), 0.0), 4.0);
-            light += sun_color() * glow * atmosphere.surface.z * (0.15 + through);
+            let cos_t = max(dot(-to_eye, to_sun), 0.0);
+            let t2 = cos_t * cos_t;
+            light += sun_col * glow * atmosphere.surface.z * (0.15 + t2 * t2);
         }
     }
     return albedo * light;
+}
+
+// Per-fragment lighting terms shared across multiple faces at the same world position
+// (distant terrain steps/crowns, water surface + glint), so cloud shadows, sky falloff
+// and shadow-range checks run once per pixel instead of up to eight times.
+struct SurfaceLight {
+    to_sun: vec3<f32>,
+    sun_col: vec3<f32>,
+    ambient_sky: vec3<f32>,
+    open: f32,
+    cloud: f32,
+    shadow_up: f32,
+    foliage_back: f32,
+    in_shadows: bool,
+};
+
+fn surface_light(world: vec3<f32>, sky: f32, soft: bool) -> SurfaceLight {
+    let to_sun = sun_direction();
+    let sun_col = sun_color();
+    let open = smoothstep(0.35, 0.75, sky);
+    let sky_factor = select(select(pow(sky, atmosphere.surface.x), 1.0, sky >= 0.999), 0.0, sky <= 0.001);
+    let ambient_sky = lights.ambient_color.rgb * sky_factor;
+    var cloud = 1.0;
+    var shadow_up = 1.0;
+    var in_shadows = false;
+    if open > 0.0 {
+        cloud = cloud_light(atmosphere, view.world_position, world, to_sun);
+        let light = &lights.directional_lights[0];
+        if atmosphere.shadow.x > 0.0 && lights.n_directional_lights > 0u && ((*light).flags & 1u) != 0u {
+            let count = (*light).num_cascades;
+            let depth = -(view.view_from_world * vec4(world, 1.0)).z;
+            if count > 0u && depth < (*light).cascades[count - 1u].far_bound {
+                in_shadows = true;
+                if to_sun.y > 0.0 {
+                    shadow_up = sun_shadow(world, vec3(0.0, 1.0, 0.0), soft);
+                }
+            }
+        }
+    }
+    var foliage_back = 0.0;
+    if open > 0.0 && atmosphere.surface.z > 0.0 {
+        let to_eye = normalize(view.world_position - world);
+        let cos_t = max(dot(-to_eye, to_sun), 0.0);
+        let t2 = cos_t * cos_t;
+        foliage_back = atmosphere.surface.z * (0.15 + t2 * t2);
+    }
+    return SurfaceLight(to_sun, sun_col, ambient_sky, open, cloud, shadow_up, foliage_back, in_shadows);
+}
+
+fn shade_surface(
+    s: SurfaceLight,
+    world: vec3<f32>,
+    normal: vec3<f32>,
+    ambient_shade: f32,
+    ao: f32,
+    foliage: bool,
+    is_up: bool,
+) -> vec3<f32> {
+    var facing = dot(normal, s.to_sun);
+    if foliage {
+        facing = 0.35 + 0.65 * abs(facing);
+    }
+    var sunlit = 0.0;
+    if facing > 0.0 && s.open > 0.0 {
+        let sh = select(select(1.0, sun_shadow(world, normal, false), s.in_shadows), s.shadow_up, is_up);
+        sunlit = s.open * sh * s.cloud;
+    }
+    let direct = s.sun_col * facing * sunlit;
+    let occlusion = select(pow(ao, atmosphere.surface.y), 1.0, ao >= 0.999);
+    let ambient = s.ambient_sky * dusk_tint(atmosphere, normal * 0.5) * ambient_shade * occlusion;
+    let floor = vec3(0.010, 0.010, 0.014) * ao;
+    let bounce = s.sun_col * max(s.to_sun.y, 0.0) * GROUND_ALBEDO * 0.5 * (1.0 - normal.y) * s.open * ao * atmosphere.ground.w;
+    var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + floor;
+    if foliage && s.foliage_back > 0.0 {
+        var glow = sunlit;
+        if sunlit < 0.5 {
+            let sh = select(1.0, sun_shadow(world + s.to_sun * 1.25, s.to_sun, false), s.in_shadows);
+            glow = max(glow, 0.6 * s.open * sh * s.cloud);
+        }
+        light += s.sun_col * glow * s.foliage_back;
+    }
+    return light;
 }
 
 // How much darker soaked ground is than dry (it reads darker and a little glossier, never
@@ -204,7 +299,9 @@ fn wet_sheen(color: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, wet: f32, sk
         let rain = saturate(atmosphere.cloud_shape.w * 2.0);
         surface = normalize(mix(normal, water_normal(world * 2.5), puddle) + vec3(raindrop_rings(world.xz, rain), 0.0).xzy * puddle);
     }
-    let fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(surface, to_eye), 0.0), 5.0);
+    let f1 = 1.0 - max(dot(surface, to_eye), 0.0);
+    let f2 = f1 * f1;
+    let fresnel = 0.02 + 0.98 * f2 * f2 * f1;
     let mirrored = reflect(-to_eye, surface);
     var reflection = far_color(atmosphere, view.world_position, mirrored, sun_direction());
     if puddle > 0.0 {

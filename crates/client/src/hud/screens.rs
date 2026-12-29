@@ -238,7 +238,7 @@ fn spawn_bar(mut commands: Commands, bar: Res<MenuBar>) {
     };
     // The keys stand in the middle, between two equal sides; the look-up keys at the right.
     let side = || Node { flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, justify_content: JustifyContent::FlexEnd, column_gap: Val::Px(space::SECTION), ..default() };
-    commands.spawn((HotkeyBar, band, BackgroundColor(BAND), BorderColor::all(SHADOW), Visibility::Hidden, GlobalZIndex(3))).with_children(|band| {
+    commands.spawn((HotkeyBar, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::HotkeyBar), band, BackgroundColor(BAND), BorderColor::all(SHADOW), Visibility::Hidden, GlobalZIndex(3))).with_children(|band| {
         band.spawn(side());
         band.spawn((BarKeys, Node { justify_content: JustifyContent::Center, column_gap: Val::Px(space::INNER), flex_shrink: 0.0, ..default() }));
         band.spawn((BarLooks, side()));
@@ -321,7 +321,7 @@ fn clear_of_hud(
     ui: Res<UiState>,
     menu_bar: Res<MenuBar>,
     mut hud: Query<(&ComputedNode, &bevy::ui::UiGlobalTransform, &mut Visibility), (With<super::Bottom>, Without<HotkeyBar>)>,
-    mut bar: Query<(&mut Node, &ComputedNode, &mut Visibility), (With<HotkeyBar>, Without<ScreenRoot>)>,
+    mut bar: Query<(&mut Node, &ComputedNode, &mut Visibility), (With<HotkeyBar>, Without<ScreenRoot>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>,
     mut roots: Query<(&ScreenRoot, &mut Node, &ComputedNode), Without<HotkeyBar>>,
     mut beside: Query<(&UnderBar, &mut Node), (Without<HotkeyBar>, Without<ScreenRoot>)>,
 ) {
@@ -361,7 +361,10 @@ fn clear_of_hud(
 }
 
 /// Out of a game the bar goes, and the menu, shown on the title too, has its room back.
-fn leave_game(mut bar: Query<&mut Visibility, With<HotkeyBar>>, mut roots: Query<(&ScreenRoot, &mut Node)>) {
+fn leave_game(
+    mut bar: Query<&mut Visibility, (With<HotkeyBar>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>,
+    mut roots: Query<(&ScreenRoot, &mut Node), bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>>,
+) {
     for mut shown in &mut bar {
         shown.set_if_neq(Visibility::Hidden);
     }

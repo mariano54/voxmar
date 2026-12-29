@@ -34,6 +34,31 @@ pub struct LitRegion {
     blocks: Vec<BlockId>,
     /// Sky light in the high nibble, block light in the low nibble.
     light: Vec<u8>,
+    /// Lowest y above which `blocks` is all `AIR` and `light` is all `MAX_LIGHT << 4` (no block light).
+    air_above: i32,
+}
+
+thread_local! {
+    /// Pooled region buffers kept per worker thread so consecutive columns avoid 6.7 MB
+    /// allocations, page faults and re-filling the open sky layers above terrain.
+    static REGION_POOL: RefCell<Vec<(Vec<BlockId>, Vec<u8>, i32)>> = const { RefCell::new(Vec::new()) };
+}
+
+impl Drop for LitRegion {
+    fn drop(&mut self) {
+        if self.blocks.is_empty() {
+            return;
+        }
+        let blocks = std::mem::take(&mut self.blocks);
+        let light = std::mem::take(&mut self.light);
+        let air_above = self.air_above;
+        let _ = REGION_POOL.try_with(|pool| {
+            let mut pool = pool.borrow_mut();
+            if pool.len() < 2 {
+                pool.push((blocks, light, air_above));
+            }
+        });
+    }
 }
 
 #[inline]
@@ -41,24 +66,70 @@ fn index(x: i32, y: i32, z: i32) -> usize {
     ((y * W + z) * W + x) as usize
 }
 
+struct LightScratch {
+    attenuation: Vec<u8>,
+    att_dirty_above: i32,
+    queue: Vec<u32>,
+    floor: Vec<i32>,
+    level: Vec<u8>,
+}
+
+impl LightScratch {
+    const fn new() -> Self {
+        Self { attenuation: Vec::new(), att_dirty_above: 0, queue: Vec::new(), floor: Vec::new(), level: Vec::new() }
+    }
+}
+
 impl LitRegion {
     pub fn compute(registry: &BlockRegistry, columns: &Neighborhood) -> Self {
         let _span = tracing::info_span!("light_column").entered();
         let total = PLANE * H as usize;
-        let mut region = Self { blocks: vec![BlockId::AIR; total], light: vec![0; total] };
-        thread_local! {
-            /// Attenuation and the flood's queue, kept between regions: freshly allocated,
-            /// their megabytes cost as much in page faults as the light itself.
-            static SCRATCH: RefCell<(Vec<u8>, Vec<u32>)> = const { RefCell::new((Vec::new(), Vec::new())) };
+        let (mut blocks, mut light, old_air_above) = REGION_POOL
+            .with_borrow_mut(|pool| pool.pop())
+            .unwrap_or_else(|| (vec![BlockId::AIR; total], vec![MAX_LIGHT << 4; total], 0));
+
+        // Highest chunk layer that is not uniformly air across all 9 columns.
+        let mut top_chunks = COLUMN_CHUNKS as usize;
+        while top_chunks > 0 && columns.iter().all(|c| c.chunks[top_chunks - 1].as_uniform() == Some(BlockId::AIR)) {
+            top_chunks -= 1;
         }
-        SCRATCH.with_borrow_mut(|(attenuation, queue)| {
-            // Every cell's is copied in with its block.
-            attenuation.resize(total, 1);
-            queue.clear();
-            region.copy_blocks(registry, columns, attenuation, queue);
-            region.flood(attenuation, queue, 0);
-            region.sky_light(attenuation, queue);
-            region.flood(attenuation, queue, 4);
+        let new_top = top_chunks as i32 * CHUNK_SIZE;
+
+        // Restore the open-sky invariant for layers that were non-air in the previous column
+        // but are uniform air in this one, and zero only the active band below `new_top`.
+        if new_top < old_air_above {
+            let start = new_top as usize * PLANE;
+            let end = old_air_above as usize * PLANE;
+            blocks[start..end].fill(BlockId::AIR);
+            light[start..end].fill(MAX_LIGHT << 4);
+        }
+        light[..new_top as usize * PLANE].fill(0);
+
+        let mut region = Self { blocks, light, air_above: new_top };
+        thread_local! {
+            static SCRATCH: RefCell<LightScratch> = const { RefCell::new(LightScratch::new()) };
+        }
+        SCRATCH.with_borrow_mut(|scratch| {
+            if scratch.attenuation.len() != total {
+                scratch.attenuation.resize(total, 1);
+                scratch.att_dirty_above = 0;
+            }
+            if new_top < scratch.att_dirty_above {
+                scratch.attenuation[new_top as usize * PLANE..scratch.att_dirty_above as usize * PLANE].fill(1);
+            }
+            scratch.att_dirty_above = new_top;
+            scratch.queue.clear();
+            region.copy_blocks(registry, columns, top_chunks, &mut scratch.attenuation, &mut scratch.queue);
+            if !scratch.queue.is_empty() {
+                // Block light from emitters near `new_top` can spread up to `MAX_LIGHT - 1`
+                // layers into the uniform air band above `new_top`.
+                region.air_above = (new_top + MAX_LIGHT as i32).min(H);
+                region.flood(&scratch.attenuation, &mut scratch.queue, 0);
+            }
+            region.sky_light(new_top, &scratch.attenuation, &mut scratch.queue, &mut scratch.floor, &mut scratch.level);
+            if !scratch.queue.is_empty() {
+                region.flood(&scratch.attenuation, &mut scratch.queue, 4);
+            }
         });
         region
     }
@@ -96,6 +167,7 @@ impl LitRegion {
         &mut self,
         registry: &BlockRegistry,
         columns: &Neighborhood,
+        top_chunks: usize,
         attenuation: &mut [u8],
         queue: &mut Vec<u32>,
     ) {
@@ -105,7 +177,7 @@ impl LitRegion {
         // fills cost more than everything else in lighting.
         let mut chunks: [Source; 3] = Default::default();
         let mut indices = [0u16; CHUNK_SIZE as usize];
-        for cy in 0..COLUMN_CHUNKS as usize {
+        for cy in 0..top_chunks {
             let y0 = cy as i32 * CHUNK_SIZE;
             // One block all round.
             let block = columns[0].chunks[cy].as_uniform();
@@ -183,40 +255,47 @@ impl LitRegion {
     }
 
     /// Straight-down sky light, then queues cells where it can spread sideways.
-    fn sky_light(&mut self, attenuation: &[u8], queue: &mut Vec<u32>) {
+    fn sky_light(&mut self, top: i32, attenuation: &[u8], queue: &mut Vec<u32>, floor: &mut Vec<i32>, level: &mut Vec<u8>) {
         // Lowest y reached by full-strength sky light, per (x, z).
-        let mut floor = vec![H; PLANE];
-        // Down through the planes that hold nothing but clear air (most of the sky), the
-        // light stays at full strength everywhere.
-        let mut y = H;
-        while y > 0 && attenuation[(y - 1) as usize * PLANE..y as usize * PLANE].as_chunks::<{ W as usize }>().0.iter().all(|row| row.iter().fold(0, |odd, &a| odd | (a ^ 1)) == 0) {
+        floor.resize(PLANE, top);
+        // Down through the planes that hold nothing but clear air, the light stays at full
+        // strength everywhere.
+        let mut y = top;
+        while y > 0
+            && attenuation[(y - 1) as usize * PLANE..y as usize * PLANE]
+                .as_chunks::<{ W as usize }>()
+                .0
+                .iter()
+                .all(|row| row.iter().fold(0, |odd, &a| odd | (a ^ 1)) == 0)
+        {
             y -= 1;
             for light in &mut self.light[y as usize * PLANE..(y + 1) as usize * PLANE] {
                 *light |= MAX_LIGHT << 4;
             }
-            floor.fill(y);
         }
+        floor.fill(y);
         // Then plane by plane, each (x, z) until its light is spent or blocked; 0 marks one
-        // that has stopped. Whether it is still at full strength, per (x, z).
-        let mut level = vec![MAX_LIGHT; PLANE];
-        let mut full = vec![true; PLANE];
+        // that has stopped. `level[i] == MAX_LIGHT` tracks whether it is still at full strength.
+        level.resize(PLANE, MAX_LIGHT);
+        level.fill(MAX_LIGHT);
         for y in (0..y).rev() {
             let plane = y as usize * PLANE;
             let (light, attenuation) = (&mut self.light[plane..plane + PLANE], &attenuation[plane..plane + PLANE]);
             let mut lit = false;
             for i in 0..PLANE {
-                if level[i] == 0 {
+                let mut lv = level[i];
+                if lv == 0 {
                     continue;
                 }
                 let att = attenuation[i];
-                level[i] = if att >= MAX_LIGHT { 0 } else { level[i].saturating_sub(att - 1) };
-                if level[i] == 0 {
+                lv = if att >= MAX_LIGHT { 0 } else { lv.saturating_sub(att - 1) };
+                level[i] = lv;
+                if lv == 0 {
                     continue;
                 }
-                light[i] |= level[i] << 4;
+                light[i] |= lv << 4;
                 lit = true;
-                full[i] &= level[i] == MAX_LIGHT;
-                if full[i] {
+                if lv == MAX_LIGHT {
                     floor[i] = y;
                 }
             }

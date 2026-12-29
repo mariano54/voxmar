@@ -5,10 +5,14 @@
 //! `atmosphere`). Shaders read those from the view bind group and that one buffer, so the
 //! day/night cycle never modifies material assets (which would respecialise every chunk).
 
+use std::sync::Arc;
+
 use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::camera::{CameraMainTextureUsages, Hdr};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::core_pipeline::tonemapping::Tonemapping;
+use bevy::ecs::system::SystemParamItem;
+use bevy::ecs::system::lifetimeless::SRes;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::light::cluster::ClusterConfig;
 use bevy::light::{CascadeShadowConfig, CascadeShadowConfigBuilder, DirectionalLightShadowMap, ShadowFilteringMethod};
@@ -17,11 +21,16 @@ use bevy::mesh::{MeshVertexAttribute, MeshVertexBufferLayoutRef};
 use bevy::pbr::{DistanceFog, FogFalloff, MaterialPipeline, MaterialPipelineKey};
 use bevy::render::batching::gpu_preprocessing::{GpuPreprocessingMode, GpuPreprocessingSupport};
 use bevy::render::extract_component::ExtractComponent;
-use bevy::render::{RenderApp, RenderStartup, init_gpu_resource};
+use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
+use bevy::render::renderer::{RenderDevice, RenderQueue};
+use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems, init_gpu_resource};
 use bevy::prelude::*;
+use bevy::render::render_resource::binding_types::uniform_buffer;
 use bevy::render::render_resource::{
-    AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDataOrder,
-    TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor, TextureViewDimension, VertexFormat,
+    AsBindGroup, AsBindGroupError, BindGroupLayout, BindGroupLayoutEntries, BindGroupLayoutEntry, BindingResources, Buffer,
+    BufferDescriptor, BufferUsages, Extent3d, OwnedBindingResource, RenderPipelineDescriptor, ShaderStages, ShaderType,
+    SpecializedMeshPipelineError, TextureDataOrder, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
+    TextureViewDimension, UnpreparedBindGroup, VertexFormat, encase,
 };
 use bevy::shader::{ShaderRef, load_shader_library};
 use serde::{Deserialize, Serialize};
@@ -95,9 +104,10 @@ impl Plugin for RenderPlugin {
             cloud_map::CloudMapPlugin,
             bolts::BoltPlugin,
         ))
-            .add_plugins((warm::WarmPlugin, resolve::ResolvePlugin, frame_timing::FrameTimingPlugin, gpu_clock::GpuClockPlugin, exposure::ExposurePlugin))
+            .add_plugins((ExtractResourcePlugin::<SkyState>::default(), warm::WarmPlugin, resolve::ResolvePlugin, frame_timing::FrameTimingPlugin, gpu_clock::GpuClockPlugin, exposure::ExposurePlugin))
             .insert_resource(DirectionalLightShadowMap { size: ShadowQuality::default().map_size() })
             .init_resource::<DayCycle>()
+            .init_resource::<SkyState>()
             .init_resource::<SceneLight>()
             .init_resource::<night_light::NightLight>()
             .init_resource::<Quality>()
@@ -106,7 +116,9 @@ impl Plugin for RenderPlugin {
             .add_systems(Update, (pack::apply_pack, apply_quality.run_if(resource_changed::<Quality>)))
             .add_systems(PostUpdate, update_environment.before(TransformSystems::Propagate));
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
-            render_app.add_systems(RenderStartup, batch_on_the_cpu.after(init_gpu_resource::<GpuPreprocessingSupport>));
+            render_app
+                .add_systems(RenderStartup, (batch_on_the_cpu.after(init_gpu_resource::<GpuPreprocessingSupport>), create_sky_buffers))
+                .add_systems(Render, write_sky_buffers.in_set(RenderSystems::PrepareResources));
         }
     }
 }
@@ -258,7 +270,7 @@ impl From<&pack::ShaderPack> for DisplayTransform {
 }
 
 
-#[derive(ShaderType, Clone, Copy, Default, Debug)]
+#[derive(ShaderType, Clone, Copy, Default, Debug, PartialEq)]
 pub struct SkyParams {
     pub zenith: Vec4,
     pub horizon: Vec4,
@@ -283,16 +295,109 @@ pub struct SkyParams {
 /// 4096 units, which the wind drift's wrapping matches, so wrapping never shows.
 pub(crate) const CLOUD_UNIT: f64 = DRIFT_WRAP as f64 / 4096.0;
 
-#[derive(Asset, TypePath, AsBindGroup, Clone)]
-pub struct SkyMaterial {
-    #[uniform(0)]
+/// The sky dome's uniform state on the CPU, extracted to the render world and written into
+/// persistent GPU buffers without touching the material asset (so no buffers or bind groups
+/// are recreated per frame).
+#[derive(Resource, ExtractResource, Clone)]
+pub struct SkyState {
     pub params: SkyParams,
-    /// The terrain's air, so fog hides the sky as it hides the land.
-    #[uniform(1)]
-    pub atmosphere: atmosphere::Atmosphere,
-    /// The world's night sky.
-    #[uniform(2)]
-    pub layout: night::SkyLayout,
+    pub layout: Arc<night::SkyLayout>,
+    pub layout_version: u64,
+}
+
+impl Default for SkyState {
+    fn default() -> Self {
+        Self { params: SkyParams::default(), layout: Arc::new(night::SkyLayout::default()), layout_version: 0 }
+    }
+}
+
+#[derive(Resource)]
+pub struct SkyBuffers {
+    params: Buffer,
+    layout: Buffer,
+}
+
+fn create_sky_buffers(mut commands: Commands, device: Res<RenderDevice>) {
+    let params = device.create_buffer(&BufferDescriptor {
+        label: Some("sky_params"),
+        size: SkyParams::min_size().get(),
+        usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let layout = device.create_buffer(&BufferDescriptor {
+        label: Some("sky_layout"),
+        size: night::SkyLayout::min_size().get(),
+        usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    commands.insert_resource(SkyBuffers { params, layout });
+}
+
+fn write_sky_buffers(
+    state: Res<SkyState>,
+    buffers: Res<SkyBuffers>,
+    queue: Res<RenderQueue>,
+    mut last_params: Local<Option<SkyParams>>,
+    mut last_layout: Local<Option<u64>>,
+) {
+    if last_params.as_ref() != Some(&state.params) {
+        *last_params = Some(state.params);
+        let mut bytes = [0u8; 128];
+        debug_assert_eq!(bytes.len() as u64, SkyParams::min_size().get());
+        let mut uniform = encase::UniformBuffer::new(bytes.as_mut_slice());
+        uniform.write(&state.params).expect("sky params fit a uniform");
+        queue.write_buffer(&buffers.params, 0, &bytes);
+    }
+    if *last_layout != Some(state.layout_version) {
+        *last_layout = Some(state.layout_version);
+        let mut uniform = encase::UniformBuffer::new(Vec::<u8>::new());
+        uniform.write(state.layout.as_ref()).expect("sky layout fits a uniform");
+        queue.write_buffer(&buffers.layout, 0, uniform.as_ref());
+    }
+}
+
+/// The sky dome's material: binds persistent GPU buffers directly via [`AsBindGroup`], so
+/// the asset itself is never mutated after startup.
+#[derive(Asset, TypePath, Clone, Default)]
+pub struct SkyMaterial;
+
+impl AsBindGroup for SkyMaterial {
+    type Data = ();
+    type Param = (SRes<SkyBuffers>, SRes<atmosphere::AtmosphereBuffer>);
+
+    fn label() -> &'static str {
+        "sky_material"
+    }
+
+    fn bind_group_data(&self) -> Self::Data {}
+
+    fn unprepared_bind_group(
+        &self,
+        _layout: &BindGroupLayout,
+        _render_device: &RenderDevice,
+        (sky, atm): &mut SystemParamItem<'_, '_, Self::Param>,
+        _force_no_bindless: bool,
+    ) -> Result<UnpreparedBindGroup, AsBindGroupError> {
+        Ok(UnpreparedBindGroup {
+            bindings: BindingResources(vec![
+                (0, OwnedBindingResource::Buffer(sky.params.clone())),
+                (1, OwnedBindingResource::Buffer(atm.0.clone())),
+                (2, OwnedBindingResource::Buffer(sky.layout.clone())),
+            ]),
+        })
+    }
+
+    fn bind_group_layout_entries(_render_device: &RenderDevice, _force_no_bindless: bool) -> Vec<BindGroupLayoutEntry> {
+        BindGroupLayoutEntries::sequential(
+            ShaderStages::VERTEX_FRAGMENT,
+            (
+                uniform_buffer::<SkyParams>(false),
+                uniform_buffer::<atmosphere::Atmosphere>(false),
+                uniform_buffer::<night::SkyLayout>(false),
+            ),
+        )
+        .to_vec()
+    }
 }
 
 impl Material for SkyMaterial {
@@ -324,9 +429,9 @@ impl Material for SkyMaterial {
     }
 }
 
-/// The sky dome's material, which the day cycle updates.
+/// Marker inserted once the sky dome and its material have been spawned.
 #[derive(Resource)]
-pub struct SkyHandle(pub Handle<SkyMaterial>);
+pub struct SkyHandle;
 
 /// Server time, advanced locally between updates.
 #[derive(Resource, Default)]
@@ -365,8 +470,8 @@ pub fn setup(
     let textures = images.add(array_image(block_textures, true, ImageAddressMode::Repeat, &blended));
     let layers = images.add(layer_table(layers));
     commands.insert_resource(terrain::TerrainTextures { textures, layers, shapes: std::sync::Arc::new(shapes) });
-    let sky = sky_materials.add(SkyMaterial { params: SkyParams::default(), atmosphere: default(), layout: default() });
-    commands.insert_resource(SkyHandle(sky.clone()));
+    let sky = sky_materials.add(SkyMaterial);
+    commands.insert_resource(SkyHandle);
     commands.spawn((
         SkyDome,
         Mesh3d(meshes.add(Sphere::new(1.0).mesh().uv(32, 16))),
@@ -846,7 +951,7 @@ pub(crate) fn update_environment(
     mut cycle: ResMut<DayCycle>,
     weather: Res<ClientWeather>,
     sky_handle: Option<Res<SkyHandle>>,
-    mut sky_materials: ResMut<Assets<SkyMaterial>>,
+    mut sky_state: ResMut<SkyState>,
     mut camera: Query<(&Transform, &mut AmbientLight, &mut DistanceFog), With<Camera3d>>,
     mut sun: Query<(&mut Transform, &mut DirectionalLight), (With<Sun>, Without<Camera3d>)>,
     mut dome: Query<&mut Transform, (With<SkyDome>, Without<Sun>, Without<Camera3d>)>,
@@ -857,7 +962,9 @@ pub(crate) fn update_environment(
     (sky_open, launch): (Res<exposure::SkyOpen>, Option<Res<crate::session::Launch>>),
     night: Res<night_light::NightLight>,
 ) {
-    let Some(sky_handle) = sky_handle else { return };
+    if sky_handle.is_none() {
+        return;
+    }
     // The camera's own transform (it has no parent), as this frame moved it: the global one
     // is still last frame's, and the cloud layer placed from it would lag a frame behind.
     let Ok((camera, mut ambient, mut fog)) = camera.single_mut() else { return };
@@ -880,9 +987,14 @@ pub(crate) fn update_environment(
         if transform.rotation != rotation {
             transform.rotation = rotation;
         }
-        light.color = Color::linear_rgb(env.light_color.x, env.light_color.y, env.light_color.z);
+        let next_light_color = Color::linear_rgb(env.light_color.x, env.light_color.y, env.light_color.z);
+        if light.color != next_light_color {
+            light.color = next_light_color;
+        }
     }
-    if let Ok(mut dome) = dome.single_mut() {
+    if let Ok(mut dome) = dome.single_mut()
+        && dome.translation != camera.translation
+    {
         dome.translation = camera.translation;
     }
 
@@ -946,32 +1058,41 @@ pub(crate) fn update_environment(
     atmosphere.set_if_neq(air);
 
     let horizon_color = Color::linear_rgb(horizon.x, horizon.y, horizon.z);
-    clear.0 = horizon_color;
-    ambient.color = Color::linear_rgb(env.ambient.x, env.ambient.y, env.ambient.z);
+    if clear.0 != horizon_color {
+        clear.0 = horizon_color;
+    }
+    let next_ambient = Color::linear_rgb(env.ambient.x, env.ambient.y, env.ambient.z);
+    if ambient.color != next_ambient {
+        ambient.color = next_ambient;
+    }
     // Water reflects the horizon's colour from here (`fog.base_color`); the air itself is
     // the atmosphere uniform's.
-    fog.color = horizon_color;
-    fog.falloff = FogFalloff::Linear { start: air.haze_shape.z, end: air.haze_shape.w };
+    if fog.color != horizon_color {
+        fog.color = horizon_color;
+    }
+    if !matches!(fog.falloff, FogFalloff::Linear { start, end } if start == air.haze_shape.z && end == air.haze_shape.w) {
+        fog.falloff = FogFalloff::Linear { start: air.haze_shape.z, end: air.haze_shape.w };
+    }
 
-    // The sky dome is the only entity using its material, so updating it is cheap.
-    if let Some(mut sky) = sky_materials.get_mut(&sky_handle.0) {
-        sky.params = SkyParams {
-            zenith: env.zenith.extend(1.0),
-            horizon: horizon.extend(1.0),
-            sun: env.to_sun.extend(env.daylight),
-            clouds: Vec4::new(seconds, shown.cover, shown.convection, shown.cirrus),
-            stars: Vec4::new(days.fract() as f32, (days % night::SKY_DAYS) as f32, voxmar_engine::calendar::year_fraction(days), 0.0),
-            moon: env.to_moon,
-            weather: layer.extend(shown.precipitation).extend(flash),
-            optics: Vec4::new(shown.rainbow, shown.halo, shown.aurora, shown.falling_stars),
-        };
-        sky.atmosphere = air;
-        // The world's own night sky, laid out once it is known.
-        let seed = player.as_ref().filter(|p| p.joined).map_or(0, |p| p.seed);
-        if *sky_of != Some(seed) {
-            *sky_of = Some(seed);
-            sky.layout = night::SkyLayout::of_world(seed);
-        }
+    let next_params = SkyParams {
+        zenith: env.zenith.extend(1.0),
+        horizon: horizon.extend(1.0),
+        sun: env.to_sun.extend(env.daylight),
+        clouds: Vec4::new(seconds, shown.cover, shown.convection, shown.cirrus),
+        stars: Vec4::new(days.fract() as f32, (days % night::SKY_DAYS) as f32, voxmar_engine::calendar::year_fraction(days), 0.0),
+        moon: env.to_moon,
+        weather: layer.extend(shown.precipitation).extend(flash),
+        optics: Vec4::new(shown.rainbow, shown.halo, shown.aurora, shown.falling_stars),
+    };
+    if sky_state.params != next_params {
+        sky_state.params = next_params;
+    }
+    // The world's own night sky, laid out once it is known.
+    let seed = player.as_ref().filter(|p| p.joined).map_or(0, |p| p.seed);
+    if *sky_of != Some(seed) {
+        *sky_of = Some(seed);
+        sky_state.layout = Arc::new(night::SkyLayout::of_world(seed));
+        sky_state.layout_version = sky_state.layout_version.wrapping_add(1);
     }
 }
 

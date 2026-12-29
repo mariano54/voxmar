@@ -143,18 +143,30 @@ fn mist_between(a: Atmosphere, eye: vec3<f32>, direction: vec3<f32>, near: f32, 
 
 // All the light taken out along `offset` from `eye`: haze, ground fog (beyond the
 // volumetric pass's reach) and the weather's fog.
+fn optical_depth_dir(a: Atmosphere, eye: vec3<f32>, offset: vec3<f32>, distance: f32, direction: vec3<f32>) -> vec3<f32> {
+    let mist = mist_between(a, eye, direction, min(a.mist.w, distance), distance);
+    return vec3(haze_depth(a, eye.y, offset.y, distance), mist, weather_fog_depth(a, eye.y, offset.y, distance));
+}
+
 fn optical_depth(a: Atmosphere, eye: vec3<f32>, offset: vec3<f32>) -> vec3<f32> {
     let distance = length(offset);
     let direction = offset / max(distance, 1e-4);
-    let mist = mist_between(a, eye, direction, min(a.mist.w, distance), distance);
-    return vec3(haze_depth(a, eye.y, offset.y, distance), mist, weather_fog_depth(a, eye.y, offset.y, distance));
+    return optical_depth_dir(a, eye, offset, distance, direction);
 }
 
 // How strongly the air glows looking `cos_sun` away from the sun: the sky's halo, which
 // distant haze shares so terrain fades into the sky around the sun exactly.
 fn sun_glow(cos_sun: f32) -> f32 {
     let c = max(cos_sun, 0.0);
-    return pow(c, 48.0) * 0.35 + pow(c, 6.0) * 0.1;
+    if c <= 0.0 {
+        return 0.0;
+    }
+    let c2 = c * c;
+    let c6 = c2 * c2 * c2;
+    let c12 = c6 * c6;
+    let c24 = c12 * c12;
+    let c48 = c24 * c24;
+    return c48 * 0.35 + c6 * 0.1;
 }
 
 // The colour of distant haze looking along `direction`: the horizon, glowing around the
@@ -205,7 +217,7 @@ fn aerial(a: Atmosphere, eye: vec3<f32>, offset: vec3<f32>, to_sun: vec3<f32>) -
     }
     let distance = max(length(offset), 1e-4);
     let direction = offset / distance;
-    var out = air_along(a, eye, offset, to_sun);
+    var out = air_along_dir(a, eye, offset, distance, direction, to_sun);
     let edge = smoothstep(a.haze_shape.z, a.haze_shape.w, distance);
     if edge > 0.0 {
         out.transmittance *= 1.0 - edge;
@@ -219,7 +231,11 @@ fn aerial(a: Atmosphere, eye: vec3<f32>, offset: vec3<f32>, to_sun: vec3<f32>) -
 fn air_along(a: Atmosphere, eye: vec3<f32>, offset: vec3<f32>, to_sun: vec3<f32>) -> Aerial {
     let distance = max(length(offset), 1e-4);
     let direction = offset / distance;
-    let depth = optical_depth(a, eye, offset);
+    return air_along_dir(a, eye, offset, distance, direction, to_sun);
+}
+
+fn air_along_dir(a: Atmosphere, eye: vec3<f32>, offset: vec3<f32>, distance: f32, direction: vec3<f32>, to_sun: vec3<f32>) -> Aerial {
+    let depth = optical_depth_dir(a, eye, offset, distance, direction);
     let total = depth.x + depth.y + depth.z;
     let through = exp(-total);
     let sky_lit = (a.haze.rgb * dusk_tint(a, direction) * depth.x + a.fog.rgb * (depth.y + depth.z)) / max(total, 1e-6);
@@ -229,7 +245,7 @@ fn air_along(a: Atmosphere, eye: vec3<f32>, offset: vec3<f32>, to_sun: vec3<f32>
         // Within the pass's reach it lights all of the air itself; beyond, only the air past it.
         sunlit = 0.0;
         if distance > a.glow.w {
-            let near = optical_depth(a, eye, direction * a.glow.w);
+            let near = optical_depth_dir(a, eye, direction * a.glow.w, a.glow.w, direction);
             sunlit = exp(-(near.x + near.y + near.z)) - through;
         }
     }
@@ -387,10 +403,16 @@ fn cloud_core_of(a: Atmosphere, body: f32, offset: vec2<f32>, h: f32) -> f32 {
     let heaped = a.clouds.w;
     // 0 a little above the base, 1 at the top and the very bottom.
     let rise = select((h - 0.12) / 0.88, (0.12 - h) / 0.12, h < 0.12);
-    core -= mix(0.8 * pow(rise, 6.0), rise * rise, heaped) * smoothstep(1.0, 0.85, cover);
+    let r2 = rise * rise;
+    let r6 = r2 * r2 * r2;
+    core -= mix(0.8 * r6, r2, heaped) * smoothstep(1.0, 0.85, cover);
+    let edge_weight = 1.0 - saturate(core * 3.0);
+    if edge_weight <= 0.0 {
+        return core;
+    }
     let at = a.clouds.xy + offset / CLOUD_UNIT;
     let detail = cloud_detail(at * CLOUD_DETAIL, a.cloud_shape.z) - 0.5;
-    return core + (detail - 0.1) * mix(0.3, 0.4, heaped) * (1.0 - saturate(core * 3.0));
+    return core + (detail - 0.1) * mix(0.3, 0.4, heaped) * edge_weight;
 }
 
 // How sharply the low cloud's edge goes from clear to dense: `cloud_core` times this,
@@ -402,22 +424,23 @@ fn cloud_edge(a: Atmosphere) -> f32 {
 // Blocks over which the low cloud's underside thickens from clear to its full density.
 const CLOUD_BASE_SOFTNESS: f32 = 8.0;
 
-// How dense the low cloud is at `p`, 0..1, for the eye at `eye` (see `cloud_core`).
-// `billows` (0..1, for samples near enough to show them) lets 3D puffs eat into its edges
-// and tops, so heaped cloud is lumpy rather than smooth.
-fn cloud_density(a: Atmosphere, p: vec3<f32>, eye: vec3<f32>, billows: f32) -> f32 {
+// How dense the low cloud is at `p`, 0..1, and its height `h` within the layer, for the
+// eye at `eye` (see `cloud_core`). `billows` (0..1, for samples near enough to show them)
+// lets 3D puffs eat into its edges and tops, so heaped cloud is lumpy rather than smooth.
+fn cloud_density_h(a: Atmosphere, p: vec3<f32>, eye: vec3<f32>, billows: f32) -> vec2<f32> {
     let range = cloud_lift_range(a);
     if a.clouds.z < 0.005 || p.y <= a.cloud_shape.x - range || p.y >= a.cloud_shape.y + range {
-        return 0.0;
+        return vec2(0.0);
     }
-    let h = cloud_height(a, p, cloud_lift(a, p.xz - eye.xz));
+    let offset = p.xz - eye.xz;
+    let h = cloud_height(a, p, cloud_lift(a, offset));
     if h <= 0.0 || h >= 1.0 {
-        return 0.0;
+        return vec2(0.0);
     }
-    var core = cloud_core(a, p.xz - eye.xz, h);
+    var core = cloud_core(a, offset, h);
     if billows > 0.0 && core > -0.2 {
         // Puffs a few dozen blocks across, carried with the cloud and slowly turning over.
-        let at = a.clouds.xy + (p.xz - eye.xz) / CLOUD_UNIT;
+        let at = a.clouds.xy + offset / CLOUD_UNIT;
         let q = vec3(at.x * CLOUD_UNIT, p.y + a.cloud_shape.z * 0.05, at.y * CLOUD_UNIT) / BILLOW_SIZE;
         let puff = value_noise3(q) * 0.65 + value_noise3(q * 2.3 + 11.0) * 0.35;
         // They eat into edges more than cores, and into tops more than bases.
@@ -427,7 +450,11 @@ fn cloud_density(a: Atmosphere, p: vec3<f32>, eye: vec3<f32>, billows: f32) -> f
     // The underside thickens over its last few blocks rather than at once, so flying up
     // into a cloud is a gradual whiteout, not a wall (Mariano's playtest, 2026-10-06).
     let soft_base = smoothstep(0.0, CLOUD_BASE_SOFTNESS / max(a.cloud_shape.y - a.cloud_shape.x, 1.0), h);
-    return saturate(core * cloud_edge(a)) * soft_base;
+    return vec2(saturate(core * cloud_edge(a)) * soft_base, h);
+}
+
+fn cloud_density(a: Atmosphere, p: vec3<f32>, eye: vec3<f32>, billows: f32) -> f32 {
+    return cloud_density_h(a, p, eye, billows).x;
 }
 
 // The low cloud through the middle of its layer at `offset` (x, z) from the eye, where
@@ -491,8 +518,16 @@ const MIRRORED_CLOUD: f32 = 0.7;
 // in reflections: its base, lit by `sun` from above and by `sky`, seen through the air on
 // the way, in premultiplied colour and opacity.
 fn cloud_seen(a: Atmosphere, eye: vec3<f32>, origin: vec3<f32>, direction: vec3<f32>, to_sun: vec3<f32>, sun: vec3<f32>, sky: vec3<f32>) -> vec4<f32> {
-    let across = cloud_across(a, eye, origin, direction);
-    if across.x <= 0.0 {
+    let middle = 0.5 * (a.cloud_shape.x + a.cloud_shape.y);
+    if a.cloud_look.z <= 0.0 || a.clouds.z < 0.005 || direction.y <= 0.01 || origin.y >= middle {
+        return vec4(0.0);
+    }
+    let along = (middle - origin.y) / direction.y;
+    if along > a.cloud_look.w {
+        return vec4(0.0);
+    }
+    let density = cloud_middle(a, origin.xz + direction.xz * along - eye.xz);
+    if density <= 0.0 {
         return vec4(0.0);
     }
     // A mirrored cloud is the whole layer's depth seen through its base, so its edge
@@ -501,9 +536,9 @@ fn cloud_seen(a: Atmosphere, eye: vec3<f32>, origin: vec3<f32>, direction: vec3<
     // where the mirrored ray grazes the layer, every gap closes and the sea filled with
     // flat white patches unlike any cloud overhead.
     // The core before `cloud_edge` sharpens it into the sky's outline, 0..1.
-    let core = cloud_middle(a, origin.xz + direction.xz * across.y - eye.xz) / cloud_edge(a);
+    let core = density / cloud_edge(a);
     let alpha = smoothstep(0.0, MIRRORED_EDGE, core) * smoothstep(0.01, 0.08, direction.y)
-        * (1.0 - smoothstep(0.1, 0.5, across.y / max(a.cloud_look.w, 1.0))) * MIRRORED_CLOUD;
+        * (1.0 - smoothstep(0.1, 0.5, along / max(a.cloud_look.w, 1.0))) * MIRRORED_CLOUD;
     if alpha <= 0.0 {
         return vec4(0.0);
     }
@@ -511,6 +546,6 @@ fn cloud_seen(a: Atmosphere, eye: vec3<f32>, origin: vec3<f32>, direction: vec3<
     // shaded underside alone, which mirrored grey-brown against blue water.
     let white = vec3(dot(sun, vec3(0.2126, 0.7152, 0.0722)));
     let lit = (mix(sun, white, 0.5) * 0.8 + sky * 0.9) * (1.0 - 0.5 * a.cloud_shape.w);
-    let air = air_along(a, origin, direction * across.y, to_sun);
+    let air = air_along_dir(a, origin, direction * along, along, direction, to_sun);
     return vec4((lit * air.transmittance + air.light) * alpha, alpha);
 }

@@ -389,10 +389,16 @@ fn create_buffer(mut commands: Commands, device: Res<RenderDevice>, shared: Res<
     commands.insert_resource(AtmosphereBuffer(buffer));
 }
 
-fn write_buffer(atmosphere: Res<Atmosphere>, buffer: Res<AtmosphereBuffer>, queue: Res<RenderQueue>) {
-    let mut uniform = encase::UniformBuffer::new(Vec::<u8>::new());
+fn write_buffer(atmosphere: Res<Atmosphere>, buffer: Res<AtmosphereBuffer>, queue: Res<RenderQueue>, mut last: Local<Option<Atmosphere>>) {
+    if last.as_ref() == Some(atmosphere.as_ref()) {
+        return;
+    }
+    *last = Some(*atmosphere);
+    let mut bytes = [0u8; 352];
+    debug_assert_eq!(bytes.len() as u64, Atmosphere::min_size().get());
+    let mut uniform = encase::UniformBuffer::new(bytes.as_mut_slice());
     uniform.write(atmosphere.as_ref()).expect("the atmosphere fits a uniform");
-    queue.write_buffer(&buffer.0, 0, uniform.as_ref());
+    queue.write_buffer(&buffer.0, 0, &bytes);
 }
 
 #[cfg(test)]

@@ -197,30 +197,46 @@ pub(super) fn dispatch(
     let Some(pipeline) = cache.get_compute_pipeline(compact.pipeline) else { return };
     let layout = cache.get_bind_group_layout(&compact.layout);
     let stride = device.limits().min_uniform_buffer_offset_alignment as u64;
+    let page_revision = |batch: &Batch| {
+        gpu.streams.get(batch.stream as usize).and_then(|pool| pool.pages.get(batch.page as usize)).map(|page| page.revision)
+    };
+    let mut any_rebuilt = false;
+    for mut draws in &mut views {
+        let compaction = &mut draws.compaction;
+        if compaction.batches.is_empty() {
+            continue;
+        }
+        if compaction.buffers.is_some() && compaction.unchanged(gpu.generation, page_revision) {
+            if let Some(profile) = &mut profile {
+                profile.counts.views += 1;
+                profile.counts.reused += 1;
+                profile.counts.reused_after_unrelated_changes += u64::from(compaction.last.revision != gpu.revision);
+            }
+            compaction.last.revision = gpu.revision;
+            compaction.ready = true;
+        } else {
+            any_rebuilt = true;
+        }
+    }
+    if !any_rebuilt {
+        return;
+    }
     let mut encoder = device.create_command_encoder(&CommandEncoderDescriptor { label: Some("terrain_compact") });
     let mut dispatched = false;
+    let mut params = Vec::new();
+    let mut dispatches = Vec::new();
     {
         let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor { label: Some("terrain_compact"), ..default() });
         pass.set_pipeline(pipeline);
         for mut draws in &mut views {
-            if let Some(profile) = &mut profile { profile.counts.views += 1; }
             let compaction = &mut draws.compaction;
             if compaction.batches.is_empty() {
                 continue;
             }
-            let page_revision = |batch: &Batch| {
-                gpu.streams.get(batch.stream as usize).and_then(|pool| pool.pages.get(batch.page as usize)).map(|page| page.revision)
-            };
-            let unchanged = compaction.buffers.is_some() && compaction.unchanged(gpu.generation, page_revision);
-            if unchanged {
-                if let Some(profile) = &mut profile {
-                    profile.counts.reused += 1;
-                    profile.counts.reused_after_unrelated_changes += u64::from(compaction.last.revision != gpu.revision);
-                }
-                compaction.last.revision = gpu.revision;
-                compaction.ready = true;
+            if compaction.buffers.is_some() && compaction.unchanged(gpu.generation, page_revision) {
                 continue;
             }
+            if let Some(profile) = &mut profile { profile.counts.views += 1; }
             compaction.remember_pages(gpu.generation, gpu.revision, page_revision);
             if let Some(profile) = &mut profile {
                 profile.counts.rebuilt += 1;
@@ -230,15 +246,15 @@ pub(super) fn dispatch(
             }
             // Each dispatch reads its first copy from `params`, at a uniform offset; long
             // batches are split to stay within the dispatch size limit.
-            let mut params = Vec::new();
-            let mut dispatches = Vec::new();
+            params.clear();
+            dispatches.clear();
             for batch in &compaction.batches {
                 let mut first = batch.copies.start;
                 while first < batch.copies.end {
                     let groups = (batch.copies.end - first).min(MAX_GROUPS);
-                    let mut param = vec![0u8; stride as usize];
-                    param[..4].copy_from_slice(&first.to_le_bytes());
-                    params.extend(param);
+                    let start = params.len();
+                    params.resize(start + stride as usize, 0);
+                    params[start..start + 4].copy_from_slice(&first.to_le_bytes());
                     dispatches.push((batch.stream, batch.page, groups));
                     first += groups;
                 }
@@ -256,7 +272,7 @@ pub(super) fn dispatch(
                 queue.write_buffer(&buffers.copies, 0, bytemuck::cast_slice(&compaction.copies));
                 queue.write_buffer(&buffers.params, 0, &params);
             }
-            for (i, (stream, page, groups)) in dispatches.into_iter().enumerate() {
+            for (i, &(stream, page, groups)) in dispatches.iter().enumerate() {
                 let Some(source) = gpu.streams.get(stream as usize).and_then(|pool| pool.pages.get(page as usize)) else {
                     continue;
                 };

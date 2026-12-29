@@ -544,11 +544,14 @@ fn chunk_of(in: Vertex) -> vec4<i32> {
 
 fn world_position(in: Vertex) -> vec3<f32> {
     let origin = vec3<f32>(chunk_of(in).xyz);
+#ifdef CUTOUT
     if face_of(in.packed.x) >= FACE_PLANT {
         return plant_position(in.packed.x, in.packed.y, origin);
     }
+#endif
     var world = origin + local_position(in.packed.x);
     let tint = tint_kind(in.packed.y);
+#ifndef TRANSLUCENT
     if tint == TINT_FOLIAGE {
         let near = motion_near(world);
         if near > 0.0 {
@@ -556,10 +559,12 @@ fn world_position(in: Vertex) -> vec3<f32> {
         }
         return world;
     }
+#else
     if tint == TINT_WATER {
         // Flowing water slopes down from its source.
         world.y -= f32((in.packed.x >> SURFACE_DROP_SHIFT) & 7u) / 8.0;
     }
+#endif
     return world;
 }
 
@@ -606,10 +611,12 @@ fn alpha_test(uv: vec2<f32>, surface: u32, solid: u32) {
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
+#ifdef CUTOUT
     @location(0) uv: vec2<f32>,
     @location(1) @interpolate(flat) surface: u32,
     // Skips the alpha test: a leaf face with leaves behind it shades solidly.
     @location(2) @interpolate(flat) solid: u32,
+#endif
 #ifdef UNCLIPPED_DEPTH_ORTHO_EMULATION
     @location(3) unclipped_depth: f32,
 #endif
@@ -618,27 +625,33 @@ struct VertexOutput {
 @vertex
 fn vertex(in: Vertex) -> VertexOutput {
     var out: VertexOutput;
-    out.solid = select(0u, 1u, face_of(in.packed.x) < FACE_PLANT && (in.packed.x & FLAG_BACKED) != 0u);
     out.position = view.clip_from_world * vec4(world_position(in), 1.0);
 #ifdef UNCLIPPED_DEPTH_ORTHO_EMULATION
     out.unclipped_depth = out.position.z;
     out.position.z = min(out.position.z, 1.0);
 #endif
+#ifdef CUTOUT
+    out.solid = select(0u, 1u, face_of(in.packed.x) < FACE_PLANT && (in.packed.x & FLAG_BACKED) != 0u);
     out.uv = vertex_uv(in.packed.x, in.packed.y);
     out.surface = surface_of(in.packed.x, in.packed.y);
+#endif
     return out;
 }
 
 #ifdef UNCLIPPED_DEPTH_ORTHO_EMULATION
 @fragment
 fn fragment(in: VertexOutput) -> @builtin(frag_depth) f32 {
+#ifdef CUTOUT
     alpha_test(in.uv, in.surface, in.solid);
+#endif
     return in.unclipped_depth;
 }
 #else
 @fragment
 fn fragment(in: VertexOutput) {
+#ifdef CUTOUT
     alpha_test(in.uv, in.surface, in.solid);
+#endif
 }
 #endif
 
@@ -656,11 +669,10 @@ struct VertexOutput {
     @location(1) uv: vec2<f32>,
     // x: ao, y: sky light, z: block light (all 0..1, interpolated for smooth lighting)
     @location(2) @interpolate(perspective, centroid) light: vec3<f32>,
-    @location(3) @interpolate(flat) surface: u32,
-    @location(4) @interpolate(flat) face: u32,
-    @location(5) @interpolate(flat) covered: u32,
+    // Packed flat attributes: surface (bits 0..13), face (bits 16..18), covered (bit 19).
+    @location(3) @interpolate(flat) surface_info: u32,
     // Where the chunk's column colours start in `column_colours`.
-    @location(6) @interpolate(flat) colours: u32,
+    @location(4) @interpolate(flat) colours: u32,
 #ifdef FRINGE
     @location(10) @interpolate(flat) card: u32,
 #endif
@@ -686,7 +698,9 @@ fn vertex(in: Vertex) -> VertexOutput {
 #else
     out.world_position = world_position(in);
 #endif
-    if face_of(w0) >= FACE_PLANT && (w0 & FLAG_INNER) != 0u {
+#ifdef CUTOUT
+    let raw_face = face_of(w0);
+    if raw_face >= FACE_PLANT && (w0 & FLAG_INNER) != 0u {
         // Plants sink into the ground with distance, where they would only be a shimmer of
         // sub-pixel blades. They cast no shadow that far out (the farthest sun cascade
         // leaves them out, terrain.rs `last_of_many`).
@@ -694,28 +708,38 @@ fn vertex(in: Vertex) -> VertexOutput {
         out.world_position.y -= smoothstep(PLANT_FADE.x, PLANT_FADE.y, distance);
     }
     out.clip_position = view.clip_from_world * vec4(out.world_position, 1.0);
-    out.face = lit_face(w0, w1);
-    out.uv = vertex_uv(w0, w1);
 #ifdef FRINGE
+    let face = w0 >> CARD_FACE_SHIFT;
     out.uv = card.uv;
-    // Lit as the face of the crown it grows from, so a card seen edge on matches it.
-    out.face = w0 >> CARD_FACE_SHIFT;
+#else
+    let face = lit_face(w0, w1);
+    out.uv = vertex_uv(w0, w1);
 #endif
-    // Plants have no ambient occlusion; their AO bits hold the corner, and water's its flow.
-    let water = tint_kind(w1) == TINT_WATER;
-    let ao = select(select(AO_CURVE[(w0 >> 21u) & 3u], 1.0, water), plant_shade(w0), face_of(w0) >= FACE_PLANT);
-    out.light = vec3(ao, f32(w1 >> 28u) / 15.0, f32((w1 >> 24u) & 15u) / 15.0);
-    out.surface = surface_of(w0, w1);
-    out.covered = select(0u, 1u, face_of(w0) < FACE_PLANT && (w0 & FLAG_INNER) != 0u);
-    out.colours = u32(chunk_of(in).w);
+    let ao = select(AO_CURVE[(w0 >> 21u) & 3u], plant_shade(w0), raw_face >= FACE_PLANT);
+    let surface = surface_of(w0, w1) & 0x3FFFu;
+    let covered = select(0u, 1u, raw_face < FACE_PLANT && (w0 & FLAG_INNER) != 0u);
+#else
+    let face = face_of(w0);
+    out.clip_position = view.clip_from_world * vec4(out.world_position, 1.0);
+    out.uv = face_uv(local_position(w0), face);
 #ifdef TRANSLUCENT
+    let water = tint_kind(w1) == TINT_WATER;
+    let ao = select(AO_CURVE[(w0 >> 21u) & 3u], 1.0, water);
     if water {
         let turn = f32(w0 >> FLOW_DIRECTION_SHIFT) / 16.0 * 6.2831853;
         out.flow = vec2(cos(turn), sin(turn)) * FLOW_SPEEDS[(w0 >> 21u) & 3u];
         out.open_water = f32((w1 >> OPEN_WATER_SHIFT) & 15u) / 15.0;
         out.falling = select(0u, 1u, (w0 & FLAG_FALLING) != 0u);
     }
+#else
+    let ao = AO_CURVE[(w0 >> 21u) & 3u];
 #endif
+    let surface = w1 & 0x3FFFu;
+    let covered = select(0u, 1u, (w0 & FLAG_INNER) != 0u);
+#endif
+    out.light = vec3(ao, f32(w1 >> 28u) / 15.0, f32((w1 >> 24u) & 15u) / 15.0);
+    out.surface_info = surface | (face << 16u) | (covered << 19u);
+    out.colours = u32(chunk_of(in).w);
     return out;
 }
 
@@ -740,14 +764,14 @@ struct Laid {
 
 fn laid(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, face: u32, cell: vec3<i32>, turn: bool, mirror: bool) -> Laid {
     let h = block_hash(cell);
-    var m = mat2x2(1.0, 0.0, 0.0, 1.0);
-    if mirror && (h & 4u) != 0u {
-        m = mat2x2(-1.0, 0.0, 0.0, 1.0);
-    }
+    let flip = select(1.0, -1.0, mirror && (h & 4u) != 0u);
+    var m = mat2x2(flip, 0.0, 0.0, 1.0);
     if turn && (face == 2u || face == 3u) {
-        let quarter = mat2x2(0.0, 1.0, -1.0, 0.0);
-        for (var k = 0u; k < (h & 3u); k++) {
-            m = quarter * m;
+        switch h & 3u {
+            case 1u: { m = mat2x2(0.0, flip, -1.0, 0.0); }
+            case 2u: { m = mat2x2(-flip, 0.0, 0.0, -1.0); }
+            case 3u: { m = mat2x2(0.0, -flip, 1.0, 0.0); }
+            default: {}
         }
     }
     let base = floor(uv);
@@ -755,7 +779,7 @@ fn laid(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, face: u32, cell: vec3<i32>,
 }
 
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
-    return select(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), c > vec3(0.04045));
+    return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
 }
 
 // The biome colour a surface is tinted with, from the colours of the block column its face
@@ -813,32 +837,49 @@ fn variant_layer(layer: i32, cell: vec3<i32>) -> i32 {
 
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+    let surface_id = in.surface_info & 0x3FFFu;
+    let face_in = (in.surface_info >> 16u) & 7u;
+    let covered = (in.surface_info >> 19u) & 1u;
+    let kind = tint_kind(surface_id);
+    // Derivatives must be taken in uniform control flow, before any branch.
+    let duv_dx = dpdx(in.uv);
+    let duv_dy = dpdy(in.uv);
 #ifdef TRANSLUCENT
     // Blocks a pixel spans on the surface, for the water's waves, and the surface's own
-    // normal, which tilts where flowing water slopes; derivatives are only defined here,
-    // before any branch.
+    // normal, which tilts where flowing water slopes.
     let footprint = length(fwidth(in.world_position.xz));
     let tilt = cross(dpdx(in.world_position), dpdy(in.world_position));
+    // Open water composes itself directly over the scene behind it (water_surface.wgsl)
+    // and never uses block textures or soft terrain shadows. Returning here skips the
+    // texture lookup and 24-tap shadow filter that would otherwise be discarded below.
+    if kind == TINT_WATER && covered == 0u {
+        var normal = NORMALS[face_in];
+        if face_in == 2u && dot(tilt, tilt) > 1e-14 {
+            let sloped = normalize(tilt) * sign(tilt.y);
+            normal = select(normal, sloped, sloped.y > 0.7);
+        }
+        let water = shade_water(in.world_position, normal, biome_colour(TINT_WATER, in.colours, in.world_position, face_in), in.light.y, in.clip_position, footprint, in.flow, in.falling != 0u, in.open_water);
+        return vec4(water, 1.0);
+    }
 #endif
-    var layer = i32(in.surface & 0xFFFu);
+    var layer = i32(surface_id & 0xFFFu);
     // The layer's overlay, tint, variety and glow (render/mod.rs, `layer_table`).
     let entry = textureLoad(block_layers, vec2(layer, 0), 0);
     let tint_byte = u32(entry.b * 255.0 + 0.5);
     if (tint_byte & ANIMATED) != 0u {
         layer = animation_frame(layer);
     }
-    var look = Laid(in.uv, dpdx(in.uv), dpdy(in.uv));
+    var look = Laid(in.uv, duv_dx, duv_dy);
     if tint_byte >= VARIED {
-        let cell = vec3<i32>(floor(in.world_position - NORMALS[in.face] * 0.5));
+        let cell = vec3<i32>(floor(in.world_position - NORMALS[face_in] * 0.5));
         if (tint_byte & VARIED) != 0u {
             layer = variant_layer(layer, cell);
         }
         if tint_byte >= 64u {
-            look = laid(in.uv, look.dx, look.dy, in.face, cell, (tint_byte & 64u) != 0u, (tint_byte & 128u) != 0u);
+            look = laid(in.uv, look.dx, look.dy, face_in, cell, (tint_byte & 64u) != 0u, (tint_byte & 128u) != 0u);
         }
     }
     var albedo = textureSampleGrad(block_textures, block_sampler, look.uv, layer, look.dx, look.dy);
-    let kind = tint_kind(in.surface);
 #ifdef FRINGE
     if !card_mask(in.uv, in.card, length(fwidth(in.uv)) * 16.0) {
         discard;
@@ -861,7 +902,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
     albedo.a = 1.0;
 #endif
 #endif
-    var base = albedo.rgb * biome_tint(in.surface, in.colours, in.world_position, in.face);
+    var base = albedo.rgb * biome_colour(kind, in.colours, in.world_position, face_in);
 #ifndef TRANSLUCENT
     // A tinted overlay, as the fringe of grass on a grass block's side has, takes the
     // biome colour the top has.
@@ -875,18 +916,22 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
 #endif
     if overlay != 0u {
         let over = textureSampleGrad(block_textures, block_sampler, look.uv, i32(overlay - 1u), look.dx, look.dy);
-        let tint = biome_colour(tint_byte & 15u, in.colours, in.world_position, in.face);
+        let tint = biome_colour(tint_byte & 15u, in.colours, in.world_position, face_in);
         base = mix(base, over.rgb * tint, over.a);
     }
 #endif
-    let plant = in.face >= FACE_PLANT;
+#ifdef CUTOUT
+    let plant = face_in >= FACE_PLANT;
+#else
+    let plant = false;
+#endif
     // Plants look up their shadow just above their own cell: trees and terrain still shade
     // them, but the blades of a dense tuft do not darken each other.
     var shadow_at = in.world_position;
     if plant {
         shadow_at.y = floor(in.world_position.y - 0.001) + 1.1;
     }
-    var face = in.face;
+    var face = face_in;
 #ifdef INNER
     // Seen from its back, the face belongs to the leaf on the other side.
     face = select(face ^ 1u, face, front_facing);
@@ -924,22 +969,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
     var alpha = albedo.a;
 
 #ifdef TRANSLUCENT
-    let to_eye = normalize(view.world_position - in.world_position);
-    let sky = fog.base_color.rgb * 1.15;
-    let open = smoothstep(0.5, 0.95, in.light.y);
-    if kind == TINT_WATER {
-        // Water composes itself over the scene behind it, fog included (water_surface.wgsl).
-        // Under ice it lies still and reflects nothing; ice draws over it.
-        if in.covered == 0u {
-            var normal = NORMALS[in.face];
-            if in.face == 2u && dot(tilt, tilt) > 1e-14 {
-                let sloped = normalize(tilt) * sign(tilt.y);
-                normal = select(normal, sloped, sloped.y > 0.7);
-            }
-            let water = shade_water(in.world_position, normal, biome_tint(in.surface, in.colours, in.world_position, in.face), in.light.y, in.clip_position, footprint, in.flow, in.falling != 0u, in.open_water);
-            return vec4(water, 1.0);
-        }
-    } else {
+    if kind != TINT_WATER {
         // Solid see-through blocks (ice) show only their outside, like any solid block, so
         // a sheet of ice never blends its far side over what lies beyond. Clearer than
         // their texture, they reflect the sky through their own tint, mirror-smooth, with
@@ -947,8 +977,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
         if !front_facing {
             discard;
         }
-        let n = NORMALS[in.face];
-        let fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n, to_eye), 0.0), 5.0);
+        let to_eye = normalize(view.world_position - in.world_position);
+        let sky = fog.base_color.rgb * 1.15;
+        let open = smoothstep(0.5, 0.95, in.light.y);
+        let n = NORMALS[face_in];
+        let f1 = 1.0 - max(dot(n, to_eye), 0.0);
+        let f2 = f1 * f1;
+        let fresnel = 0.02 + 0.98 * f2 * f2 * f1;
         let glint = pow(max(dot(reflect(-to_eye, n), sun_direction()), 0.0), 160.0) * open
             * sun_shadow(in.world_position, n, true);
         let hue = base / max(max(base.r, max(base.g, base.b)), 0.001);

@@ -30,7 +30,7 @@ impl Plugin for CreativePlugin {
         app.init_resource::<Catalogue>()
             .add_systems(PostStartup, spawn)
             .add_systems(PreUpdate, hold_keys_while_typing.after(bevy::input::InputSystems))
-            .add_systems(Update, (index, start_search, show, lay_out, read_input, draw).chain().run_if(in_state(Screen::InGame)));
+            .add_systems(Update, (index, start_search, show, lay_out, read_input, draw).chain().after(crate::ui::prune::PruneWakeSystems).run_if(in_state(Screen::InGame)));
     }
 }
 
@@ -215,7 +215,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
     };
     // A click on it is a click on the inventory's screen, not one outside to throw with.
     let card = super::inventory::InventoryCard;
-    commands.spawn((CataloguePanel, card, super::screens::UnderBar(space::OUTER), panel, Piece::Panel.image(), RelativeCursorPosition::default(), Visibility::Hidden, GlobalZIndex(2))).with_children(|panel| {
+    commands.spawn((CataloguePanel, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Catalogue), card, super::screens::UnderBar(space::OUTER), panel, Piece::Panel.image(), RelativeCursorPosition::default(), Visibility::Hidden, GlobalZIndex(2))).with_children(|panel| {
         spawn_text_field(panel, font, "", "creative.search", 32, 0, false, SearchField);
         panel.spawn((Node { column_gap: Val::Px(PX), ..default() }, TabRow)).with_children(|tabs| {
             for tab in TABS {
@@ -308,7 +308,7 @@ fn show(
     ui: Res<UiState>,
     player: Res<LocalPlayer>,
     mut catalogue: ResMut<Catalogue>,
-    mut panel: Query<&mut Visibility, With<CataloguePanel>>,
+    mut panel: Query<&mut Visibility, (With<CataloguePanel>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>,
     search: Query<Entity, (With<SearchField>, With<Focused>)>,
     mut tabs: Query<&mut Node, With<TabRow>>,
     mut hint: Query<&mut crate::lang::Localized, With<Hint>>,
