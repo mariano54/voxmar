@@ -214,3 +214,17 @@ def box(m, part, middle, half, w, turn=None, taper=1.0, axis=None):
     low = np.array([middle + r @ V(x * hx, -hy, z * hz) for x, z in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
     high = np.array([middle + r @ V(x * hx * taper, hy, z * hz * taper) for x, z in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
     return m.ring_loft(part, [low, high], [w, w], axis=axis)
+
+
+def tendril(m, part, points, radii, weights, sides=5):
+    """A root, a hook, anything thin that bends: round `points` in turn, as thick as `radii`."""
+    rings = []
+    for i, (p, r) in enumerate(zip(points, radii)):
+        a, b = points[max(i - 1, 0)], points[min(i + 1, len(points) - 1)]
+        d = np.array(b, float) - np.array(a, float)
+        d /= max(np.linalg.norm(d), 1e-9)
+        side = np.cross(d, V(0.3, 0.2, 1.0))
+        side /= np.linalg.norm(side)
+        up = np.cross(side, d)
+        rings.append(np.array([np.array(p, float) + side * r * np.cos(t) + up * r * np.sin(t) for t in np.arange(sides) * 2 * np.pi / sides]))
+    m.ring_loft(part, rings, [weights] * len(rings) if isinstance(weights, dict) else weights)

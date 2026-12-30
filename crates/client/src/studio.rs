@@ -9,7 +9,7 @@
 //! Scenes: `idle`, `look` (it watches the eye), `walk`, `run`, `amble`, `turn`, `stalk`,
 //! `circle`, `eat`, `sleep`, `alert`, `warn`, `attack`, `move1` and on (a boss's moves),
 //! `hit`, `stagger`, `death`, `herd` (60 of them walking, to measure); for a villager also
-//! `work`, `talk` and `greet`, and `crowd` (48 people of every calling, half of them walking).
+//! `work`, `talk`, `greet`, `bed` and `seat` (one of each is put there), and `crowd` (48 people of every calling, half of them walking).
 //! `--studio player:SCENES`, or `player/iron_shield,chainmail_coif,stone_sword:SCENES`, is
 //! another player by what they wear and hold: `idle`, `walk`, `run`, `strafe`, `back`, `jump`,
 //! `attack`, `guard`, `draw`. `=SECONDS` after one
@@ -42,9 +42,9 @@ pub struct Studio {
     pub coat: Option<u8>,
 }
 
-const SCENES: [&str; 26] = [
+const SCENES: [&str; 28] = [
     "idle", "look", "walk", "run", "amble", "turn", "stalk", "circle", "eat", "sleep", "alert", "warn", "attack", "hit", "stagger", "death", "herd", "work", "talk", "greet", "crowd", "strafe",
-    "back", "jump", "guard", "draw",
+    "back", "jump", "guard", "draw", "bed", "seat",
 ];
 
 impl Studio {
@@ -123,7 +123,7 @@ impl Plugin for StudioPlugin {
 }
 
 /// Lays the floor and keeps the player under it, out of sight.
-fn lay(mut show: ResMut<Show>, mut player: ResMut<LocalPlayer>, mut console: ResMut<crate::hud::console::Console>) {
+fn lay(studio: Res<Studio>, mut show: ResMut<Show>, mut player: ResMut<LocalPlayer>, mut console: ResMut<crate::hud::console::Console>) {
     if !player.joined {
         return;
     }
@@ -137,6 +137,13 @@ fn lay(mut show: ResMut<Show>, mut player: ResMut<LocalPlayer>, mut console: Res
             format!("/tp {} {} {}", show.at.x, FLOOR - 14, show.at.z),
             format!("/fill {} {} {} {} {} {} packed_earth", a.x, a.y, a.z, b.x, b.y, b.z),
         ]);
+        // What a villager rests on, if they are to be seen resting.
+        for (scene, block) in [("bed", "oak_bed"), ("seat", "oak_stool")] {
+            if studio.scenes.iter().any(|(name, _)| name == scene) {
+                let at = middle + if scene == "bed" { IVec3::X } else { IVec3::ZERO };
+                console.run_when_joined(vec![format!("/setblock {} {} {} {block}", at.x, at.y, at.z)]);
+            }
+        }
     }
     player.flying = true;
     player.velocity = Vec3::ZERO;
@@ -260,7 +267,7 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
             view.yaw = if into < seconds * 0.5 { std::f32::consts::FRAC_PI_2 * 1.4 } else { 0.0 };
         }
         "eat" => view.pose = Pose::Grazing,
-        "sleep" => view.pose = Pose::Resting,
+        "sleep" | "bed" | "seat" => view.pose = Pose::Resting,
         "alert" => view.pose = Pose::Alert,
         "work" => view.pose = Pose::Working,
         "talk" => view.pose = Pose::Talking,

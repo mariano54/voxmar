@@ -8,6 +8,7 @@ from kit.xf import V, ry, rz
 
 from .clothes import cloth, dark
 from .frame import GRIP
+from .shape import tendril
 
 R, L = {"grip_r": 1.0}, {"grip_l": 1.0}
 
@@ -111,10 +112,8 @@ def staff(m):
 def crook(m):
     m.begin("crook")
     _stick(m, "pole", -0.98, 0.72, 0.014)
-    pts = [(0.72, 0.0), (0.84, 0.0), (0.92, -0.05), (0.93, -0.13), (0.86, -0.18), (0.79, -0.16)]
-    rings = [np.array([_at(a * 0.013, y + c * 0.010, z + c * 0.008) for a, c in ((1, 1), (-1, 1), (-1, -1), (1, -1))]) for z, y in pts]
-    for a, b in zip(rings, rings[1:]):
-        m.ring_loft("hook", [a, b], [R] * 2)
+    pts = [(0.68, 0.0), (0.80, 0.004), (0.90, -0.030), (0.94, -0.095), (0.905, -0.155), (0.835, -0.165), (0.80, -0.130)]
+    tendril(m, "hook", [_at(0, y, z) for z, y in pts], [0.014, 0.014, 0.014, 0.013, 0.012, 0.011, 0.009], R)
     m.stuff("", wood)
 
 

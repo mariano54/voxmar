@@ -37,7 +37,7 @@ def shambler():
             "al.pitch": 7 * np.sin(a - 0.9), "ar.pitch": 9 * np.sin(a - 1.3) + _jerk(t, 6.4, 1.2, 26), "ar.elbow": _jerk(t, 6.4, 1.2, 38), "ar.fist": _jerk(t, 6.4, 1.2, 0.6), "y": 0.010 * np.sin(2 * a),
         }
 
-    out.append(Clip("shambler.idle", 6.4, True, [], sway, dict(HUNCH)))
+    out.append(Clip("shambler.idle", 6.4, True, [], sway, dict(HUNCH), {}, {"still": True}))
     # Listening: it stops dead, and only the head comes round.
     out.append(Clip("shambler.alert", 3.2, True, [], lambda t: {"head.yaw": 26 * np.sin(2 * np.pi * t / 3.2), "head.pitch": 2 * np.sin(4 * np.pi * t / 3.2)}, {**HUNCH, "chest.pitch": -20, "head.pitch": 10, "head.roll": 26, "al.elbow": 12}))
 
@@ -96,7 +96,7 @@ GRIM = P(
 def warden():
     out = []
     heave = lambda t: {"chest.pitch": 2.4 * np.sin(2 * np.pi * t / 4.0), "al.shrug": 3 * np.sin(2 * np.pi * t / 4.0), "ar.shrug": 3 * np.sin(2 * np.pi * t / 4.0), "y": 0.006 * np.sin(2 * np.pi * t / 4.0)}
-    out.append(over("warden.idle", 8.0, True, [(0.0, P(GRIM, head__yaw=0)), (2.6, P(GRIM, head__yaw=0)), (3.6, P(GRIM, head__yaw=26, chest__yaw=6)), (5.2, P(GRIM, head__yaw=26, chest__yaw=6)), (6.4, P(GRIM, head__yaw=-14, chest__yaw=-3))], GRIM, fn=heave))
+    out.append(over("warden.idle", 8.0, True, [(0.0, P(GRIM, head__yaw=0)), (2.6, P(GRIM, head__yaw=0)), (3.6, P(GRIM, head__yaw=26, chest__yaw=6)), (5.2, P(GRIM, head__yaw=26, chest__yaw=6)), (6.4, P(GRIM, head__yaw=-14, chest__yaw=-3))], GRIM, fn=heave, still=True))
 
     def gait(name, stride, seconds, lean, swing):
         g = Gait(stride=stride, seconds=seconds, falls=FALLS, duty=(0.63, 0.63), lift=(0.095, 0.095), mid=(0, 0.02), narrow=-0.020, land=(12, 12), push=(-20, -20), fold=(-14, -14))

@@ -52,6 +52,7 @@
             works: [(clip: "hoe", at: ["farmland", "tilled", "crop"]), (clip: "tend", at: ["plant", "sapling", "leaves"]), (clip: "pitch", at: ["hay_bale"]), (clip: "hoe")],
         ),
         "herder": (
+            manner: "staff",
             wear: [[(piece: "tunic", share: 2.0), (piece: "shirt")], [(piece: "trousers")], [(piece: "boots")], [(piece: "cloak", share: 1.4), (piece: "vest")], [(piece: "belt"), (piece: "cord")], [(piece: "cap_knit"), (piece: "hat_fisher", share: 0.8), (piece: "hood", share: 0.6)]],
             works: [(clip: "pitch", at: ["hay_bale", "feed_trough"]), (clip: "lean")],
             holds: "crook",
@@ -130,13 +131,14 @@
         ),
         // Those who come by on the road (creatures_wandering.ron).
         "mage": (
+            manner: "staff",
             wear: [[(piece: "robe")], [(piece: "shoes")], [(piece: "belt")], [(piece: "cloak", share: 0.6), (piece: "")], [(piece: "hat_pointed")]],
             hair: {"man": [(piece: "hair_long"), (piece: "hair_ring"), (piece: "hair_parted")]},
             beard: [(piece: "beard_long", share: 2.0), (piece: "beard_full"), (piece: "", share: 0.6)],
             holds: "staff",
         ),
-        "pilgrim": (wear: [[(piece: "robe")], [(piece: "shoes")], [(piece: "cord")], [(piece: "hat_straw", share: 2.0), (piece: "hood")], [(piece: "pouch"), (piece: "pack", share: 0.8)]], holds: "staff"),
-        "pedlar": (wear: [[(piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "belt")], [(piece: "pouch")], [(piece: "pack")], [(piece: "hat_trader"), (piece: "hat_fisher"), (piece: "cap_flat")]], holds: "staff"),
+        "pilgrim": (manner: "staff", wear: [[(piece: "robe")], [(piece: "shoes")], [(piece: "cord")], [(piece: "hat_straw", share: 2.0), (piece: "hood")], [(piece: "pouch"), (piece: "pack", share: 0.8)]], holds: "staff"),
+        "pedlar": (manner: "staff", wear: [[(piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "belt")], [(piece: "pouch")], [(piece: "pack")], [(piece: "hat_trader"), (piece: "hat_fisher"), (piece: "cap_flat")]], holds: "staff"),
         "bard": (wear: [[(piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "belt")], [(piece: "cloak"), (piece: "vest")], [(piece: "hat_trader")]], beard: [(piece: "moustache"), (piece: "")], works: [(clip: "strum")], holds: "lute"),
         "stranger": (wear: [[(piece: "robe")], [(piece: "boots")], [(piece: "belt")], [(piece: "cloak")], [(piece: "hood")], [(piece: "mask"), (piece: "")]], beard: [(piece: "")], dyes: {Trim: (40, 40, 46)}),
         "scarecrow": (build: (limbs: 0.9, belly: 0.94, arms: 1.05), wear: [[(piece: "scarecrow")], [(piece: "tunic")], [(piece: "trousers")], [(piece: "cord")], [(piece: "hat_straw")]], hair: {"man": [(piece: "")], "woman": [(piece: "")]}, beard: [(piece: "")]),

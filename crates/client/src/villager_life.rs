@@ -118,8 +118,8 @@ impl Life {
         if let Some(&bed) = near.first() {
             let facing = world.block(bed).and_then(|b| world.registry.def(b).faces).map_or(0, |f| f as u8);
             // A sleeper lies to their left: turned so that is along the bed, its foot the way
-            // it faces.
-            let yaw = -f32::from(facing) * std::f32::consts::FRAC_PI_2 - std::f32::consts::FRAC_PI_2;
+            // it faces and its board behind their head.
+            let yaw = -f32::from(facing) * std::f32::consts::FRAC_PI_2 + std::f32::consts::FRAC_PI_2;
             return Doing { act: self.sleep, at: Some(bed.as_vec3() + Vec3::new(0.5, MATTRESS, 0.5)), yaw: Some(yaw), ..Doing::default() };
         }
         Doing { act: self.ground, ..Doing::default() }

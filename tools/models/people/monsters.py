@@ -5,13 +5,13 @@ it but a light. Each is one piece over the people's skeleton, in place of a body
 import numpy as np
 
 from kit.skin import TEXELS, clumps, hashed
-from kit.xf import V, rx, ry, rz
+from kit.xf import V, rz
 
 from .armour import _pauldrons, _rimmed, metal, rivets
 from .body import SKULL, head_ring
 from .clothes import HEAD, cloth, dark
 from .frame import ANKLE, BALL, ELBOW, KNEE, SHOULDER, TRUNK, WRIST, between
-from .shape import arm, box, hang, leg, plate, sheet, skirt, trunk
+from .shape import arm, box, hang, leg, plate, sheet, skirt, tendril, trunk
 
 AT = lambda x, y, z: SKULL + V(x, y, z)
 
@@ -47,20 +47,6 @@ def patchy(over, seed, share=0.5, size=4):
 
 
 # --- Shapes -------------------------------------------------------------------------------
-
-def _root(m, part, points, radii, weights, sides=5):
-    """A root through `points`, its last a tip."""
-    rings = []
-    for i, (p, r) in enumerate(zip(points, radii)):
-        a, b = points[max(i - 1, 0)], points[min(i + 1, len(points) - 1)]
-        d = np.array(b, float) - np.array(a, float)
-        d /= max(np.linalg.norm(d), 1e-9)
-        side = np.cross(d, V(0.3, 0.2, 1.0))
-        side /= np.linalg.norm(side)
-        up = np.cross(side, d)
-        rings.append(np.array([np.array(p, float) + side * r * np.cos(t) + up * r * np.sin(t) for t in np.arange(sides) * 2 * np.pi / sides]))
-    m.ring_loft(part, rings, [weights] * len(rings) if isinstance(weights, dict) else weights)
-
 
 def _skull(m, part, jaw_drop=0.0, wide=1.0):
     """A dead man's skull: deep sockets, a hole for a nose, teeth, the jaw hung open."""
@@ -99,8 +85,8 @@ def _claw_hand(m, part, long=1.0):
     x = WRIST[0]
     box(m, part, V(x + 0.004, 0.800, -0.002), V(0.026, 0.050, 0.046), w, taper=0.8)
     for z, l in ((-0.040, 0.95), (0.0, 1.1), (0.038, 0.9)):
-        _root(m, part, [V(x + 0.006, 0.765, z), V(x + 0.016, 0.700, z * 1.2), V(x + 0.004, 0.700 - 0.095 * l * long, z * 1.3)], [0.017, 0.014, 0.003], [{"hand_r": 0.5, "fingers_r": 0.5}, f, f], 4)
-    _root(m, part, [V(x - 0.008, 0.815, -0.045), V(x - 0.020, 0.765, -0.088), V(x - 0.024, 0.715, -0.098)], [0.017, 0.014, 0.003], w, 4)
+        tendril(m, part, [V(x + 0.006, 0.765, z), V(x + 0.016, 0.700, z * 1.2), V(x + 0.004, 0.700 - 0.095 * l * long, z * 1.3)], [0.017, 0.014, 0.003], [{"hand_r": 0.5, "fingers_r": 0.5}, f, f], 4)
+    tendril(m, part, [V(x - 0.008, 0.815, -0.045), V(x - 0.020, 0.765, -0.088), V(x - 0.024, 0.715, -0.098)], [0.017, 0.014, 0.003], w, 4)
 
 
 def shambler(m):
@@ -114,18 +100,18 @@ def shambler(m):
             if s > 0 and i == 1:
                 continue
             pts = [V(s * 0.012, y + 0.022, -(f + 0.006)), V(s * w * 0.62, y + 0.012, -(f + 0.012)), V(s * (w + 0.012), y + 0.012, -f * 0.25), V(s * (w + 0.004), y + 0.030, b * 0.55), V(s * 0.03, y + 0.05, b + 0.004)]
-            _root(m, "rib", pts, [0.014, 0.018, 0.018, 0.016, 0.008], {"chest": 0.8, "spine2": 0.2}, 4)
-    _root(m, "rib", [V(0, 1.02, 0.085), V(0, 1.18, 0.105), V(0, 1.32, 0.118), V(0, 1.45, 0.055)], [0.018, 0.024, 0.026, 0.016], {"chest": 1}, 5)
-    _root(m, "neck", [V(0, 1.34, 0.012), V(0.004, 1.42, 0.010), V(0, 1.52, 0.004)], [0.060, 0.042, 0.050], [{"chest": 1}, {"neck": 1}, HEAD], 6)
+            tendril(m, "rib", pts, [0.014, 0.018, 0.018, 0.016, 0.008], {"chest": 0.8, "spine2": 0.2}, 4)
+    tendril(m, "rib", [V(0, 1.02, 0.085), V(0, 1.18, 0.105), V(0, 1.32, 0.118), V(0, 1.45, 0.055)], [0.018, 0.024, 0.026, 0.016], {"chest": 1}, 5)
+    tendril(m, "neck", [V(0, 1.34, 0.012), V(0.004, 1.42, 0.010), V(0, 1.52, 0.004)], [0.060, 0.042, 0.050], [{"chest": 1}, {"neck": 1}, HEAD], 6)
     m.both(lambda: _limbs(m))
     # Its right arm grew longer; its left has a stump of branch at the elbow.
-    _root(m, "branch", [ELBOW * V(-1, 1, 1), V(-0.330, 1.130, 0.090), V(-0.350, 1.215, 0.150)], [0.026, 0.017, 0.003], {"arm_l": 0.5, "fore_l": 0.5}, 4)
+    tendril(m, "branch", [ELBOW * V(-1, 1, 1), V(-0.330, 1.130, 0.090), V(-0.350, 1.215, 0.150)], [0.026, 0.017, 0.003], {"arm_l": 0.5, "fore_l": 0.5}, 4)
     for p, q, w in (((0.215, 1.375, 0.03), (0.285, 1.500, 0.075), "clav_r"), ((0.180, 1.380, 0.07), (0.175, 1.505, 0.140), "clav_r"), ((-0.200, 1.375, 0.05), (-0.285, 1.465, 0.115), "clav_l")):
         mid = (np.array(p) + np.array(q)) / 2 + V(0.02, 0.0, 0.02)
-        _root(m, "branch", [V(*p), mid, V(*q)], [0.022, 0.014, 0.003], {w: 1}, 4)
+        tendril(m, "branch", [V(*p), mid, V(*q)], [0.022, 0.014, 0.003], {w: 1}, 4)
     _skull(m, "skull", 0.030)
     for a, b, c in (((-0.07, 0.29, 0.02), (-0.12, 0.37, 0.05), (-0.10, 0.455, 0.10)), ((0.08, 0.28, 0.05), (0.15, 0.335, 0.09), (0.165, 0.42, 0.07)), ((0.0, 0.31, 0.06), (0.03, 0.375, 0.13), (-0.01, 0.42, 0.20)), ((0.14, 0.16, 0.03), (0.195, 0.14, 0.05), (0.225, 0.085, 0.05))):
-        _root(m, "crown", [AT(*a), AT(*b), AT(*c)], [0.024, 0.015, 0.003], HEAD, 4)
+        tendril(m, "crown", [AT(*a), AT(*b), AT(*c)], [0.024, 0.015, 0.003], HEAD, 4)
     # Rags: what is left of a shirt over one shoulder, and of its breeches.
     skirt(m, "rags", 1.00, 0.640, 0.045, -0.010, rows=2, jag=0.050, sides=14)
     grid = []
@@ -166,16 +152,16 @@ def _limbs(m):
     arm(m, "limb_fore_r", [0.88, 1.0, 1.22, 1.62, 1.98], lambda s: -0.012 + 0.006 * (s > 1.8))
     _claw_hand(m, "limb_hand_r", 1.25)
     # A root wound round the arm and one round the shin.
-    _root(m, "limb_wind_r", [SHOULDER + V(0.02, -0.03, -0.075), SHOULDER + V(0.075, -0.12, 0.02), ELBOW + V(0.0, 0.03, 0.058), ELBOW + V(-0.045, -0.06, -0.02), WRIST + V(0.03, 0.06, -0.045)], [0.012, 0.016, 0.016, 0.014, 0.006], [{"arm_r": 1}, {"arm_r": 1}, {"arm_r": 0.5, "fore_r": 0.5}, {"fore_r": 1}, {"fore_r": 1}], 4)
+    tendril(m, "limb_wind_r", [SHOULDER + V(0.02, -0.03, -0.075), SHOULDER + V(0.075, -0.12, 0.02), ELBOW + V(0.0, 0.03, 0.058), ELBOW + V(-0.045, -0.06, -0.02), WRIST + V(0.03, 0.06, -0.045)], [0.012, 0.016, 0.016, 0.014, 0.006], [{"arm_r": 1}, {"arm_r": 1}, {"arm_r": 0.5, "fore_r": 0.5}, {"fore_r": 1}, {"fore_r": 1}], 4)
     leg(m, "limb_thigh_r", [0.0, 0.20, 0.60, 0.90, 1.0], lambda s: -0.022, caps=(True, False))
     leg(m, "limb_shin_r", [0.92, 1.0, 1.14, 1.40, 1.72, 1.98], lambda s: -0.014 + 0.010 * (0.95 < s < 1.05))
-    _root(m, "limb_wind_r", [KNEE + V(0.05, 0.02, -0.05), KNEE + V(-0.02, -0.10, -0.062), KNEE + V(-0.055, -0.20, 0.02), ANKLE + V(0.02, 0.05, 0.055)], [0.012, 0.016, 0.015, 0.006], {"shin_r": 1}, 4)
+    tendril(m, "limb_wind_r", [KNEE + V(0.05, 0.02, -0.05), KNEE + V(-0.02, -0.10, -0.062), KNEE + V(-0.055, -0.20, 0.02), ANKLE + V(0.02, 0.05, 0.055)], [0.012, 0.016, 0.015, 0.006], {"shin_r": 1}, 4)
     # Feet of spread roots.
     f, t = {"foot_r": 1}, {"toe_r": 1}
     box(m, "limb_foot_r", V(ANKLE[0], 0.055, 0.010), V(0.044, 0.052, 0.062), f, taper=0.7)
     for x, z in ((-0.052, -0.165), (0.004, -0.200), (0.058, -0.155)):
-        _root(m, "limb_foot_r", [V(ANKLE[0], 0.050, -0.030), V(BALL[0] + x * 0.7, 0.036, -0.095), V(BALL[0] + x, 0.010, z)], [0.034, 0.024, 0.005], [f, {"foot_r": 0.4, "toe_r": 0.6}, t], 4)
-    _root(m, "limb_foot_r", [V(ANKLE[0], 0.050, 0.030), V(ANKLE[0] + 0.01, 0.026, 0.090), V(ANKLE[0], 0.006, 0.125)], [0.032, 0.020, 0.004], f, 4)
+        tendril(m, "limb_foot_r", [V(ANKLE[0], 0.050, -0.030), V(BALL[0] + x * 0.7, 0.036, -0.095), V(BALL[0] + x, 0.010, z)], [0.034, 0.024, 0.005], [f, {"foot_r": 0.4, "toe_r": 0.6}, t], 4)
+    tendril(m, "limb_foot_r", [V(ANKLE[0], 0.050, 0.030), V(ANKLE[0] + 0.01, 0.026, 0.090), V(ANKLE[0], 0.006, 0.125)], [0.032, 0.020, 0.004], f, 4)
 
 
 # --- The hollow warden --------------------------------------------------------------------

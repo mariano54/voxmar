@@ -86,6 +86,9 @@ impl Moves {
         }
         let mut fidgets: Vec<usize> = ["look", "sniff", "shake", "paw", "stretch"].iter().filter_map(|n| find(n)).collect();
         fidgets.extend((0..rig.clips.len()).filter(|&i| rig.clips[i].meta.fidget));
+        if need("idle").is_ok_and(|idle| rig.clips[idle].meta.still) {
+            fidgets.clear();
+        }
         let mut upper = Vec::new();
         // Only what has arms.
         if rig.bone("arm_l").is_some() && let Some(waist) = rig.bone("spine1") {

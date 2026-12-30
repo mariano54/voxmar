@@ -23,9 +23,10 @@ def both(**k):
 
 # --- Resting ------------------------------------------------------------------------------
 
-SEAT = 0.50
+# A stool's top; the seat of the breeches rests on it.
+SEAT = 0.625
 SIT = P(
-    y=SEAT - 0.835, z=0.13, chest__pitch=-3, hl__x=-0.02, hr__x=0.02, hl__z=-0.26, hr__z=-0.21, hl__yaw=8, hr__yaw=-8,
+    y=SEAT - 0.815, z=0.07, chest__pitch=-3, hl__x=-0.02, hr__x=0.02, hl__z=-0.37, hr__z=-0.31, hl__yaw=8, hr__yaw=-8,
     al__pitch=28, ar__pitch=28, al__elbow=42, ar__elbow=42, al__out=4, ar__out=4, al__twist=30, ar__twist=30, al__bend=10, ar__bend=10, al__fist=0.3, ar__fist=0.3,
 )
 
@@ -188,14 +189,39 @@ def _lean():
 def _guard():
     """At his post, the spear's butt on the ground."""
     b = P(STAND, hl__x=-0.03, hr__x=0.03, ar__pitch=24, ar__out=20, ar__elbow=72, ar__aim=1, ar__up=89, ar__fist=0.95, al__pitch=-16, al__out=30, al__elbow=70, al__twist=36, al__fist=0.8, chest__pitch=3, head__pitch=2)
-    return over("guard.idle", 9.0, True, [(0.0, P(b, head__yaw=0)), (2.0, P(b, head__yaw=0)), (2.7, P(b, head__yaw=30)), (4.6, P(b, head__yaw=32)), (5.4, P(b, head__yaw=-28, x=-0.016)), (7.6, P(b, head__yaw=-30, x=-0.016))], b)
+    return over("guard.idle", 9.0, True, [(0.0, P(b, head__yaw=0)), (2.0, P(b, head__yaw=0)), (2.7, P(b, head__yaw=30)), (4.6, P(b, head__yaw=32)), (5.4, P(b, head__yaw=-28, x=-0.016)), (7.6, P(b, head__yaw=-30, x=-0.016))], b, still=True)
+
+
+def _staff():
+    """Going about with a staff: upright beside them as they stand, and planted at every other
+    step."""
+    from kit.anim import Gait
+
+    from .clips import feet, walk
+
+    arm = P(ar__pitch=22, ar__out=16, ar__elbow=78, ar__twist=0, ar__aim=1, ar__up=88, ar__across=0, ar__fist=0.95)
+    b = P(STAND, arm, hl__z=-0.02, hr__z=0.02)
+    stand = over("staff.idle", 8.4, True, [(0.0, P(b, head__yaw=4, x=0.018)), (2.8, P(b, head__yaw=6, x=0.018, chest__roll=2)), (3.8, P(b, head__yaw=-22, x=-0.016, chest__roll=-2)), (5.6, P(b, head__yaw=-24, x=-0.016, chest__roll=-2)), (6.4, P(b, head__yaw=18, x=0.010))], b, still=True)
+    step = walk()
+    inner = step.fn
+
+    def go(t):
+        o = inner(t)
+        p = (t / step.seconds) % 1.0
+        # Set down with the left foot, ahead; pushed on past, and swung through.
+        s = np.cos(2 * np.pi * (p - 0.02))
+        o.update({k: v for k, v in arm.items()})
+        o.update({"ar.pitch": 30 + 17 * s, "ar.elbow": 62 - 6 * s, "ar.up": 85 - 11 * np.cos(2 * np.pi * (p - 0.10)), "ar.out": 14})
+        return o
+
+    return [stand, Clip("staff.walk", step.seconds, True, [], go, {}, {}, dict(step.meta))]
 
 
 def _elder():
     """Stooped over a stick."""
     b = P(STAND, y=-0.045, chest__pitch=-24, pelvis__pitch=4, neck__pitch=6, head__pitch=-4, ar__pitch=38, ar__elbow=64, ar__out=4, ar__aim=1, ar__up=82, ar__fist=0.95, al__pitch=-24, al__elbow=74, al__out=12, al__twist=50, al__fist=0.4)
     shaking = lambda t: {"head.yaw": 0.8 * np.sin(2 * np.pi * 3 * t), "ar.pitch": 0.5 * np.sin(2 * np.pi * 4 * t)}
-    stand = over("elder.idle", 6.0, True, [(0.0, P(b, head__yaw=8)), (2.6, P(b, head__yaw=10)), (3.4, P(b, head__yaw=-10)), (5.4, P(b, head__yaw=-8))], b, fn=shaking)
+    stand = over("elder.idle", 6.0, True, [(0.0, P(b, head__yaw=8)), (2.6, P(b, head__yaw=10)), (3.4, P(b, head__yaw=-10)), (5.4, P(b, head__yaw=-8))], b, fn=shaking, still=True)
     from kit.anim import Gait
 
     from .clips import stepping
@@ -226,7 +252,7 @@ def _child():
 
 
 def clips():
-    out = [*rests(), *social(), _hammer(), _sweep(), _hoe(), _fish(), _knead(), _chop(), _tend(), _scrape(), _wipe(), _pray(), _dig(), _carry(), _hand_to_mouth("eat", "bread", 2.0, 3), _hand_to_mouth("drink", "mug", 1.8, 2), _lean(), _strum(), _guard(), *_elder(), _child()]
+    out = [*rests(), *social(), _hammer(), _sweep(), _hoe(), _fish(), _knead(), _chop(), _tend(), _scrape(), _wipe(), _pray(), _dig(), _carry(), _hand_to_mouth("eat", "bread", 2.0, 3), _hand_to_mouth("drink", "mug", 1.8, 2), _lean(), _strum(), _guard(), *_staff(), *_elder(), _child()]
     for clip in out:
         # Both hands taken up: what they go about with is set down.
         if clip.name in ("sit", "sit_ground", "sleep", "cower", "cheer", "hammer", "sweep", "hoe", "fish", "knead", "chop", "tend", "scrape", "wipe", "pray", "pitch", "carry", "strum"):

@@ -147,6 +147,8 @@ pub struct ClipMeta {
     pub drawn: Option<f32>,
     /// What is in the hand meanwhile: a piece (`super::people`).
     pub hold: Option<String>,
+    /// Standing so, it does nothing else of its own now and then.
+    pub still: bool,
     /// It takes both hands: nothing else is carried meanwhile.
     pub busy: bool,
 }
