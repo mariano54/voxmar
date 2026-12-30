@@ -183,7 +183,9 @@ fn draw_rig(rig: &Rig, skin: &Pixels, glows: bool, view: &View, finish: Finish) 
         let (x, y) = ((at.x * wide as f32).floor() as i32, (at.y * high as f32).floor() as i32);
         let i = ((y.rem_euclid(high) * wide + x.rem_euclid(wide)) * 4) as usize;
         let p = &skin.data[i..i + 4];
-        (p[3] > 127).then(|| [p[0], p[1], p[2]].map(f32::from))
+        // A model's skin has no holes: its alpha says how far a texel glows (`coat::paint`).
+        let glow = f32::from(255 - p[3]) / 255.0;
+        Some([p[0], p[1], p[2]].map(|c| f32::from(c) * (1.0 + 0.4 * glow)))
     });
     canvas.finish(finish)
 }
