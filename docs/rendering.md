@@ -876,7 +876,10 @@ layer table, one texel per layer, built in main.rs, `layer_table` in render/mod.
 the terrain shader adds the tinted texel times that strength to its bright texels only (a
 lantern's flame, magma's cracks, lichen's spots; dark texels stay dark), up to three times
 the lit texture at full light, so the brightest bloom. A per-texel mask texture can
-replace the brightness test when a pack ships one. Strength: the pack's `glow`.
+replace the brightness test when a pack ships one. Strength: the pack's `glow`. A texture an
+unlit cube wears too never glows (`textures::own_glow`): the hearthstone stands on
+cobblestone, and a face with no drawing takes the first texture, stone, and for a while both
+set every cave wall and cobbled path shining in light dashes.
 
 **Grass block sides** match their tops: the side of an opaque block with a tinted top
 takes the pack's `<side>_overlay` texture (Minecraft's `grass_block_side_overlay`, our
@@ -1067,6 +1070,14 @@ their edges (`variant` in a recipe, [textures.md](textures.md)), so any runs on 
 and they are lit from one side, so a texture with other drawings is neither turned nor
 mirrored. Our packs draw the ground, rock, wood and leaves this way; leaves' shadows use the
 first drawing's holes for all.
+
+Ground and rock take a drawing several blocks across instead (`sheets.ron`): its blocks are
+layers of the array like any other, and the shader picks a face's piece from the block's place
+along the face (`variant_layer`), each plane of blocks set off from the next so parallel walls
+differ. An ore in such a rock shows the rock's own piece with the ore drawn over it as an
+overlay, so no square shows round it. It costs what random drawings do.
+A piece does not repeat, so `within_piece` keeps every sample inside it; wrapping would draw
+a hairline between blocks.
 
 An ore names the block it lies in (`host: "stone"`): each of its faces is the host's
 texture with its own drawn over it by alpha, composed as the textures load, from

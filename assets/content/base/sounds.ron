@@ -1,6 +1,8 @@
-// Recorded sounds the game plays for events: paths within this package. Field recordings
-// from Freesound, all CC0; who made each is in THIRD_PARTY_NOTICES.md. The jingles at the
-// end are our own. Rain and running water are ambience beds (ambience.ron).
+// Every sound the game plays but a creature's voice (creature_sounds.ron), a fight's
+// (core/combat_fx.ron) and the ambience (ambience.ron): paths within this package. Made from
+// CC0 recordings by tools/sfx, which says how; who recorded each is in
+// THIRD_PARTY_NOTICES.md. The jingles are our own tunes (tools/generate_jingles.py). Which
+// event plays when, and how to add one: docs/sound.md.
 (
     // Thunder by how far off the lightning struck: close strikes that crack and roll, the
     // same heard from farther off (muffled), and far rolls.
@@ -9,10 +11,120 @@
         middle: ["sounds/thunder_middle_1.mp3", "sounds/thunder_middle_2.mp3"],
         far: ["sounds/thunder_far_1.mp3", "sounds/thunder_far_2.mp3", "sounds/thunder_far_3.mp3"],
     ),
-    // Strokes while swimming.
-    swim: ["sounds/swim_2.mp3", "sounds/swim_3.mp3", "sounds/swim_4.mp3", "sounds/swim_6.mp3"],
-    // Jumping or falling into water.
-    splash: ["sounds/splash_1.mp3", "sounds/splash_2.mp3", "sounds/splash_3.mp3"],
+    // What each family of blocks sounds like, by the `sound` a block declares: a step on it,
+    // one at a run, landing on it, a block set down, a tap while it is mined, and the break
+    // those taps lead to. (`jump`, pushing off it, is a step's unless given.) Every family
+    // sounds each way, or the game does not start. A package that names one replaces it.
+    families: {
+        // Stone: a pick's bite, chips and grit, then the slab letting go and tumbling.
+        Stone: (
+            step: ["sounds/blocks/stone_step_1.ogg", "sounds/blocks/stone_step_2.ogg", "sounds/blocks/stone_step_3.ogg", "sounds/blocks/stone_step_4.ogg", "sounds/blocks/stone_step_5.ogg", "sounds/blocks/stone_step_6.ogg"],
+            run: ["sounds/blocks/stone_run_1.ogg", "sounds/blocks/stone_run_2.ogg", "sounds/blocks/stone_run_3.ogg", "sounds/blocks/stone_run_4.ogg", "sounds/blocks/stone_run_5.ogg", "sounds/blocks/stone_run_6.ogg"],
+            land: ["sounds/blocks/stone_land_1.ogg", "sounds/blocks/stone_land_2.ogg", "sounds/blocks/stone_land_3.ogg", "sounds/blocks/stone_land_4.ogg"],
+            place: ["sounds/blocks/stone_place_1.ogg", "sounds/blocks/stone_place_2.ogg", "sounds/blocks/stone_place_3.ogg", "sounds/blocks/stone_place_4.ogg"],
+            hit: ["sounds/blocks/stone_hit_1.ogg", "sounds/blocks/stone_hit_2.ogg", "sounds/blocks/stone_hit_3.ogg", "sounds/blocks/stone_hit_4.ogg", "sounds/blocks/stone_hit_5.ogg", "sounds/blocks/stone_hit_6.ogg"],
+            break: ["sounds/blocks/stone_break_1.ogg", "sounds/blocks/stone_break_2.ogg", "sounds/blocks/stone_break_3.ogg", "sounds/blocks/stone_break_4.ogg"],
+        ),
+        // Wood: an axe's chock, then the split and the pieces clattering down.
+        Wood: (
+            step: ["sounds/blocks/wood_step_1.ogg", "sounds/blocks/wood_step_2.ogg", "sounds/blocks/wood_step_3.ogg", "sounds/blocks/wood_step_4.ogg", "sounds/blocks/wood_step_5.ogg", "sounds/blocks/wood_step_6.ogg"],
+            run: ["sounds/blocks/wood_run_1.ogg", "sounds/blocks/wood_run_2.ogg", "sounds/blocks/wood_run_3.ogg", "sounds/blocks/wood_run_4.ogg", "sounds/blocks/wood_run_5.ogg", "sounds/blocks/wood_run_6.ogg"],
+            land: ["sounds/blocks/wood_land_1.ogg", "sounds/blocks/wood_land_2.ogg", "sounds/blocks/wood_land_3.ogg", "sounds/blocks/wood_land_4.ogg"],
+            place: ["sounds/blocks/wood_place_1.ogg", "sounds/blocks/wood_place_2.ogg", "sounds/blocks/wood_place_3.ogg", "sounds/blocks/wood_place_4.ogg"],
+            hit: ["sounds/blocks/wood_hit_1.ogg", "sounds/blocks/wood_hit_2.ogg", "sounds/blocks/wood_hit_3.ogg", "sounds/blocks/wood_hit_4.ogg", "sounds/blocks/wood_hit_5.ogg", "sounds/blocks/wood_hit_6.ogg"],
+            break: ["sounds/blocks/wood_break_1.ogg", "sounds/blocks/wood_break_2.ogg", "sounds/blocks/wood_break_3.ogg", "sounds/blocks/wood_break_4.ogg"],
+        ),
+        // Soil: a spade's bite and clods dropping.
+        Soil: (
+            step: ["sounds/blocks/soil_step_1.ogg", "sounds/blocks/soil_step_2.ogg", "sounds/blocks/soil_step_3.ogg", "sounds/blocks/soil_step_4.ogg", "sounds/blocks/soil_step_5.ogg", "sounds/blocks/soil_step_6.ogg"],
+            run: ["sounds/blocks/soil_run_1.ogg", "sounds/blocks/soil_run_2.ogg", "sounds/blocks/soil_run_3.ogg", "sounds/blocks/soil_run_4.ogg", "sounds/blocks/soil_run_5.ogg", "sounds/blocks/soil_run_6.ogg"],
+            land: ["sounds/blocks/soil_land_1.ogg", "sounds/blocks/soil_land_2.ogg", "sounds/blocks/soil_land_3.ogg", "sounds/blocks/soil_land_4.ogg"],
+            place: ["sounds/blocks/soil_place_1.ogg", "sounds/blocks/soil_place_2.ogg", "sounds/blocks/soil_place_3.ogg", "sounds/blocks/soil_place_4.ogg"],
+            hit: ["sounds/blocks/soil_hit_1.ogg", "sounds/blocks/soil_hit_2.ogg", "sounds/blocks/soil_hit_3.ogg", "sounds/blocks/soil_hit_4.ogg", "sounds/blocks/soil_hit_5.ogg", "sounds/blocks/soil_hit_6.ogg"],
+            break: ["sounds/blocks/soil_break_1.ogg", "sounds/blocks/soil_break_2.ogg", "sounds/blocks/soil_break_3.ogg", "sounds/blocks/soil_break_4.ogg"],
+        ),
+        // Grass: blades torn up over earth.
+        Grass: (
+            step: ["sounds/blocks/grass_step_1.ogg", "sounds/blocks/grass_step_2.ogg", "sounds/blocks/grass_step_3.ogg", "sounds/blocks/grass_step_4.ogg", "sounds/blocks/grass_step_5.ogg", "sounds/blocks/grass_step_6.ogg"],
+            run: ["sounds/blocks/grass_run_1.ogg", "sounds/blocks/grass_run_2.ogg", "sounds/blocks/grass_run_3.ogg", "sounds/blocks/grass_run_4.ogg", "sounds/blocks/grass_run_5.ogg", "sounds/blocks/grass_run_6.ogg"],
+            land: ["sounds/blocks/grass_land_1.ogg", "sounds/blocks/grass_land_2.ogg", "sounds/blocks/grass_land_3.ogg", "sounds/blocks/grass_land_4.ogg"],
+            place: ["sounds/blocks/grass_place_1.ogg", "sounds/blocks/grass_place_2.ogg", "sounds/blocks/grass_place_3.ogg", "sounds/blocks/grass_place_4.ogg"],
+            hit: ["sounds/blocks/grass_hit_1.ogg", "sounds/blocks/grass_hit_2.ogg", "sounds/blocks/grass_hit_3.ogg", "sounds/blocks/grass_hit_4.ogg", "sounds/blocks/grass_hit_5.ogg", "sounds/blocks/grass_hit_6.ogg"],
+            break: ["sounds/blocks/grass_break_1.ogg", "sounds/blocks/grass_break_2.ogg", "sounds/blocks/grass_break_3.ogg", "sounds/blocks/grass_break_4.ogg"],
+        ),
+        // Sand: dry sand cut and running.
+        Sand: (
+            step: ["sounds/blocks/sand_step_1.ogg", "sounds/blocks/sand_step_2.ogg", "sounds/blocks/sand_step_3.ogg", "sounds/blocks/sand_step_4.ogg", "sounds/blocks/sand_step_5.ogg", "sounds/blocks/sand_step_6.ogg"],
+            run: ["sounds/blocks/sand_run_1.ogg", "sounds/blocks/sand_run_2.ogg", "sounds/blocks/sand_run_3.ogg", "sounds/blocks/sand_run_4.ogg", "sounds/blocks/sand_run_5.ogg", "sounds/blocks/sand_run_6.ogg"],
+            land: ["sounds/blocks/sand_land_1.ogg", "sounds/blocks/sand_land_2.ogg", "sounds/blocks/sand_land_3.ogg", "sounds/blocks/sand_land_4.ogg"],
+            place: ["sounds/blocks/sand_place_1.ogg", "sounds/blocks/sand_place_2.ogg", "sounds/blocks/sand_place_3.ogg", "sounds/blocks/sand_place_4.ogg"],
+            hit: ["sounds/blocks/sand_hit_1.ogg", "sounds/blocks/sand_hit_2.ogg", "sounds/blocks/sand_hit_3.ogg", "sounds/blocks/sand_hit_4.ogg", "sounds/blocks/sand_hit_5.ogg", "sounds/blocks/sand_hit_6.ogg"],
+            break: ["sounds/blocks/sand_break_1.ogg", "sounds/blocks/sand_break_2.ogg", "sounds/blocks/sand_break_3.ogg", "sounds/blocks/sand_break_4.ogg"],
+        ),
+        // Gravel: stones raked and spilling.
+        Gravel: (
+            step: ["sounds/blocks/gravel_step_1.ogg", "sounds/blocks/gravel_step_2.ogg", "sounds/blocks/gravel_step_3.ogg", "sounds/blocks/gravel_step_4.ogg", "sounds/blocks/gravel_step_5.ogg", "sounds/blocks/gravel_step_6.ogg"],
+            run: ["sounds/blocks/gravel_run_1.ogg", "sounds/blocks/gravel_run_2.ogg", "sounds/blocks/gravel_run_3.ogg", "sounds/blocks/gravel_run_4.ogg", "sounds/blocks/gravel_run_5.ogg", "sounds/blocks/gravel_run_6.ogg"],
+            land: ["sounds/blocks/gravel_land_1.ogg", "sounds/blocks/gravel_land_2.ogg", "sounds/blocks/gravel_land_3.ogg", "sounds/blocks/gravel_land_4.ogg"],
+            place: ["sounds/blocks/gravel_place_1.ogg", "sounds/blocks/gravel_place_2.ogg", "sounds/blocks/gravel_place_3.ogg", "sounds/blocks/gravel_place_4.ogg"],
+            hit: ["sounds/blocks/gravel_hit_1.ogg", "sounds/blocks/gravel_hit_2.ogg", "sounds/blocks/gravel_hit_3.ogg", "sounds/blocks/gravel_hit_4.ogg", "sounds/blocks/gravel_hit_5.ogg", "sounds/blocks/gravel_hit_6.ogg"],
+            break: ["sounds/blocks/gravel_break_1.ogg", "sounds/blocks/gravel_break_2.ogg", "sounds/blocks/gravel_break_3.ogg", "sounds/blocks/gravel_break_4.ogg"],
+        ),
+        // Snow: packed snow cut and slumping.
+        Snow: (
+            step: ["sounds/blocks/snow_step_1.ogg", "sounds/blocks/snow_step_2.ogg", "sounds/blocks/snow_step_3.ogg", "sounds/blocks/snow_step_4.ogg", "sounds/blocks/snow_step_5.ogg", "sounds/blocks/snow_step_6.ogg"],
+            run: ["sounds/blocks/snow_run_1.ogg", "sounds/blocks/snow_run_2.ogg", "sounds/blocks/snow_run_3.ogg", "sounds/blocks/snow_run_4.ogg", "sounds/blocks/snow_run_5.ogg", "sounds/blocks/snow_run_6.ogg"],
+            land: ["sounds/blocks/snow_land_1.ogg", "sounds/blocks/snow_land_2.ogg", "sounds/blocks/snow_land_3.ogg", "sounds/blocks/snow_land_4.ogg"],
+            place: ["sounds/blocks/snow_place_1.ogg", "sounds/blocks/snow_place_2.ogg", "sounds/blocks/snow_place_3.ogg", "sounds/blocks/snow_place_4.ogg"],
+            hit: ["sounds/blocks/snow_hit_1.ogg", "sounds/blocks/snow_hit_2.ogg", "sounds/blocks/snow_hit_3.ogg", "sounds/blocks/snow_hit_4.ogg", "sounds/blocks/snow_hit_5.ogg", "sounds/blocks/snow_hit_6.ogg"],
+            break: ["sounds/blocks/snow_break_1.ogg", "sounds/blocks/snow_break_2.ogg", "sounds/blocks/snow_break_3.ogg", "sounds/blocks/snow_break_4.ogg"],
+        ),
+        // Glass: a ringing tap, then shards.
+        Glass: (
+            step: ["sounds/blocks/glass_step_1.ogg", "sounds/blocks/glass_step_2.ogg", "sounds/blocks/glass_step_3.ogg", "sounds/blocks/glass_step_4.ogg", "sounds/blocks/glass_step_5.ogg", "sounds/blocks/glass_step_6.ogg"],
+            run: ["sounds/blocks/glass_run_1.ogg", "sounds/blocks/glass_run_2.ogg", "sounds/blocks/glass_run_3.ogg", "sounds/blocks/glass_run_4.ogg", "sounds/blocks/glass_run_5.ogg", "sounds/blocks/glass_run_6.ogg"],
+            land: ["sounds/blocks/glass_land_1.ogg", "sounds/blocks/glass_land_2.ogg", "sounds/blocks/glass_land_3.ogg", "sounds/blocks/glass_land_4.ogg"],
+            place: ["sounds/blocks/glass_place_1.ogg", "sounds/blocks/glass_place_2.ogg", "sounds/blocks/glass_place_3.ogg", "sounds/blocks/glass_place_4.ogg"],
+            hit: ["sounds/blocks/glass_hit_1.ogg", "sounds/blocks/glass_hit_2.ogg", "sounds/blocks/glass_hit_3.ogg", "sounds/blocks/glass_hit_4.ogg", "sounds/blocks/glass_hit_5.ogg", "sounds/blocks/glass_hit_6.ogg"],
+            break: ["sounds/blocks/glass_break_1.ogg", "sounds/blocks/glass_break_2.ogg", "sounds/blocks/glass_break_3.ogg", "sounds/blocks/glass_break_4.ogg"],
+        ),
+        // Leaves: a branch shaken, then the whole bough rustling down.
+        Leaves: (
+            step: ["sounds/blocks/leaves_step_1.ogg", "sounds/blocks/leaves_step_2.ogg", "sounds/blocks/leaves_step_3.ogg", "sounds/blocks/leaves_step_4.ogg", "sounds/blocks/leaves_step_5.ogg", "sounds/blocks/leaves_step_6.ogg"],
+            run: ["sounds/blocks/leaves_run_1.ogg", "sounds/blocks/leaves_run_2.ogg", "sounds/blocks/leaves_run_3.ogg", "sounds/blocks/leaves_run_4.ogg", "sounds/blocks/leaves_run_5.ogg", "sounds/blocks/leaves_run_6.ogg"],
+            land: ["sounds/blocks/leaves_land_1.ogg", "sounds/blocks/leaves_land_2.ogg", "sounds/blocks/leaves_land_3.ogg", "sounds/blocks/leaves_land_4.ogg"],
+            place: ["sounds/blocks/leaves_place_1.ogg", "sounds/blocks/leaves_place_2.ogg", "sounds/blocks/leaves_place_3.ogg", "sounds/blocks/leaves_place_4.ogg"],
+            hit: ["sounds/blocks/leaves_hit_1.ogg", "sounds/blocks/leaves_hit_2.ogg", "sounds/blocks/leaves_hit_3.ogg", "sounds/blocks/leaves_hit_4.ogg", "sounds/blocks/leaves_hit_5.ogg", "sounds/blocks/leaves_hit_6.ogg"],
+            break: ["sounds/blocks/leaves_break_1.ogg", "sounds/blocks/leaves_break_2.ogg", "sounds/blocks/leaves_break_3.ogg", "sounds/blocks/leaves_break_4.ogg"],
+        ),
+        // Water: a wade, the splash of falling in, a line's plop.
+        Water: (
+            step: ["sounds/blocks/water_step_1.ogg", "sounds/blocks/water_step_2.ogg", "sounds/blocks/water_step_3.ogg", "sounds/blocks/water_step_4.ogg", "sounds/blocks/water_step_5.ogg", "sounds/blocks/water_step_6.ogg"],
+            run: ["sounds/blocks/water_run_1.ogg", "sounds/blocks/water_run_2.ogg", "sounds/blocks/water_run_3.ogg", "sounds/blocks/water_run_4.ogg", "sounds/blocks/water_run_5.ogg", "sounds/blocks/water_run_6.ogg"],
+            land: ["sounds/blocks/water_land_1.ogg", "sounds/blocks/water_land_2.ogg", "sounds/blocks/water_land_3.ogg", "sounds/blocks/water_land_4.ogg", "sounds/blocks/water_land_5.ogg"],
+            place: ["sounds/blocks/water_place_1.ogg", "sounds/blocks/water_place_2.ogg", "sounds/blocks/water_place_3.ogg", "sounds/blocks/water_place_4.ogg"],
+            hit: ["sounds/blocks/water_hit_1.ogg", "sounds/blocks/water_hit_2.ogg", "sounds/blocks/water_hit_3.ogg", "sounds/blocks/water_hit_4.ogg", "sounds/blocks/water_hit_5.ogg"],
+            break: ["sounds/blocks/water_break_1.ogg", "sounds/blocks/water_break_2.ogg", "sounds/blocks/water_break_3.ogg", "sounds/blocks/water_break_4.ogg"],
+        ),
+        // Mud: a wet pull and suck.
+        Mud: (
+            step: ["sounds/blocks/mud_step_1.ogg", "sounds/blocks/mud_step_2.ogg", "sounds/blocks/mud_step_3.ogg", "sounds/blocks/mud_step_4.ogg", "sounds/blocks/mud_step_5.ogg", "sounds/blocks/mud_step_6.ogg"],
+            run: ["sounds/blocks/mud_run_1.ogg", "sounds/blocks/mud_run_2.ogg", "sounds/blocks/mud_run_3.ogg", "sounds/blocks/mud_run_4.ogg", "sounds/blocks/mud_run_5.ogg", "sounds/blocks/mud_run_6.ogg"],
+            land: ["sounds/blocks/mud_land_1.ogg", "sounds/blocks/mud_land_2.ogg", "sounds/blocks/mud_land_3.ogg", "sounds/blocks/mud_land_4.ogg"],
+            place: ["sounds/blocks/mud_place_1.ogg", "sounds/blocks/mud_place_2.ogg", "sounds/blocks/mud_place_3.ogg", "sounds/blocks/mud_place_4.ogg"],
+            hit: ["sounds/blocks/mud_hit_1.ogg", "sounds/blocks/mud_hit_2.ogg", "sounds/blocks/mud_hit_3.ogg", "sounds/blocks/mud_hit_4.ogg", "sounds/blocks/mud_hit_5.ogg", "sounds/blocks/mud_hit_6.ogg"],
+            break: ["sounds/blocks/mud_break_1.ogg", "sounds/blocks/mud_break_2.ogg", "sounds/blocks/mud_break_3.ogg", "sounds/blocks/mud_break_4.ogg"],
+        ),
+        // Moss: soft turf torn.
+        Moss: (
+            step: ["sounds/blocks/moss_step_1.ogg", "sounds/blocks/moss_step_2.ogg", "sounds/blocks/moss_step_3.ogg", "sounds/blocks/moss_step_4.ogg", "sounds/blocks/moss_step_5.ogg", "sounds/blocks/moss_step_6.ogg"],
+            run: ["sounds/blocks/moss_run_1.ogg", "sounds/blocks/moss_run_2.ogg", "sounds/blocks/moss_run_3.ogg", "sounds/blocks/moss_run_4.ogg", "sounds/blocks/moss_run_5.ogg", "sounds/blocks/moss_run_6.ogg"],
+            land: ["sounds/blocks/moss_land_1.ogg", "sounds/blocks/moss_land_2.ogg", "sounds/blocks/moss_land_3.ogg", "sounds/blocks/moss_land_4.ogg"],
+            place: ["sounds/blocks/moss_place_1.ogg", "sounds/blocks/moss_place_2.ogg", "sounds/blocks/moss_place_3.ogg", "sounds/blocks/moss_place_4.ogg"],
+            hit: ["sounds/blocks/moss_hit_1.ogg", "sounds/blocks/moss_hit_2.ogg", "sounds/blocks/moss_hit_3.ogg", "sounds/blocks/moss_hit_4.ogg", "sounds/blocks/moss_hit_5.ogg", "sounds/blocks/moss_hit_6.ogg"],
+            break: ["sounds/blocks/moss_break_1.ogg", "sounds/blocks/moss_break_2.ogg", "sounds/blocks/moss_break_3.ogg", "sounds/blocks/moss_break_4.ogg"],
+        ),
+    },
     // Jingles for events, our own (tools/generate_jingles.py). A package that lists any for
     // an event replaces these; several listed take turns.
     // A quest finished: a short brass call landing home (IV - V - I), held under a harp.
@@ -26,15 +138,14 @@
     // A path's last quest finished (its capstone, `capstone: true`): a horn call answered by
     // the trumpet, closing on a slow, warm amen. None listed, it rings as a quest.
     capstone_done: ["sounds/capstone_done_1.ogg"],
-    // Our own (tools/generate_sfx.py), made at the loudness the game expects of them.
     // An item picked up off the ground: a soft pop, when the player's Minecraft sounds are
     // off.
-    pickup: ["sounds/pickup_1.ogg", "sounds/pickup_2.ogg", "sounds/pickup_3.ogg", "sounds/pickup_4.ogg"],
+    pickup: ["sounds/pickup_1.ogg", "sounds/pickup_2.ogg", "sounds/pickup_3.ogg", "sounds/pickup_4.ogg", "sounds/pickup_5.ogg", "sounds/pickup_6.ogg"],
     // Fire in the thatch (fire.ron): a block catching, a soft whoomph from it as the server
-    // sets it burning. Our own (tools/generate_sfx.py). The smoulder before and the burning
+    // sets it burning. The smoulder before and the burning
     // after are ambience (ambience.ron's `smoulder` and `blaze`). While fire.ron can set a
     // block burning there must be one, or the game does not start.
-    fire: (catch: ["sounds/fire_catch_1.ogg", "sounds/fire_catch_2.ogg"], volume: 0.9),
+    fire: (catch: ["sounds/fire_catch_1.ogg", "sounds/fire_catch_2.ogg", "sounds/fire_catch_3.ogg"], volume: 0.9),
     // What building materials sound like: a step on one, a piece set down, a piece broken.
     // Every block carrying all of a material's tags sounds as it (of several, the one with
     // the most tags); mining taps and landings use the steps. A cue a material lists nothing
@@ -46,90 +157,133 @@
         // Rough stone on stone: gritty taps, a heavy knock set down, stones tumbling loose.
         (
             name: "cobblestone", tags: ["stone", "cobbled"],
-            step: ["sounds/materials/cobble_step_1.ogg", "sounds/materials/cobble_step_2.ogg", "sounds/materials/cobble_step_3.ogg", "sounds/materials/cobble_step_4.ogg"],
-            place: ["sounds/materials/cobble_place_1.ogg", "sounds/materials/cobble_place_2.ogg", "sounds/materials/cobble_place_3.ogg"],
-            break: ["sounds/materials/cobble_break_1.ogg", "sounds/materials/cobble_break_2.ogg", "sounds/materials/cobble_break_3.ogg"],
+            step: ["sounds/materials/cobble_step_1.ogg", "sounds/materials/cobble_step_2.ogg", "sounds/materials/cobble_step_3.ogg", "sounds/materials/cobble_step_4.ogg", "sounds/materials/cobble_step_5.ogg"],
+            place: ["sounds/materials/cobble_place_1.ogg", "sounds/materials/cobble_place_2.ogg", "sounds/materials/cobble_place_3.ogg", "sounds/materials/cobble_place_4.ogg"],
+            break: ["sounds/materials/cobble_break_1.ogg", "sounds/materials/cobble_break_2.ogg", "sounds/materials/cobble_break_3.ogg", "sounds/materials/cobble_break_4.ogg"],
         ),
         // Dressed stone: a cleaner tap, a brick set with a scrape of mortar, a sharp split.
         (
             name: "stone_brick", tags: ["stone", "bricks"],
-            step: ["sounds/materials/brick_step_1.ogg", "sounds/materials/brick_step_2.ogg", "sounds/materials/brick_step_3.ogg", "sounds/materials/brick_step_4.ogg"],
-            place: ["sounds/materials/brick_place_1.ogg", "sounds/materials/brick_place_2.ogg", "sounds/materials/brick_place_3.ogg"],
-            break: ["sounds/materials/brick_break_1.ogg", "sounds/materials/brick_break_2.ogg", "sounds/materials/brick_break_3.ogg"],
+            step: ["sounds/materials/brick_step_1.ogg", "sounds/materials/brick_step_2.ogg", "sounds/materials/brick_step_3.ogg", "sounds/materials/brick_step_4.ogg", "sounds/materials/brick_step_5.ogg"],
+            place: ["sounds/materials/brick_place_1.ogg", "sounds/materials/brick_place_2.ogg", "sounds/materials/brick_place_3.ogg", "sounds/materials/brick_place_4.ogg"],
+            break: ["sounds/materials/brick_break_1.ogg", "sounds/materials/brick_break_2.ogg", "sounds/materials/brick_break_3.ogg", "sounds/materials/brick_break_4.ogg"],
         ),
         // Posts, beams and lattice: a hollow knock underfoot, a firm knock set in place, splintering.
         (
             name: "timber", tags: ["timber"],
-            step: ["sounds/materials/timber_step_1.ogg", "sounds/materials/timber_step_2.ogg", "sounds/materials/timber_step_3.ogg", "sounds/materials/timber_step_4.ogg"],
-            place: ["sounds/materials/timber_place_1.ogg", "sounds/materials/timber_place_2.ogg", "sounds/materials/timber_place_3.ogg"],
-            break: ["sounds/materials/timber_break_1.ogg", "sounds/materials/timber_break_2.ogg", "sounds/materials/timber_break_3.ogg"],
+            step: ["sounds/materials/timber_step_1.ogg", "sounds/materials/timber_step_2.ogg", "sounds/materials/timber_step_3.ogg", "sounds/materials/timber_step_4.ogg", "sounds/materials/timber_step_5.ogg"],
+            place: ["sounds/materials/timber_place_1.ogg", "sounds/materials/timber_place_2.ogg", "sounds/materials/timber_place_3.ogg", "sounds/materials/timber_place_4.ogg"],
+            break: ["sounds/materials/timber_break_1.ogg", "sounds/materials/timber_break_2.ogg", "sounds/materials/timber_break_3.ogg", "sounds/materials/timber_break_4.ogg"],
         ),
         // Thatch: a dry crush of straw, a soft rustle laid down, stalks pattering as it comes apart.
         (
             name: "thatch", tags: ["thatch"],
-            step: ["sounds/materials/thatch_step_1.ogg", "sounds/materials/thatch_step_2.ogg", "sounds/materials/thatch_step_3.ogg", "sounds/materials/thatch_step_4.ogg"],
-            place: ["sounds/materials/thatch_place_1.ogg", "sounds/materials/thatch_place_2.ogg", "sounds/materials/thatch_place_3.ogg"],
-            break: ["sounds/materials/thatch_break_1.ogg", "sounds/materials/thatch_break_2.ogg", "sounds/materials/thatch_break_3.ogg"],
+            step: ["sounds/materials/thatch_step_1.ogg", "sounds/materials/thatch_step_2.ogg", "sounds/materials/thatch_step_3.ogg", "sounds/materials/thatch_step_4.ogg", "sounds/materials/thatch_step_5.ogg"],
+            place: ["sounds/materials/thatch_place_1.ogg", "sounds/materials/thatch_place_2.ogg", "sounds/materials/thatch_place_3.ogg", "sounds/materials/thatch_place_4.ogg"],
+            break: ["sounds/materials/thatch_break_1.ogg", "sounds/materials/thatch_break_2.ogg", "sounds/materials/thatch_break_3.ogg", "sounds/materials/thatch_break_4.ogg"],
         ),
         // Shingles: tiles knocking underfoot, a slide and a clack laid, a clatter prised off.
         (
             name: "shingle", tags: ["shingle"],
-            step: ["sounds/materials/shingle_step_1.ogg", "sounds/materials/shingle_step_2.ogg", "sounds/materials/shingle_step_3.ogg", "sounds/materials/shingle_step_4.ogg"],
-            place: ["sounds/materials/shingle_place_1.ogg", "sounds/materials/shingle_place_2.ogg", "sounds/materials/shingle_place_3.ogg"],
-            break: ["sounds/materials/shingle_break_1.ogg", "sounds/materials/shingle_break_2.ogg", "sounds/materials/shingle_break_3.ogg"],
+            step: ["sounds/materials/shingle_step_1.ogg", "sounds/materials/shingle_step_2.ogg", "sounds/materials/shingle_step_3.ogg", "sounds/materials/shingle_step_4.ogg", "sounds/materials/shingle_step_5.ogg"],
+            place: ["sounds/materials/shingle_place_1.ogg", "sounds/materials/shingle_place_2.ogg", "sounds/materials/shingle_place_3.ogg", "sounds/materials/shingle_place_4.ogg"],
+            break: ["sounds/materials/shingle_break_1.ogg", "sounds/materials/shingle_break_2.ogg", "sounds/materials/shingle_break_3.ogg", "sounds/materials/shingle_break_4.ogg"],
         ),
         // Wattle: woven withies creaking underfoot, a springy rattle set in, twigs snapping.
         (
             name: "wattle", tags: ["wattle"],
-            step: ["sounds/materials/wattle_step_1.ogg", "sounds/materials/wattle_step_2.ogg", "sounds/materials/wattle_step_3.ogg", "sounds/materials/wattle_step_4.ogg"],
-            place: ["sounds/materials/wattle_place_1.ogg", "sounds/materials/wattle_place_2.ogg", "sounds/materials/wattle_place_3.ogg"],
-            break: ["sounds/materials/wattle_break_1.ogg", "sounds/materials/wattle_break_2.ogg", "sounds/materials/wattle_break_3.ogg"],
+            step: ["sounds/materials/wattle_step_1.ogg", "sounds/materials/wattle_step_2.ogg", "sounds/materials/wattle_step_3.ogg", "sounds/materials/wattle_step_4.ogg", "sounds/materials/wattle_step_5.ogg"],
+            place: ["sounds/materials/wattle_place_1.ogg", "sounds/materials/wattle_place_2.ogg", "sounds/materials/wattle_place_3.ogg", "sounds/materials/wattle_place_4.ogg"],
+            break: ["sounds/materials/wattle_break_1.ogg", "sounds/materials/wattle_break_2.ogg", "sounds/materials/wattle_break_3.ogg", "sounds/materials/wattle_break_4.ogg"],
         ),
         // Daub: a dull pat of dried mud, a wet slap set on, crumbling clods.
         (
             name: "daub", tags: ["daub"],
-            step: ["sounds/materials/daub_step_1.ogg", "sounds/materials/daub_step_2.ogg", "sounds/materials/daub_step_3.ogg", "sounds/materials/daub_step_4.ogg"],
-            place: ["sounds/materials/daub_place_1.ogg", "sounds/materials/daub_place_2.ogg", "sounds/materials/daub_place_3.ogg"],
-            break: ["sounds/materials/daub_break_1.ogg", "sounds/materials/daub_break_2.ogg", "sounds/materials/daub_break_3.ogg"],
+            step: ["sounds/materials/daub_step_1.ogg", "sounds/materials/daub_step_2.ogg", "sounds/materials/daub_step_3.ogg", "sounds/materials/daub_step_4.ogg", "sounds/materials/daub_step_5.ogg"],
+            place: ["sounds/materials/daub_place_1.ogg", "sounds/materials/daub_place_2.ogg", "sounds/materials/daub_place_3.ogg", "sounds/materials/daub_place_4.ogg"],
+            break: ["sounds/materials/daub_break_1.ogg", "sounds/materials/daub_break_2.ogg", "sounds/materials/daub_break_3.ogg", "sounds/materials/daub_break_4.ogg"],
         ),
         // Hide: a taut, drum-like give, a flap laid over poles, leather tearing loose.
         (
             name: "hide", tags: ["hide"],
-            step: ["sounds/materials/hide_step_1.ogg", "sounds/materials/hide_step_2.ogg", "sounds/materials/hide_step_3.ogg", "sounds/materials/hide_step_4.ogg"],
-            place: ["sounds/materials/hide_place_1.ogg", "sounds/materials/hide_place_2.ogg", "sounds/materials/hide_place_3.ogg"],
-            break: ["sounds/materials/hide_break_1.ogg", "sounds/materials/hide_break_2.ogg", "sounds/materials/hide_break_3.ogg"],
+            step: ["sounds/materials/hide_step_1.ogg", "sounds/materials/hide_step_2.ogg", "sounds/materials/hide_step_3.ogg", "sounds/materials/hide_step_4.ogg", "sounds/materials/hide_step_5.ogg"],
+            place: ["sounds/materials/hide_place_1.ogg", "sounds/materials/hide_place_2.ogg", "sounds/materials/hide_place_3.ogg", "sounds/materials/hide_place_4.ogg"],
+            break: ["sounds/materials/hide_break_1.ogg", "sounds/materials/hide_break_2.ogg", "sounds/materials/hide_break_3.ogg", "sounds/materials/hide_break_4.ogg"],
         ),
         // Fired clay: a ringing clink, a pot set down with a knock, shards shattering.
         (
             name: "terracotta", tags: ["terracotta"],
-            step: ["sounds/materials/terracotta_step_1.ogg", "sounds/materials/terracotta_step_2.ogg", "sounds/materials/terracotta_step_3.ogg", "sounds/materials/terracotta_step_4.ogg"],
-            place: ["sounds/materials/terracotta_place_1.ogg", "sounds/materials/terracotta_place_2.ogg", "sounds/materials/terracotta_place_3.ogg"],
-            break: ["sounds/materials/terracotta_break_1.ogg", "sounds/materials/terracotta_break_2.ogg", "sounds/materials/terracotta_break_3.ogg"],
+            step: ["sounds/materials/terracotta_step_1.ogg", "sounds/materials/terracotta_step_2.ogg", "sounds/materials/terracotta_step_3.ogg", "sounds/materials/terracotta_step_4.ogg", "sounds/materials/terracotta_step_5.ogg"],
+            place: ["sounds/materials/terracotta_place_1.ogg", "sounds/materials/terracotta_place_2.ogg", "sounds/materials/terracotta_place_3.ogg", "sounds/materials/terracotta_place_4.ogg"],
+            break: ["sounds/materials/terracotta_break_1.ogg", "sounds/materials/terracotta_break_2.ogg", "sounds/materials/terracotta_break_3.ogg", "sounds/materials/terracotta_break_4.ogg"],
         ),
         // On rockers (a rocking chair, a cradle): set down, it rocks to rest with a creak and
         // a tap each way. Steps and breaks are timber's.
         (
             name: "rocking_chair", tags: ["rocking_chair"],
-            step: ["sounds/materials/timber_step_1.ogg", "sounds/materials/timber_step_2.ogg", "sounds/materials/timber_step_3.ogg", "sounds/materials/timber_step_4.ogg"],
+            step: ["sounds/materials/timber_step_1.ogg", "sounds/materials/timber_step_2.ogg", "sounds/materials/timber_step_3.ogg", "sounds/materials/timber_step_4.ogg", "sounds/materials/timber_step_5.ogg"],
             place: ["sounds/materials/rocker_place_1.ogg", "sounds/materials/rocker_place_2.ogg", "sounds/materials/rocker_place_3.ogg"],
-            break: ["sounds/materials/timber_break_1.ogg", "sounds/materials/timber_break_2.ogg", "sounds/materials/timber_break_3.ogg"],
+            break: ["sounds/materials/timber_break_1.ogg", "sounds/materials/timber_break_2.ogg", "sounds/materials/timber_break_3.ogg", "sounds/materials/timber_break_4.ogg"],
         ),
         (
             name: "cradle", tags: ["cradle"],
-            step: ["sounds/materials/timber_step_1.ogg", "sounds/materials/timber_step_2.ogg", "sounds/materials/timber_step_3.ogg", "sounds/materials/timber_step_4.ogg"],
+            step: ["sounds/materials/timber_step_1.ogg", "sounds/materials/timber_step_2.ogg", "sounds/materials/timber_step_3.ogg", "sounds/materials/timber_step_4.ogg", "sounds/materials/timber_step_5.ogg"],
             place: ["sounds/materials/rocker_place_1.ogg", "sounds/materials/rocker_place_2.ogg", "sounds/materials/rocker_place_3.ogg"],
-            break: ["sounds/materials/timber_break_1.ogg", "sounds/materials/timber_break_2.ogg", "sounds/materials/timber_break_3.ogg"],
+            break: ["sounds/materials/timber_break_1.ogg", "sounds/materials/timber_break_2.ogg", "sounds/materials/timber_break_3.ogg", "sounds/materials/timber_break_4.ogg"],
         ),
     ],
+    // What happens to the player and round them, by name (docs/sound.md): as loud as placing a
+    // block, times `volume`; heard a little off its pitch (by up to `loose`, 0.05 unless said);
+    // from a place, out to `reach` blocks (24). `equip.sword` not listed is heard as `equip`.
+    events: {
+        // A tool or a weapon taken in hand, by its class (combat.ron) or its kind: a haft
+        // slapped into the palm, unless it has its own below.
+        "equip": (sounds: ["sounds/player/equip_wood_1.ogg", "sounds/player/equip_wood_2.ogg", "sounds/player/equip_wood_3.ogg"], volume: 0.5),
+        // A blade drawn.
+        "equip.sword": (sounds: ["sounds/player/equip_sword_1.ogg", "sounds/player/equip_sword_2.ogg", "sounds/player/equip_sword_3.ogg"], volume: 0.42),
+        "equip.dagger": (sounds: ["sounds/player/equip_dagger_1.ogg", "sounds/player/equip_dagger_2.ogg", "sounds/player/equip_dagger_3.ogg"], volume: 0.36),
+        // Something heavy hefted.
+        "equip.mace": (sounds: ["sounds/player/equip_heavy_1.ogg", "sounds/player/equip_heavy_2.ogg", "sounds/player/equip_heavy_3.ogg"], volume: 0.6),
+        // A bow, its string touched.
+        "equip.bow": (sounds: ["sounds/player/equip_bow_1.ogg", "sounds/player/equip_bow_2.ogg", "sounds/player/equip_bow_3.ogg"], volume: 0.45),
+        "equip.sling": (sounds: ["sounds/player/stow_1.ogg", "sounds/player/stow_2.ogg", "sounds/player/stow_3.ogg"], volume: 0.45),
+        // Put away, for something plain or an empty hand.
+        "stow": (sounds: ["sounds/player/stow_1.ogg", "sounds/player/stow_2.ogg", "sounds/player/stow_3.ogg"], volume: 0.4),
+        // Armour put on, or taken off (softer): straps and leather, or chain and plate.
+        "armour.hide": (sounds: ["sounds/player/armour_hide_1.ogg", "sounds/player/armour_hide_2.ogg", "sounds/player/armour_hide_3.ogg", "sounds/player/armour_hide_4.ogg"], volume: 0.7),
+        "armour.metal": (sounds: ["sounds/player/armour_metal_1.ogg", "sounds/player/armour_metal_2.ogg", "sounds/player/armour_metal_3.ogg", "sounds/player/armour_metal_4.ogg"], volume: 0.6),
+        // Clothes as the player leaves the ground (the ground sounds itself).
+        "jump": (sounds: ["sounds/player/jump_1.ogg", "sounds/player/jump_2.ogg", "sounds/player/jump_3.ogg", "sounds/player/jump_4.ogg"], volume: 0.36),
+        // The body's own weight, landing from more than three blocks up.
+        "land_hard": (sounds: ["sounds/player/land_hard_1.ogg", "sounds/player/land_hard_2.ogg", "sounds/player/land_hard_3.ogg"], volume: 1.0),
+        // Badly hurt (under three tenths of their health): a beat every second or so,
+        // quicker and louder the worse it is.
+        "heartbeat": (sounds: ["sounds/player/heartbeat_1.ogg", "sounds/player/heartbeat_2.ogg"], volume: 0.9),
+        // The player falls.
+        "died": (sounds: ["sounds/player/died_1.ogg", "sounds/player/died_2.ogg"], volume: 1.1),
+        // A stroke while swimming, and climbing out, water running off.
+        "swim": (sounds: ["sounds/swim_1.ogg", "sounds/swim_2.ogg", "sounds/swim_3.ogg", "sounds/swim_4.ogg", "sounds/swim_5.ogg", "sounds/swim_6.ogg"], volume: 0.6),
+        "water_out": (sounds: ["sounds/water_out_1.ogg", "sounds/water_out_2.ogg", "sounds/water_out_3.ogg"], volume: 0.6),
+        // A tree brought down, by its size (under 6 logs, under 12, more): the groan of it starting
+        // to go, and its landing, crown and all.
+        "tree.creak.small": (sounds: ["sounds/tree/creak_small_1.ogg", "sounds/tree/creak_small_2.ogg", "sounds/tree/creak_small_3.ogg"], volume: 0.8, reach: 28),
+        "tree.creak.medium": (sounds: ["sounds/tree/creak_medium_1.ogg", "sounds/tree/creak_medium_2.ogg", "sounds/tree/creak_medium_3.ogg"], volume: 1.0, reach: 48),
+        "tree.creak.large": (sounds: ["sounds/tree/creak_large_1.ogg", "sounds/tree/creak_large_2.ogg", "sounds/tree/creak_large_3.ogg"], volume: 1.3, reach: 80),
+        "tree.crash.small": (sounds: ["sounds/tree/crash_small_1.ogg", "sounds/tree/crash_small_2.ogg", "sounds/tree/crash_small_3.ogg"], volume: 0.96, reach: 28),
+        "tree.crash.medium": (sounds: ["sounds/tree/crash_medium_1.ogg", "sounds/tree/crash_medium_2.ogg", "sounds/tree/crash_medium_3.ogg"], volume: 1.2, reach: 48),
+        "tree.crash.large": (sounds: ["sounds/tree/crash_large_1.ogg", "sounds/tree/crash_large_2.ogg", "sounds/tree/crash_large_3.ogg"], volume: 1.56, reach: 80),
+        // A creature falling dead, as it hits the ground, by its size; and the weight of the
+        // heaviest in each step, over the ground's own.
+        "fall.small": (sounds: ["sounds/player/fall_small_1.ogg", "sounds/player/fall_small_2.ogg", "sounds/player/fall_small_3.ogg", "sounds/player/fall_small_4.ogg"], volume: 0.6, reach: 20),
+        "fall.medium": (sounds: ["sounds/player/fall_medium_1.ogg", "sounds/player/fall_medium_2.ogg", "sounds/player/fall_medium_3.ogg", "sounds/player/fall_medium_4.ogg"], volume: 0.9, reach: 28),
+        "fall.large": (sounds: ["sounds/player/fall_large_1.ogg", "sounds/player/fall_large_2.ogg", "sounds/player/fall_large_3.ogg", "sounds/player/fall_large_4.ogg"], volume: 1.3, reach: 44),
+        "tread.heavy": (sounds: ["sounds/player/tread_heavy_1.ogg", "sounds/player/tread_heavy_2.ogg", "sounds/player/tread_heavy_3.ogg", "sounds/player/tread_heavy_4.ogg"], volume: 0.5, reach: 22),
+        "tread.huge": (sounds: ["sounds/player/tread_huge_1.ogg", "sounds/player/tread_huge_2.ogg", "sounds/player/tread_huge_3.ogg", "sounds/player/tread_huge_4.ogg"], volume: 0.8, reach: 36),
+    },
     // A tool in hand nearly worn out (tools.ron's `wear.warn`): a dry creak and a tick as the
     // head shifts. Worn out: the haft snaps and its pieces fall.
-    tool_worn: ["sounds/tool_worn_1.ogg", "sounds/tool_worn_2.ogg"],
-    tool_break: ["sounds/tool_break_1.ogg", "sounds/tool_break_2.ogg"],
-    // A felled tree (client timber.rs): giving at its foot and going over, some one to three
-    // seconds before it lands, and coming down through its own boughs. The game plays them
-    // lower and louder for a bigger tree. Our own (tools/generate_sfx.py).
-    tree_creak: ["sounds/tree_creak_1.ogg", "sounds/tree_creak_2.ogg"],
-    tree_crash: ["sounds/tree_crash_1.ogg", "sounds/tree_crash_2.ogg"],
+    tool_worn: ["sounds/tool_worn_1.ogg", "sounds/tool_worn_2.ogg", "sounds/tool_worn_3.ogg"],
+    tool_break: ["sounds/tool_break_1.ogg", "sounds/tool_break_2.ogg", "sounds/tool_break_3.ogg"],
     // Work heard done, from the block, as the server changes it: a block becoming one of `to`
     // (by name, or `tag:TAG`) from one of `from` (any other block, if none). About as loud
     // as placing a block, times `volume`; the first entry that fits is heard. A package
@@ -137,13 +291,13 @@
     // interface `fired`, so needs none here.)
     work_done: [
         // The stew is ready: the lid rattles and the bubbling settles.
-        (name: "pot_ready", from: ["cooking_pot_simmering"], to: ["cooking_pot_ready"], sounds: ["sounds/work/pot_ready_1.ogg", "sounds/work/pot_ready_2.ogg"]),
+        (name: "pot_ready", from: ["cooking_pot_simmering"], to: ["cooking_pot_ready"], sounds: ["sounds/work/pot_ready_1.ogg", "sounds/work/pot_ready_2.ogg", "sounds/work/pot_ready_3.ogg"]),
         // The herbs on the rack have dried: a papery rustle.
         (name: "rack_dry", from: ["drying_rack_hung"], to: ["drying_rack_dry"], sounds: ["sounds/work/rack_dry_1.ogg", "sounds/work/rack_dry_2.ogg"], volume: 0.8),
         // The compost has rotted down: a soft settling slump.
         (name: "compost_ready", from: ["compost_heap_full"], to: ["compost_heap_ready"], sounds: ["sounds/work/compost_ready_1.ogg", "sounds/work/compost_ready_2.ogg"], volume: 0.8),
         // The skep has filled with honey: a contented swell of humming.
-        (name: "skep_full", from: ["bee_skep"], to: ["honey_skep"], sounds: ["sounds/work/skep_full_1.ogg", "sounds/work/skep_full_2.ogg"], volume: 0.8),
+        (name: "skep_full", from: ["bee_skep"], to: ["honey_skep"], sounds: ["sounds/work/skep_full_1.ogg", "sounds/work/skep_full_2.ogg", "sounds/work/skep_full_3.ogg"], volume: 0.8),
     ],
     // What the player does, heard as they do it, by action: about as loud as placing a
     // block, times `volume`. A package that names an action replaces its sound. Every
@@ -155,161 +309,161 @@
     // any of its items or blocks (by name, or `tag:TAG`) is heard instead of the action's
     // `sounds`. Crafting is done with the grid's items; lighting, loading a station and
     // cooking with the block worked, never what is in hand. Each is checked at launch:
-    // named, and done with things the content has. Our own (tools/generate_sfx.py, under
-    // sounds/work/). Every clip in this file is checked at launch to be there.
+    // named, and done with things the content has. Every clip in this file is checked at launch to be there.
     actions: {
-        // Three bites and their chews.
-        "core:eat": (sounds: ["sounds/eat_1.ogg", "sounds/eat_2.ogg", "sounds/eat_3.ogg"], volume: 0.8),
+        // A bite and its chews; a drink, by what is drunk.
+        "core:eat": (sounds: ["sounds/eat_1.ogg", "sounds/eat_2.ogg", "sounds/eat_3.ogg", "sounds/eat_4.ogg", "sounds/eat_5.ogg"], volume: 0.8,
+            ways: [(name: "drink", with: ["tag:drink"], sounds: ["sounds/drink_1.ogg", "sounds/drink_2.ogg", "sounds/drink_3.ogg", "sounds/drink_4.ogg"], volume: 0.8)]),
         // A scrape and two knocks: parts fitted together at the grid.
         "core:craft": (
-            sounds: ["sounds/craft_1.ogg", "sounds/craft_2.ogg", "sounds/craft_3.ogg"], volume: 0.8,
+            sounds: ["sounds/craft_1.ogg", "sounds/craft_2.ogg", "sounds/craft_3.ogg", "sounds/craft_4.ogg", "sounds/craft_5.ogg"], volume: 0.8,
             // By what it is made of, the hardest first: a stone axe is knocked out of
             // cobble, then bound, and heard as the stone.
             ways: [
                 // Flint knapped: sharp, glassy cracks and flakes ticking away.
-                (name: "knap", with: ["flint"], sounds: ["sounds/work/knap_1.ogg", "sounds/work/knap_2.ogg", "sounds/work/knap_3.ogg"]),
+                (name: "knap", with: ["flint"], sounds: ["sounds/work/knap_1.ogg", "sounds/work/knap_2.ogg", "sounds/work/knap_3.ogg", "sounds/work/knap_4.ogg", "sounds/work/knap_5.ogg"]),
                 // A hide or fur scraped: long rasping strokes of a stone edge.
-                (name: "scrape_hide", with: ["hide", "tag:fur"], sounds: ["sounds/work/scrape_hide_1.ogg", "sounds/work/scrape_hide_2.ogg"], volume: 0.8),
+                (name: "scrape_hide", with: ["hide", "tag:fur"], sounds: ["sounds/work/scrape_hide_1.ogg", "sounds/work/scrape_hide_2.ogg", "sounds/work/scrape_hide_3.ogg"], volume: 0.8),
                 // Clay shaped by hand: wet slaps and a squelch.
-                (name: "shape_clay", with: ["clay"], sounds: ["sounds/work/shape_clay_1.ogg", "sounds/work/shape_clay_2.ogg"], volume: 1.1),
+                (name: "shape_clay", with: ["clay"], sounds: ["sounds/work/shape_clay_1.ogg", "sounds/work/shape_clay_2.ogg", "sounds/work/shape_clay_3.ogg"], volume: 1.1),
                 // Fired clay and kiln bricks knocked together: pottery clinks.
-                (name: "clink", with: ["fired_clay", "kiln_bricks", "clay_pot"], sounds: ["sounds/work/clink_1.ogg", "sounds/work/clink_2.ogg"], volume: 1.1),
+                (name: "clink", with: ["fired_clay", "kiln_bricks", "clay_pot"], sounds: ["sounds/work/clink_1.ogg", "sounds/work/clink_2.ogg", "sounds/work/clink_3.ogg"], volume: 1.1),
                 // Stone dressed: a hammerstone pecking, grit falling.
-                (name: "dress_stone", with: ["tag:cobbled", "stone", "stone_bricks"], sounds: ["sounds/work/dress_stone_1.ogg", "sounds/work/dress_stone_2.ogg", "sounds/work/dress_stone_3.ogg"], volume: 1.1),
+                (name: "dress_stone", with: ["tag:cobbled", "stone", "stone_bricks"], sounds: ["sounds/work/dress_stone_1.ogg", "sounds/work/dress_stone_2.ogg", "sounds/work/dress_stone_3.ogg", "sounds/work/dress_stone_4.ogg"], volume: 1.1),
                 // Stalks and fibre twisted into cord, or wool worked: a winding creak.
-                (name: "twist", with: ["wheat", "twine", "wool"], sounds: ["sounds/work/twist_1.ogg", "sounds/work/twist_2.ogg"], volume: 0.8),
+                (name: "twist", with: ["wheat", "twine", "wool"], sounds: ["sounds/work/twist_1.ogg", "sounds/work/twist_2.ogg", "sounds/work/twist_3.ogg"], volume: 0.8),
                 // Wood whittled: knife strokes peeling shavings, a knock of the stick.
-                (name: "whittle", with: ["stick", "tag:log", "tag:planks"], sounds: ["sounds/work/whittle_1.ogg", "sounds/work/whittle_2.ogg", "sounds/work/whittle_3.ogg"], volume: 0.8),
+                (name: "whittle", with: ["stick", "tag:log", "tag:planks"], sounds: ["sounds/work/whittle_1.ogg", "sounds/work/whittle_2.ogg", "sounds/work/whittle_3.ogg", "sounds/work/whittle_4.ogg"], volume: 0.8),
             ],
         ),
         // Loading or emptying a home station (a drying rack, a compost heap): parts handled.
         // Loaded, at its empty block, each sounds of its own work instead.
         "base:use_station": (
-            sounds: ["sounds/craft_1.ogg", "sounds/craft_2.ogg", "sounds/craft_3.ogg"], volume: 0.6,
+            sounds: ["sounds/craft_1.ogg", "sounds/craft_2.ogg", "sounds/craft_3.ogg", "sounds/craft_4.ogg", "sounds/craft_5.ogg"], volume: 0.6,
             ways: [
                 // Meat hung on the rack: a wet slap on the rail, the poles creaking.
-                (name: "hang", with: ["drying_rack"], sounds: ["sounds/work/hang_1.ogg", "sounds/work/hang_2.ogg"], volume: 0.7),
+                (name: "hang", with: ["drying_rack"], sounds: ["sounds/work/hang_1.ogg", "sounds/work/hang_2.ogg", "sounds/work/hang_3.ogg"], volume: 0.7),
                 // Food tipped into the pot: a plop, a swirl of the ladle, a knock on the rim.
-                (name: "stir", with: ["cooking_pot"], sounds: ["sounds/work/stir_1.ogg", "sounds/work/stir_2.ogg"], volume: 0.7),
+                (name: "stir", with: ["cooking_pot"], sounds: ["sounds/work/stir_1.ogg", "sounds/work/stir_2.ogg", "sounds/work/stir_3.ogg"], volume: 0.7),
                 // Greens forked onto the heap: a wet flump and a damp rustle.
-                (name: "heap", with: ["compost_heap"], sounds: ["sounds/work/heap_1.ogg", "sounds/work/heap_2.ogg"], volume: 0.7),
+                (name: "heap", with: ["compost_heap"], sounds: ["sounds/work/heap_1.ogg", "sounds/work/heap_2.ogg", "sounds/work/heap_3.ogg"], volume: 0.7),
                 // Clay or cobble loaded into a pit kiln: a knock into the embers and a breath of
                 // flame.
-                (name: "fire_in_kiln", with: ["pit_kiln"], sounds: ["sounds/work/kiln_load_1.ogg", "sounds/work/kiln_load_2.ogg"], volume: 0.9),
+                (name: "fire_in_kiln", with: ["pit_kiln"], sounds: ["sounds/work/kiln_load_1.ogg", "sounds/work/kiln_load_2.ogg", "sounds/work/kiln_load_3.ogg"], volume: 0.9),
             ],
         ),
         // Taking a catch from a sprung trap (traps.ron): a pouch drawn open and shut.
-        "base:take_from_trap": (sounds: ["sounds/pouch_1.ogg", "sounds/pouch_2.ogg"], volume: 0.6),
+        "base:take_from_trap": (sounds: ["sounds/pouch_1.ogg", "sounds/pouch_2.ogg", "sounds/pouch_3.ogg"], volume: 0.6),
         // Flint struck, sparks, and the tinder catching: a fire or a kiln lit.
         "base:light": (
-            sounds: ["sounds/light_1.ogg", "sounds/light_2.ogg"],
+            sounds: ["sounds/light_1.ogg", "sounds/light_2.ogg", "sounds/light_3.ogg"],
             // A hearth or kiln catching: a strike, a whoomph, and the fire swelling into a
             // roar that settles into its bed (ambience.ron's fire); a kiln's deeper.
             ways: [
-                (name: "kindle_hearth", with: ["hearthstone", "kindling"], sounds: ["sounds/work/kindle_hearth_1.ogg", "sounds/work/kindle_hearth_2.ogg"]),
-                (name: "kindle_kiln", with: ["crucible"], sounds: ["sounds/work/kindle_kiln_1.ogg", "sounds/work/kindle_kiln_2.ogg"]),
+                (name: "kindle_hearth", with: ["hearthstone", "kindling"], sounds: ["sounds/work/kindle_hearth_1.ogg", "sounds/work/kindle_hearth_2.ogg", "sounds/work/kindle_hearth_3.ogg"]),
+                (name: "kindle_kiln", with: ["crucible"], sounds: ["sounds/work/kindle_kiln_1.ogg", "sounds/work/kindle_kiln_2.ogg", "sounds/work/kindle_kiln_3.ogg"]),
             ],
         ),
-        "base:relight": (sounds: ["sounds/light_1.ogg", "sounds/light_2.ogg"]),
+        "base:relight": (sounds: ["sounds/light_1.ogg", "sounds/light_2.ogg", "sounds/light_3.ogg"]),
         // A lid lifted: a short creak and the lid knocking back.
         "base:open_store": (
-            sounds: ["sounds/store_open_1.ogg", "sounds/store_open_2.ogg"], volume: 0.8,
+            sounds: ["sounds/store_open_1.ogg", "sounds/store_open_2.ogg", "sounds/store_open_3.ogg"], volume: 0.8,
             // By what is opened, the block worked.
             ways: [
                 // A barrel's lid prised up: a scrape and the cask's hollow boom.
-                (name: "barrel", with: ["tag:barrel"], sounds: ["sounds/store_barrel_1.ogg", "sounds/store_barrel_2.ogg"], volume: 0.8),
+                (name: "barrel", with: ["tag:barrel"], sounds: ["sounds/store_barrel_1.ogg", "sounds/store_barrel_2.ogg", "sounds/store_barrel_3.ogg"], volume: 0.8),
                 // A cupboard or wardrobe: a little latch and a quick creak.
-                (name: "cupboard", with: ["tag:cupboard"], sounds: ["sounds/store_cupboard_1.ogg", "sounds/store_cupboard_2.ogg"], volume: 1.1),
+                (name: "cupboard", with: ["tag:cupboard"], sounds: ["sounds/store_cupboard_1.ogg", "sounds/store_cupboard_2.ogg", "sounds/store_cupboard_3.ogg"], volume: 1.1),
                 // A jar's clay lid lifted off and set down with a clink.
-                (name: "jar", with: ["tag:jar"], sounds: ["sounds/store_jar_1.ogg", "sounds/store_jar_2.ogg"], volume: 0.7),
+                (name: "jar", with: ["tag:jar"], sounds: ["sounds/store_jar_1.ogg", "sounds/store_jar_2.ogg", "sounds/store_jar_3.ogg"], volume: 0.7),
                 // A basket: wicker creaking and a rustle inside.
-                (name: "basket", with: ["tag:basket"], sounds: ["sounds/store_basket_1.ogg", "sounds/store_basket_2.ogg"], volume: 0.7),
+                (name: "basket", with: ["tag:basket"], sounds: ["sounds/store_basket_1.ogg", "sounds/store_basket_2.ogg", "sounds/store_basket_3.ogg"], volume: 0.7),
             ],
         ),
         // Putting the pack away at home: the same lid, softer.
-        "base:put_away": (sounds: ["sounds/store_open_1.ogg", "sounds/store_open_2.ogg"], volume: 0.6),
+        "base:put_away": (sounds: ["sounds/store_open_1.ogg", "sounds/store_open_2.ogg", "sounds/store_open_3.ogg"], volume: 0.6),
         // The latch, then a slow creak on the hinges; quieter than the rest at its loudest, so
         // played louder.
         "base:open": (
-            sounds: ["sounds/door_1.ogg", "sounds/door_2.ogg"], volume: 1.3,
+            sounds: ["sounds/door_1.ogg", "sounds/door_2.ogg", "sounds/door_3.ogg"], volume: 1.1,
             // By what is swung, the block worked.
             ways: [
                 // A field gate: the latch bar's clack, a dry creak, a knock on the post.
-                (name: "gate", with: ["tag:gate"], sounds: ["sounds/gate_1.ogg", "sounds/gate_2.ogg"], volume: 0.9),
+                (name: "gate", with: ["tag:gate"], sounds: ["sounds/gate_1.ogg", "sounds/gate_2.ogg", "sounds/gate_3.ogg"], volume: 0.9),
                 // Two light leaves swinging, each knocking home.
-                (name: "shutters", with: ["tag:shutters"], sounds: ["sounds/shutters_1.ogg", "sounds/shutters_2.ogg"], volume: 0.8),
+                (name: "shutters", with: ["tag:shutters"], sounds: ["sounds/shutters_1.ogg", "sounds/shutters_2.ogg", "sounds/shutters_3.ogg"], volume: 0.8),
                 // A loft hatch: a heavy board creaking, dropping with a thump.
-                (name: "hatch", with: ["tag:hatch"], sounds: ["sounds/hatch_1.ogg", "sounds/hatch_2.ogg"], volume: 0.9),
+                (name: "hatch", with: ["tag:hatch"], sounds: ["sounds/hatch_1.ogg", "sounds/hatch_2.ogg", "sounds/hatch_3.ogg"], volume: 0.9),
                 // A curtain drawn: a cloth swish and its rings ticking along the pole.
-                (name: "curtain", with: ["tag:curtain"], sounds: ["sounds/curtain_1.ogg", "sounds/curtain_2.ogg"], volume: 0.6),
+                (name: "curtain", with: ["tag:curtain"], sounds: ["sounds/curtain_1.ogg", "sounds/curtain_2.ogg", "sounds/curtain_3.ogg"], volume: 0.6),
                 // A door pushed shut (one standing open): a short creak, the thud of it meeting
                 // the frame, and the latch dropping.
-                (name: "shut", with: ["tag:door_open"], sounds: ["sounds/shut_1.ogg", "sounds/shut_2.ogg"], volume: 1.0),
+                (name: "shut", with: ["tag:door_open"], sounds: ["sounds/shut_1.ogg", "sounds/shut_2.ogg", "sounds/shut_3.ogg"], volume: 1.0),
             ],
         ),
         // A hiss settling into a sizzle as food meets the fire.
         // Food on the fire, and as it comes off: done, with a tap on a board, or burnt, with a
         // dark hiss and a puff of smoke, so a burn is heard as it happens.
         "base:cook": (
-            sounds: ["sounds/cook_1.ogg", "sounds/cook_2.ogg"], volume: 0.9,
+            sounds: ["sounds/cook_1.ogg", "sounds/cook_2.ogg", "sounds/cook_3.ogg"], volume: 0.9,
             brings: [
-                (tags: ["burnt"], sounds: ["sounds/burnt_1.ogg", "sounds/burnt_2.ogg"], volume: 0.8),
-                (tags: ["cooked"], sounds: ["sounds/cooked_1.ogg", "sounds/cooked_2.ogg"], volume: 0.7),
+                (tags: ["burnt"], sounds: ["sounds/burnt_1.ogg", "sounds/burnt_2.ogg", "sounds/burnt_3.ogg"], volume: 0.8),
+                (tags: ["cooked"], sounds: ["sounds/cooked_1.ogg", "sounds/cooked_2.ogg", "sounds/cooked_3.ogg"], volume: 0.7),
                 // What the Farm age's hand stations give, as it comes off them: flour gathered
                 // up in a dusty sift, twine wound off with a snap, cloth folded off the loom (a
                 // bolt: cloth made up into a rug or a banner is not the loom's).
-                (tags: ["flour"], sounds: ["sounds/work/flour_1.ogg", "sounds/work/flour_2.ogg"], volume: 0.9),
-                (tags: ["twine"], sounds: ["sounds/work/twine_1.ogg", "sounds/work/twine_2.ogg"], volume: 1.2),
-                (tags: ["bolt"], sounds: ["sounds/work/cloth_1.ogg", "sounds/work/cloth_2.ogg"], volume: 0.6),
+                (tags: ["flour"], sounds: ["sounds/work/flour_1.ogg", "sounds/work/flour_2.ogg", "sounds/work/flour_3.ogg"], volume: 0.9),
+                (tags: ["twine"], sounds: ["sounds/work/twine_1.ogg", "sounds/work/twine_2.ogg", "sounds/work/twine_3.ogg"], volume: 1.2),
+                (tags: ["bolt"], sounds: ["sounds/work/cloth_1.ogg", "sounds/work/cloth_2.ogg", "sounds/work/cloth_3.ogg"], volume: 0.6),
                 // What the fire and the kilns give back: a loaf knocked hollow, fired clay
                 // ringing sound, an ingot clinking from the mould with a hiss, charcoal raked
                 // out in brittle clinks. (Clay cracked in the fire comes back as plain clay,
                 // and kilned stone as stone: told by no tag that dug clay or rock lacks, so
                 // they keep the cook's own sound.)
-                (tags: ["baked"], sounds: ["sounds/baked_1.ogg", "sounds/baked_2.ogg"], volume: 0.8),
-                (tags: ["fired_clay"], sounds: ["sounds/work/fired_1.ogg", "sounds/work/fired_2.ogg"], volume: 0.8),
-                (tags: ["ingot"], sounds: ["sounds/work/ingot_1.ogg", "sounds/work/ingot_2.ogg"], volume: 0.8),
-                (tags: ["charcoal"], sounds: ["sounds/work/charcoal_1.ogg", "sounds/work/charcoal_2.ogg"], volume: 0.8),
+                (tags: ["baked"], sounds: ["sounds/baked_1.ogg", "sounds/baked_2.ogg", "sounds/baked_3.ogg"], volume: 0.8),
+                (tags: ["fired_clay"], sounds: ["sounds/work/fired_1.ogg", "sounds/work/fired_2.ogg", "sounds/work/fired_3.ogg"], volume: 0.8),
+                (tags: ["ingot"], sounds: ["sounds/work/ingot_1.ogg", "sounds/work/ingot_2.ogg", "sounds/work/ingot_3.ogg"], volume: 0.8),
+                (tags: ["charcoal"], sounds: ["sounds/work/charcoal_1.ogg", "sounds/work/charcoal_2.ogg", "sounds/work/charcoal_3.ogg"], volume: 0.8),
             ],
             ways: [
                 // Ore tipped into the hot crucible: a rattle on clay and a deep hiss.
-                (name: "smelt", with: ["tag:crucible"], sounds: ["sounds/work/smelt_1.ogg", "sounds/work/smelt_2.ogg"], volume: 0.9),
+                (name: "smelt", with: ["tag:crucible"], sounds: ["sounds/work/smelt_1.ogg", "sounds/work/smelt_2.ogg", "sounds/work/smelt_3.ogg"], volume: 0.9),
                 // The Farm age's hand stations, through their work: a quern's
                 // stone rumbling round on grain, a spindle whirring, a loom's shuttle swishing
                 // and its beater clacking the weft home.
-                (name: "grind", with: ["tag:quern"], sounds: ["sounds/work/grind_1.ogg", "sounds/work/grind_2.ogg"], volume: 0.8),
-                (name: "spin", with: ["tag:spindle"], sounds: ["sounds/work/spin_1.ogg", "sounds/work/spin_2.ogg"], volume: 0.7),
-                (name: "weave", with: ["tag:loom"], sounds: ["sounds/work/weave_1.ogg", "sounds/work/weave_2.ogg"], volume: 0.8),
+                (name: "grind", with: ["tag:quern"], sounds: ["sounds/work/grind_1.ogg", "sounds/work/grind_2.ogg", "sounds/work/grind_3.ogg"], volume: 0.8),
+                (name: "spin", with: ["tag:spindle"], sounds: ["sounds/work/spin_1.ogg", "sounds/work/spin_2.ogg", "sounds/work/spin_3.ogg"], volume: 0.7),
+                (name: "weave", with: ["tag:loom"], sounds: ["sounds/work/weave_1.ogg", "sounds/work/weave_2.ogg", "sounds/work/weave_3.ogg"], volume: 0.8),
             ],
         ),
         // Lying down: rustles of cloth and straw (a sleeping bag on the ground).
         "base:sleep": (
-            sounds: ["sounds/sleep_1.ogg"], volume: 0.7,
+            sounds: ["sounds/sleep_1.ogg", "sounds/sleep_2.ogg", "sounds/sleep_3.ogg"], volume: 0.7,
             // A bed of wood: its frame creaks as it takes the weight.
-            ways: [(name: "bed_frame", with: ["tag:furniture"], sounds: ["sounds/bed_frame_1.ogg", "sounds/bed_frame_2.ogg"], volume: 0.7)],
+            ways: [(name: "bed_frame", with: ["tag:furniture"], sounds: ["sounds/bed_frame_1.ogg", "sounds/bed_frame_2.ogg", "sounds/bed_frame_3.ogg"], volume: 0.7)],
         ),
         // Settling onto a seat: the same rustle, softer (a cushion).
         "base:sit": (
-            sounds: ["sounds/sleep_1.ogg"], volume: 0.6,
+            sounds: ["sounds/sleep_1.ogg", "sounds/sleep_2.ogg", "sounds/sleep_3.ogg"], volume: 0.6,
             // A stool, chair, bench or settle: a knock of its legs and a creak.
             ways: [
                 // A cushioned seat (a window seat): the rustle, as a cushion.
-                (name: "cushioned_seat", with: ["tag:cushioned"], sounds: ["sounds/sleep_1.ogg"], volume: 0.6),
+                (name: "cushioned_seat", with: ["tag:cushioned"], sounds: ["sounds/sleep_1.ogg", "sounds/sleep_2.ogg", "sounds/sleep_3.ogg"], volume: 0.6),
                 // A rocking chair: the seat taking the weight, then a rock or two on its runners.
-                (name: "rocking_chair", with: ["tag:rocking_chair"], sounds: ["sounds/rocking_chair_1.ogg", "sounds/rocking_chair_2.ogg"], volume: 0.6),
-                (name: "wooden_seat", with: ["tag:wood"], sounds: ["sounds/seat_wood_1.ogg", "sounds/seat_wood_2.ogg"], volume: 0.6),
+                (name: "rocking_chair", with: ["tag:rocking_chair"], sounds: ["sounds/rocking_chair_1.ogg", "sounds/rocking_chair_2.ogg", "sounds/rocking_chair_3.ogg"], volume: 0.6),
+                (name: "wooden_seat", with: ["tag:wood"], sounds: ["sounds/seat_wood_1.ogg", "sounds/seat_wood_2.ogg", "sounds/seat_wood_3.ogg"], volume: 0.6),
             ],
         ),
         // A line whipped out over the water (the plop is the water's own).
         // A line cast, and what it lands: a fish breaking the water and flapping on the bank.
         "base:fish": (
-            sounds: ["sounds/cast_1.ogg", "sounds/cast_2.ogg"], volume: 0.7,
-            brings: [(tags: ["fish", "raw"], sounds: ["sounds/catch_1.ogg", "sounds/catch_2.ogg"], volume: 0.8)],
+            sounds: ["sounds/cast_1.ogg", "sounds/cast_2.ogg", "sounds/cast_3.ogg"], volume: 0.7,
+            brings: [(tags: ["fish", "raw"], sounds: ["sounds/catch_1.ogg", "sounds/catch_2.ogg", "sounds/catch_3.ogg"], volume: 0.8)],
         ),
         // A handful of grain shaken out to an animal, and a pat. Done with shears or a pail,
         // it is heard only by what it brings, as the server gives it (and only then awaits it).
         "base:tend": (
-            sounds: ["sounds/tend_1.ogg", "sounds/tend_2.ogg"], volume: 0.7,
+            sounds: ["sounds/tend_1.ogg", "sounds/tend_2.ogg", "sounds/tend_3.ogg"], volume: 0.7,
             ways: [
                 (name: "shear", with: ["tag:shears"], silent: true),
                 (name: "milk", with: ["tag:pail"], silent: true),
@@ -318,23 +472,23 @@
             brought_within: Some(3.0),
             brings: [
                 // A fleece shorn: iron blades snipping, the wool rustling as it parts.
-                (tags: ["wool"], sounds: ["sounds/work/shear_1.ogg", "sounds/work/shear_2.ogg"], volume: 0.7),
+                (tags: ["wool"], sounds: ["sounds/work/shear_1.ogg", "sounds/work/shear_2.ogg", "sounds/work/shear_3.ogg"], volume: 0.7),
                 // Milk drawn: squirts hissing into the pail, ringing on its wood.
-                (tags: ["dairy"], sounds: ["sounds/work/milk_1.ogg", "sounds/work/milk_2.ogg"], volume: 0.6),
+                (tags: ["dairy"], sounds: ["sounds/work/milk_1.ogg", "sounds/work/milk_2.ogg", "sounds/work/milk_3.ogg"], volume: 0.6),
             ],
         ),
         // A pouch tipped out: cloth and a few small things clinking.
-        "base:empty_pouch": (sounds: ["sounds/pouch_1.ogg", "sounds/pouch_2.ogg"], volume: 0.6),
+        "base:empty_pouch": (sounds: ["sounds/pouch_1.ogg", "sounds/pouch_2.ogg", "sounds/pouch_3.ogg"], volume: 0.6),
         // Stepping up to the crafting table: the same parts fitted, softer.
-        "base:use_table": (sounds: ["sounds/craft_1.ogg", "sounds/craft_2.ogg", "sounds/craft_3.ogg"], volume: 0.6),
+        "base:use_table": (sounds: ["sounds/craft_1.ogg", "sounds/craft_2.ogg", "sounds/craft_3.ogg", "sounds/craft_4.ogg", "sounds/craft_5.ogg"], volume: 0.6),
         // Something fed into a machine: a scrape and a heavy clunk inside.
-        "base:use_machine": (sounds: ["sounds/machine_1.ogg", "sounds/machine_2.ogg"], volume: 0.9),
+        "base:use_machine": (sounds: ["sounds/machine_1.ogg", "sounds/machine_2.ogg", "sounds/machine_3.ogg"], volume: 0.9),
         // Metal ticks in the lock, then the bolt giving.
-        "base:pick_lock": (sounds: ["sounds/lock_1.ogg", "sounds/lock_2.ogg"], volume: 0.7),
+        "base:pick_lock": (sounds: ["sounds/lock_1.ogg", "sounds/lock_2.ogg", "sounds/lock_3.ogg"], volume: 0.7),
         // A full skep's comb cut: a sticky tearing and honey dripping, heard as the server
         // takes it, from the skep (`when_done`).
         "base:tend_bees": (
-            sounds: ["sounds/work/honey_1.ogg", "sounds/work/honey_2.ogg"], volume: 0.7, when_done: true,
+            sounds: ["sounds/work/honey_1.ogg", "sounds/work/honey_2.ogg", "sounds/work/honey_3.ogg"], volume: 0.7, when_done: true,
             // A swarm is heard only by the skep of bees it brings; only it awaits one.
             ways: [(name: "swarm", with: ["bee_nest"], silent: true)],
             brought_within: Some(3.0),
@@ -342,15 +496,15 @@
                 // A swarm smoked into the skep: two puffs, the hum swelling and settling. Heard
                 // as the skep of bees comes to hand; one that stays put for want of smoke is
                 // silent.
-                (tags: ["bees"], sounds: ["sounds/work/hive_1.ogg", "sounds/work/hive_2.ogg"], volume: 0.6),
+                (tags: ["bees"], sounds: ["sounds/work/hive_1.ogg", "sounds/work/hive_2.ogg", "sounds/work/hive_3.ogg"], volume: 0.6),
             ],
         ),
         // A soft bell swelling at the altar.
-        "base:pray": (sounds: ["sounds/pray_1.ogg"], volume: 0.8),
+        "base:pray": (sounds: ["sounds/pray_1.ogg", "sounds/pray_2.ogg"], volume: 0.8),
         // Fertiliser scattered over the soil.
-        "base:fertilise": (sounds: ["sounds/sprinkle_1.ogg", "sounds/sprinkle_2.ogg"], volume: 0.8),
+        "base:fertilise": (sounds: ["sounds/sprinkle_1.ogg", "sounds/sprinkle_2.ogg", "sounds/sprinkle_3.ogg"], volume: 0.8),
         // Something thrown down: a swish and a soft landing.
-        "core:drop": (sounds: ["sounds/toss_1.ogg", "sounds/toss_2.ogg"], volume: 0.6),
+        "core:drop": (sounds: ["sounds/toss_1.ogg", "sounds/toss_2.ogg", "sounds/toss_3.ogg"], volume: 0.6),
         // Heard by the block touched: its material's tap, break or placing.
         "core:mine": (heard: Some(Block)),
         "core:place": (heard: Some(Block)),
@@ -377,38 +531,42 @@
         "core:respawn": (silent: true),
     },
     // What the interface sounds like, by what happens in it: the player's chosen set's
-    // `tap` (Click or Item, settings' Interface sounds), clips of its own (`sounds`, ours
-    // from tools/generate_sfx.py, played at the set's loudness and off with it), a
+    // `tap` (Click or Item, settings' Interface sounds), clips of its own (`sounds`,
+    // played at the set's loudness and off with it), a
     // `jingle` (the tunes above), or `silent: true`. `volume` times the clip, `pitch` its
     // speed. A package that names one replaces its sound; every one says how it sounds, or
     // the game does not start.
     interface: {
         // A button pressed.
         "click": (tap: Some(Click), volume: 0.4),
-        // The pointer over a button: quiet, or menus chatter.
-        "hover": (silent: true),
+        // The pointer over a button: a fingertip on wood, felt more than heard.
+        "hover": (sounds: ["sounds/ui/hover_1.ogg", "sounds/ui/hover_2.ogg", "sounds/ui/hover_3.ogg", "sounds/ui/hover_4.ogg"], volume: 0.3),
         // An item picked up or put down.
         "item": (tap: Some(Item), volume: 0.32),
         // Half a stack picked up: the same tap, higher and lighter.
         "split": (tap: Some(Item), volume: 0.26, pitch: 1.3),
-        // A screen opened: the tap, a little higher; closed, a little lower.
-        "open": (tap: Some(Item), volume: 0.3, pitch: 1.15),
-        "close": (tap: Some(Item), volume: 0.24, pitch: 0.85),
+        // A screen opened: a leather cover lifted; closed, let fall. Turned from one straight to
+        // another: a leaf.
+        "open": (sounds: ["sounds/ui/open_1.ogg", "sounds/ui/open_2.ogg", "sounds/ui/open_3.ogg"], volume: 0.3),
+        "close": (sounds: ["sounds/ui/close_1.ogg", "sounds/ui/close_2.ogg", "sounds/ui/close_3.ogg"], volume: 0.26),
+        "tab": (sounds: ["sounds/ui/tab_1.ogg", "sounds/ui/tab_2.ogg", "sounds/ui/tab_3.ogg"], volume: 0.24),
         // A quest picked in the book: a page turned.
-        "quest_pick": (sounds: ["sounds/page_1.ogg", "sounds/page_2.ogg"], volume: 0.32),
+        "quest_pick": (sounds: ["sounds/page_1.ogg", "sounds/page_2.ogg", "sounds/page_3.ogg", "sounds/page_4.ogg"], volume: 0.32),
+        // An aim of a quest done, with others to go: a tick of the pen and a small note.
+        "quest_step": (sounds: ["sounds/ui/quest_step_1.ogg", "sounds/ui/quest_step_2.ogg", "sounds/ui/quest_step_3.ogg"], volume: 0.36),
         // Something tried and refused (a level lacking, a recipe short, a home that cannot
         // be): two soft knocks falling, a kind "no".
-        "refuse": (sounds: ["sounds/refuse_1.ogg", "sounds/refuse_2.ogg"], volume: 0.4),
+        "refuse": (sounds: ["sounds/refuse_1.ogg", "sounds/refuse_2.ogg", "sounds/refuse_3.ogg"], volume: 0.4),
         "quest_done": (jingle: true),
         "quest_claim": (jingle: true),
         "level_up": (jingle: true),
         "level_milestone": (jingle: true),
         "capstone_done": (jingle: true),
-        // Somewhere or something new for the journal: three soft bells, quiet, as it comes
-        // often on a walk; and something found in ordinary work (finds.ron): a glitter and
-        // a coin. Our own (tools/generate_jingles.py).
-        "discovery": (sounds: ["sounds/discovery_1.ogg", "sounds/discovery_2.ogg"], volume: 0.4),
-        "find": (sounds: ["sounds/find_1.ogg", "sounds/find_2.ogg"], volume: 0.5),
+        // Somewhere or something new for the journal: three notes of a kalimba, quiet, as it
+        // comes often on a walk; and something found in ordinary work (finds.ron): a run of
+        // them falling into place, and a coin.
+        "discovery": (sounds: ["sounds/discovery_1.ogg", "sounds/discovery_2.ogg", "sounds/discovery_3.ogg"], volume: 0.4),
+        "find": (sounds: ["sounds/find_1.ogg", "sounds/find_2.ogg", "sounds/find_3.ogg"], volume: 0.5),
         // A firing the player set going finished while they were away (a clamp charred
         // through, a kiln gone cold): the last embers, an earthen settle and fired ware
         // ringing once as it cools.
@@ -419,40 +577,58 @@
     mix: (
         // How loud each kind of sound is heard, low to high, in dB below full scale: the RMS
         // of a clip's loudest 50 ms (of all of it, for music and the ambience's beds) times
-        // the volume the game plays it at, every volume setting at 100%. Tests measure every
-        // clip we ship against these.
+        // everything the game turns it down by, every volume setting at 100%. Tests measure
+        // every clip we ship against these.
         bands: {
             // Every own track is levelled to one loudness (music.ron's `levels`).
             Music: (-31, -28.5),
             // Wide: beds and one-shots are tuned place by place (ambience.ron and its tests);
             // this only catches one far off the rest.
-            Ambience: (-47, -19),
+            Ambience: (-51.5, -23.5),
             // A soft open or close of the quietest set (Tap) up to the brightest click.
-            Ui: (-35, -17),
+            Ui: (-39.5, -21.5),
             // A mining tap and a step in the leaves up to a block of water broken.
-            Everyday: (-35, -14),
+            Everyday: (-39, -18.5),
             // Blows, blocks and dodges: above the everyday, below a near thunderclap.
-            Combat: (-30, -10),
+            Combat: (-31, -14),
             // The coins of a claim, softer, up to the milestone tune.
-            Jingles: (-24, -15),
+            Jingles: (-28.5, -19.5),
             // A munch at rest up to a call carrying far.
-            Creatures: (-30.5, -6.5),
+            Creatures: (-35, -11),
             // Far thunder rolling up to a strike overhead.
-            Weather: (-22, -6),
+            Weather: (-26.5, -10.5),
         },
-        // Sounds of a kind playing at once, at most; past it, the farthest, then the oldest,
-        // fades out at once to make room.
+        // Sounds of a kind playing at once, at most; past it, the one heard least, then the
+        // oldest, fades out at once to make room.
         voices: {
             Ambience: 8,
             Ui: 3,
-            Everyday: 10,
-            Combat: 8,
+            Everyday: 14,
+            Combat: 14,
             Jingles: 2,
             Creatures: 14,
             Weather: 3,
         },
-        // The music dips while a jingle plays, or a boss calls, roars or cries, and comes
-        // back after.
-        duck: Some((under: [Jingles], bosses: true, to: 0.4, fall: 0.15, rise: 1.2)),
+        // The music dips while a jingle plays, or a boss calls, roars or cries; and it and the
+        // ambience under a blow that lands, for as long as it rings: as much as the sound
+        // pressing is loud (`over`, dB RMS as heard, dips it fully; 12 dB softer not at all).
+        presses: [
+            (by: [Jingles], bosses: true, under: [Music], to: 0.35, over: -26, fall: 0.15, rise: 1.4),
+            (by: [Combat], under: [Music, Ambience], to: 0.55, over: -20, fall: 0.025, rise: 0.6),
+            (by: [Weather], under: [Music], to: 0.6, over: -18, fall: 0.1, rise: 1.5),
+        ],
+        // How places echo what happens in them: how loud (`wet`), how long to die away, how
+        // bright, and from far walls (`wide`) or close ones. Open land does not. Where the
+        // player is may be something of several.
+        spaces: {
+            // Under the leaves: a dark, short scatter off the trunks.
+            Wood: (wet: 0.12, seconds: 0.7, bright: 2200, wide: true),
+            // A room: close and soft.
+            Indoors: (wet: 0.14, seconds: 0.35, bright: 3600),
+            // A tunnel: hard rock at the elbows.
+            Tunnel: (wet: 0.22, seconds: 0.75, bright: 5200),
+            // A cavern, or a great hall.
+            Cavern: (wet: 0.45, seconds: 2.4, bright: 4200, wide: true),
+        },
     ),
 )

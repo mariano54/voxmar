@@ -22,6 +22,8 @@ use crate::player::LocalPlayer;
 use crate::render::SHADOW_ONLY;
 use crate::render::items::{CAPACITY, ItemModel, ItemModels, Shape};
 use crate::render::particles::{Motion, Particle, Particles, TexturePieces};
+use crate::sfx::events::Event;
+use crate::sfx::felling::size;
 use crate::world::ClientWorld;
 
 pub struct TimberPlugin;
@@ -29,7 +31,6 @@ pub struct TimberPlugin;
 impl Plugin for TimberPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Timbers>()
-            .add_message::<TimberHeard>()
             .add_systems(Update, show.after(crate::drops::shelf_things).run_if(in_state(Screen::InGame)))
             .add_systems(OnExit(Screen::InGame), clear);
     }
@@ -50,15 +51,6 @@ const DRAWN_WITHIN: f32 = 96.0;
 const FELT_WITHIN: f32 = 24.0;
 /// Leaves strewn a second from a falling crown at full tilt.
 const STREWN: f32 = 60.0;
-
-/// What of a falling tree is heard, and where (`sfx`): `sounds.ron`'s `tree_creak` as it
-/// goes and `tree_crash` as it lands, louder and deeper the more logs came down.
-#[derive(Message, Clone, Copy, Debug, PartialEq)]
-pub struct TimberHeard {
-    pub at: Vec3,
-    pub crash: bool,
-    pub logs: usize,
-}
 
 /// One block of a falling tree: where it stood and how it looks.
 struct Part {
@@ -166,7 +158,7 @@ fn show(
     mut models: ResMut<ItemModels>,
     mut particles: ResMut<Particles>,
     mut kick: ResMut<crate::fight_fx::CameraKick>,
-    mut heard: MessageWriter<TimberHeard>,
+    mut heard: MessageWriter<Event>,
     settings: Res<crate::settings::Settings>,
     mut dice: Local<Dice>,
 ) {
@@ -185,7 +177,7 @@ fn show(
         let base = fall.hinge + fall.way() * (tree.logs as f32 * 0.3).min(6.0);
         if !tree.creaked {
             tree.creaked = true;
-            heard.write(TimberHeard { at: fall.hinge + Vec3::Y * 2.0, crash: false, logs: tree.logs });
+            heard.write(Event::new(format!("tree.creak.{}", size(tree.logs + 1))).at(fall.hinge + Vec3::Y * 2.0));
         }
         let throw = |part: &Part, dice: &mut Dice, particles: &mut Particles, speed: Vec3, size: f32, life: f32| {
             let Some(pieces) = pieces.as_deref() else { return };
@@ -210,7 +202,7 @@ fn show(
         if !tree.landed && t >= fall.seconds {
             tree.landed = true;
             down += 1;
-            heard.write(TimberHeard { at: base, crash: true, logs: tree.logs });
+            heard.write(Event::new(format!("tree.crash.{}", size(tree.logs + 1))).at(base));
             if settings.screen_shake && near < FELT_WITHIN {
                 let share = (1.0 - near / FELT_WITHIN) * (tree.logs as f32 / 12.0).clamp(0.35, 1.0);
                 kick.shake(now, 1.5 * share, 0.38);

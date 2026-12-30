@@ -67,7 +67,7 @@ and a fertiliser reach outside 0 to 4.
 
 The pot on the boil steams and throws up little bubbles (particles on its simmering block),
 and is heard bubbling within a few blocks: its simmering block is tagged `simmering`, the
-ambience's `pot` group, which plays the synthesized `Simmer` one-shot (ambience.ron). Done, a
+ambience's `pot` group, which plays the `simmer` one-shot (ambience.ron). Done, a
 thinner wisp of steam says a dish is waiting.
 
 Jerky (new item, tags `meat`, `dried`, `edible`) heals 2 and stacks, like honey and fruit, so it

@@ -10,6 +10,7 @@
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
+use bevy::math::Affine3A;
 use bevy::prelude::*;
 use bevy::render::render_resource::Buffer;
 use bevy::tasks::{Task, block_on, futures_lite::future};
@@ -21,11 +22,15 @@ use voxmar_engine::content::ContentFile;
 use voxmar_protocol::PlayerId;
 
 use crate::breaking::sky_light;
+use crate::creature_rig::BodyLight;
 use crate::creatures::{CreatureSkin, SkinFrame, SkinMaterial, SpeciesBody};
 use crate::drops::block_light;
 use crate::menu::Screen;
 use crate::net::RemotePlayers;
+use crate::held::Catalog;
+use crate::held::book::Grip;
 use crate::render::items::{ItemModel, ItemModels, Shape};
+use crate::render::models::{ModelInstance, ModelInstances, Place};
 use crate::world::ClientWorld;
 
 pub const FILE: &str = "player_look.ron";
@@ -33,6 +38,9 @@ pub const FILE: &str = "player_look.ron";
 /// Further than this from where the server says they are, a player is shown there at once
 /// (a teleport) rather than eased toward it.
 const SNAP: f32 = 8.0;
+
+/// Where the right fist closes, from its shoulder, in the arm's frame.
+const FIST: Vec3 = Vec3::new(0.0, -0.5, -0.04);
 
 /// How other players look and move (`player_look.ron`).
 #[derive(Resource, Clone, Debug, Deserialize)]
@@ -161,14 +169,24 @@ impl PlayerLook {
         self.body.model.parts(self.body.scale)
     }
 
+    /// One of `list`, by `name` and `salt`.
+    fn pick(name: &str, list: &[[u8; 3]], salt: u64) -> [u8; 3] {
+        list[(creature::mix(name_hash(name), salt) % list.len() as u64) as usize]
+    }
+
+    /// The colours of `name`'s skin and shirt, which their own hands show them.
+    pub fn skin_and_shirt(&self, name: &str) -> ([u8; 3], [u8; 3]) {
+        (Self::pick(name, &self.skins, 4), Self::pick(name, &self.shirts, 1))
+    }
+
     /// The body `name` is drawn with: their skin, shirt, trousers and hair.
     pub fn body_of(&self, name: &str) -> BodyDef {
-        let pick = |list: &[[u8; 3]], salt: u64| list[(creature::mix(name_hash(name), salt) % list.len() as u64) as usize];
+        let (skin, shirt) = self.skin_and_shirt(name);
         let mut body = self.body.clone();
-        body.colours[SHIRT] = pick(&self.shirts, 1);
-        body.colours[TROUSERS] = pick(&self.trousers, 2);
-        body.colours[HAIR] = pick(&self.hair, 3);
-        body.skin.markings.push(Marking::Hood { colour: pick(&self.skins, 4) });
+        body.colours[SHIRT] = shirt;
+        body.colours[TROUSERS] = Self::pick(name, &self.trousers, 2);
+        body.colours[HAIR] = Self::pick(name, &self.hair, 3);
+        body.skin.markings.push(Marking::Hood { colour: skin });
         body
     }
 }
@@ -364,7 +382,7 @@ fn spawn_figure(commands: &mut Commands, body: &SpeciesBody, parts: &[Part], mat
 fn figure_material(body: &SpeciesBody, skin: Handle<Image>, atmosphere: Buffer) -> SkinMaterial {
     let size = Vec3::from_array(body.dims.map(|n| n as f32)) / skin::TEXELS;
     let frame = SkinFrame { origin: body.origin.extend(skin::TEXELS), size: size.extend(0.0) };
-    SkinMaterial { base: StandardMaterial { unlit: true, ..default() }, extension: CreatureSkin { skin, frame, atmosphere } }
+    SkinMaterial { base: StandardMaterial { unlit: true, ..default() }, extension: CreatureSkin { skin, frame, atmosphere, light: BodyLight::new(15, 0, false) } }
 }
 
 pub(crate) fn show(
@@ -374,10 +392,9 @@ pub(crate) fn show(
     remote: Res<RemotePlayers>,
     world: Res<ClientWorld>,
     pieces: Option<Res<crate::render::particles::TexturePieces>>,
-    light: Res<crate::render::SceneLight>,
     atmosphere: Res<crate::render::atmosphere::SharedAtmosphere>,
     mut figures: ResMut<Figures>,
-    mut models: ResMut<ItemModels>,
+    (mut models, mut modelled, catalog): (ResMut<ItemModels>, ResMut<ModelInstances>, Res<Catalog>),
     mut assets: (ResMut<Assets<Mesh>>, ResMut<Assets<SkinnedMeshInverseBindposes>>, ResMut<Assets<SkinMaterial>>, ResMut<Assets<Image>>),
     mut transforms: Query<&mut Transform>,
     mut visible: Query<&mut Visibility>,
@@ -534,13 +551,11 @@ pub(crate) fn show(
         // Lit as the ground it stands on, as creatures are.
         let cell = (figure.position + Vec3::Y * 0.5).floor().as_ivec3();
         let (sky, block) = (sky_light(&world, cell), block_light(&world, cell));
-        let lit = light.at(sky, block);
-        let step = |c: f32| (c * crate::creatures::LIGHT_STEPS).round() / crate::creatures::LIGHT_STEPS;
-        let colour = Color::LinearRgba(LinearRgba::rgb(step(lit.red), step(lit.green), step(lit.blue)));
-        if skins.get(&figure.material).is_some_and(|m| m.base.base_color != colour)
+        let lit = BodyLight::new(sky, block, false);
+        if skins.get(&figure.material).is_some_and(|m| m.extension.light != lit)
             && let Some(mut material) = skins.get_mut(&figure.material)
         {
-            material.base.base_color = colour;
+            material.extension.light = lit;
         }
         // What is in the hand, held still in the right fist.
         figure.held_at = None;
@@ -551,6 +566,23 @@ pub(crate) fn show(
         let (tx, ty, tz) = hand.turn;
         let across = Quat::from_rotation_z((look.fight.guard_turn * figure.guarding).to_radians());
         let turn = held * across * Quat::from_euler(EulerRot::XYZ, tx.to_radians(), ty.to_radians(), tz.to_radians());
+        // A thing with a model of its own is gripped by it, its tip ahead and a little up and
+        // its edge the way the arm strikes.
+        if let Some((model, palette)) = catalog.of(item) {
+            let grip = Grip { at: [0.0; 3], tip: [0.0, 0.3, 1.0], edge: [0.0, -1.0, 0.3] }.frame();
+            let at = figure.position + rotation * shoulder + held * FIST;
+            figure.held_at = Some(at);
+            modelled.0.push(ModelInstance {
+                model,
+                palette,
+                place: Place::World(Affine3A::from_scale_rotation_translation(Vec3::splat(1.1), held * across * grip.turn, at)),
+                poses: (0, 1),
+                blend: figure.drawing,
+                light: [sky, block],
+                flash: 0.0,
+            });
+            continue;
+        }
         let looks = crate::drops::look_of(&world, pieces.as_deref(), item, center.floor().as_ivec3());
         let size = if looks.shape == Shape::Sprite { hand.flat } else { hand.block };
         figure.held_at = Some(center);

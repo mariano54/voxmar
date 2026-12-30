@@ -42,7 +42,9 @@ mod drops;
 mod figures;
 mod emitters;
 mod fight;
+mod creature_anim;
 mod creature_motion;
+mod creature_rig;
 mod fight_fx;
 mod gate;
 mod held;
@@ -61,6 +63,7 @@ mod screenshot;
 mod session;
 mod settings;
 mod sfx;
+mod studio;
 mod slow_frames;
 mod textures;
 mod timber;
@@ -69,6 +72,7 @@ mod weather;
 mod workers;
 mod world;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -164,6 +168,10 @@ struct Options {
     repeat: bool,
     /// `--face-creature`: keep looking at the nearest creature.
     face_creature: bool,
+    /// `--studio`, `--view` and `--coat`: a creature by itself on a lawn (`studio`).
+    studio: Option<studio::Studio>,
+    view: Option<[f32; 3]>,
+    coat: Option<u8>,
     size: UVec2,
     scale_factor: f32,
     windowed: bool,
@@ -222,6 +230,9 @@ fn parse_options() -> Result<Options, String> {
         wear: Vec::new(),
         repeat: false,
         face_creature: false,
+        studio: None,
+        view: None,
+        coat: None,
         size: UVec2::new(1920, 1080),
         scale_factor: 1.0,
         windowed: false,
@@ -286,6 +297,12 @@ fn parse_options() -> Result<Options, String> {
             "--repeat" => options.repeat = true,
             "--claim" => options.claim = true,
             "--face-creature" => options.face_creature = true,
+            "--studio" => options.studio = Some(studio::Studio::parse(&value()?)?),
+            "--view" => {
+                let parts: Vec<f32> = value()?.split(',').map(str::parse).collect::<Result<_, _>>().map_err(|e| format!("--view: {e}"))?;
+                options.view = Some(parts.try_into().map_err(|_| "--view needs yaw,pitch,distance")?);
+            }
+            "--coat" => options.coat = Some(value()?.parse().map_err(|e| format!("--coat: {e}"))?),
             "--clip" => options.clip = Some(value()?.parse().map_err(|e| format!("--clip: {e}"))?),
             "--clip-join" => options.clip_join = true,
             "--clip-command" => options.clip_commands.push(value()?),
@@ -378,6 +395,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(name) = creature_motion.unknown_species(|name| content.creatures.find(name).is_some()).next() {
         return Err(format!("{}: gaits for `{name}`, which is no creature", creature_motion::FILE).into());
     }
+    let rigs = creature_rig::Rigs::load(&assets, &content.creatures)?;
     let look = hud::target::LookStyle::load(&content.files)?;
     let day_light = render::day_light::DayLight::load(&content.files)?;
     let night_light = render::night_light::NightLight::load(&content.files)?;
@@ -565,7 +583,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         Screen::Title
     };
-    app.insert_resource(FirstScreen(first)).insert_resource(launch).insert_resource(interface).insert_resource(quest_look).insert_resource(menu_bar).insert_resource(combat_marks).insert_resource(fight_look).insert_resource(creature_motion).insert_resource(look).insert_resource(celebrations).insert_resource(day_light).insert_resource(night_light).insert_resource(player_look);
+    app.insert_resource(FirstScreen(first)).insert_resource(launch).insert_resource(interface).insert_resource(quest_look).insert_resource(menu_bar).insert_resource(combat_marks).insert_resource(fight_look).insert_resource(creature_motion).insert_resource(rigs).insert_resource(look).insert_resource(celebrations).insert_resource(day_light).insert_resource(night_light).insert_resource(player_look);
     app.insert_resource(creature_sounds::Checked(creature_bank));
     app.insert_resource(ambience::Checked(ambience, roof_patters));
     if options.loading {
@@ -622,6 +640,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::fs::create_dir_all(&dir)?;
         app.add_plugins(gate::GatePlugin { dir });
     } else if let Some(path) = options.capture {
+        if let Some(studio) = options.studio {
+            app.add_plugins(studio::StudioPlugin(studio::Studio { view: options.view, coat: options.coat, ..studio }));
+        }
         app.add_plugins(capture::CapturePlugin {
             path,
             pose: options.pose,
@@ -760,6 +781,9 @@ fn setup(
     // windows by the light through them;
     // opaque ones vary their textures from block to block as their data says.
     let mut layers = vec![LayerInfo::default(); block_textures.len()];
+    for (layer, glow) in layers.iter_mut().zip(textures::own_glow(registry)) {
+        layer.glow = glow;
+    }
     for id in 0..registry.len() {
         let block = voxmar_engine::block::BlockId(id as u16);
         let info = registry.info(block);
@@ -767,7 +791,6 @@ fn setup(
         let variety = def.texture_variety;
         for face in Face::ALL {
             let layer = &mut layers[info.layers[face as usize] as usize];
-            layer.glow = layer.glow.max(info.emission as f32 / 15.0);
             // Only a face drawn its own way glows by the light through it (one without a
             // drawing takes the first layer), as the registry's load check counts them.
             layer.through |= def.lit_through && def.textures.face(face).is_some();
@@ -817,12 +840,51 @@ fn setup(
         }
         layers[layer].animation = Some(render::Animation { first, frames, ticks: animation.ticks });
     }
+    // The blocks of a drawing larger than a block (`sheets.ron`) go after those: every face
+    // of a texture that has one shows its own piece. So does the rock round an ore, with the
+    // ore alone as an overlay over it, unless the ore glows, which its whole drawing must do.
+    let sheets: HashMap<String, render::Variants> = source
+        .block_sheets(registry.textures(), size)
+        .into_iter()
+        .map(|(name, (blocks, pieces))| {
+            let first = block_textures.len() as u16;
+            let count = pieces.len() as u8;
+            for mut piece in pieces {
+                piece.fill_transparent();
+                block_textures.push(piece);
+                layers.push(LayerInfo::default());
+            }
+            (name, render::Variants { first, count, across: blocks as u8 })
+        })
+        .collect();
+    let mut ores: Vec<(Rgba, u16)> = Vec::new();
+    for (layer, (r, ore)) in registry.textures().iter().zip(source.ores(registry.textures(), size)).enumerate() {
+        let Some(&sheet) = sheets.get(r.under.as_ref().unwrap_or(&r.name)) else { continue };
+        if let Some(ore) = ore {
+            if layers[layer].glow > 0.0 || layers[layer].overlay.is_some() {
+                continue;
+            }
+            // The deep forms share their ores' drawings.
+            let over = ores.iter().find(|(drawn, _)| *drawn == ore).map(|&(_, at)| at).unwrap_or_else(|| {
+                let at = block_textures.len() as u16;
+                block_textures.push(ore.clone());
+                layers.push(LayerInfo::default());
+                ores.push((ore, at));
+                at
+            });
+            layers[layer].overlay = Some((over, Tint::None));
+        }
+        if !see_through[layer] && r.tint.is_none() {
+            layers[layer].variety = default();
+            layers[layer].variants = Some(sheet);
+        }
+    }
     // Other drawings of a texture its pack gives (`variants.ron`) go after those, each a
     // layer of its own, which the terrain shader picks among by each block's position. They
     // are drawn to run on into each other, lit from one side, so such a texture is neither
     // turned nor mirrored.
     for (layer, alternates) in source.block_variants(registry.textures(), size).into_iter().enumerate() {
-        if alternates.is_empty() || layers[layer].animation.is_some() {
+        if alternates.is_empty() || layers[layer].animation.is_some() || layers[layer].variants.is_some() {
             continue;
         }
         layers[layer].variety = default();
@@ -835,19 +897,16 @@ fn setup(
             block_textures.push(alternate);
             layers.push(LayerInfo { variants: None, ..layers[layer].clone() });
         }
-        layers[layer].variants = Some(render::Variants { first, count });
+        layers[layer].variants = Some(render::Variants { first, count, across: 0 });
     }
-    // The empty hand's pieces (`held.ron`), each a layer of its own after all of those.
-    let mut handled = held::load(source.held_books(), registry);
-    if let Some(handling) = handled.0.as_mut()
-        && let Some(bare) = &handling.bare
-    {
-        for texture in source.held_textures(&bare.pieces, size) {
-            handling.bare_layers.push(block_textures.len() as u16);
-            block_textures.push(texture);
-            layers.push(LayerInfo::default());
-        }
+    // How things are held in the hand (`held.ron`), and the models of those that have one.
+    let handled = held::load(source.held_books(), registry);
+    let mut bank = render::models::ModelBank::default();
+    if let Some(handling) = &handled.0 {
+        commands.insert_resource(held::Catalog::load(handling, registry, &mut bank, |name| source.held_model(name)));
     }
+    commands.insert_resource(bank);
+    info!("{} block texture layers", block_textures.len());
     ui::skin::load(&mut source, &mut images);
     ui::skin::set_font(settings.font, &mut fonts);
     let colormaps = source.colormaps();
@@ -980,24 +1039,9 @@ fn blend_over(texture: &mut Rgba, overlay: &Rgba) {
     }
 }
 
-/// Stands in for Bevy's audio plugin in a silent run: the game's sounds are still made and
-/// spawned, but with no audio output nothing plays them. One-shot sounds are despawned as
-/// they arrive, as playing would have; loops and music simply never start.
+/// Stands in for Bevy's audio plugin in a silent run: the game's sounds are still asked for
+/// and loaded, but there is no desk to play them (`mix`), which drops each as it arrives.
 fn silence(app: &mut App) {
-    use bevy::audio::{AudioLoader, AudioPlayer, AudioSource, GlobalVolume, PlaybackMode, PlaybackSettings, Volume};
-    fn drop_sounds(mut commands: Commands, sounds: Query<(Entity, &PlaybackSettings), Added<AudioPlayer>>) {
-        for (entity, settings) in &sounds {
-            match settings.mode {
-                PlaybackMode::Despawn => commands.entity(entity).despawn(),
-                PlaybackMode::Remove => {
-                    commands.entity(entity).remove::<(AudioPlayer, PlaybackSettings)>();
-                }
-                PlaybackMode::Once | PlaybackMode::Loop => {}
-            }
-        }
-    }
-    app.init_asset::<AudioSource>()
-        .init_asset_loader::<AudioLoader>()
-        .insert_resource(GlobalVolume::new(Volume::SILENT))
-        .add_systems(PostUpdate, drop_sounds);
+    use bevy::audio::{AudioLoader, AudioSource, GlobalVolume, Volume};
+    app.init_asset::<AudioSource>().init_asset_loader::<AudioLoader>().insert_resource(GlobalVolume::new(Volume::SILENT));
 }

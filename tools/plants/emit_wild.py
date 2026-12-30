@@ -1,9 +1,20 @@
 """Writes assets/packs/default/recipes/wild.ron from wild.py (32×32 wild plants)."""
-import os, re, sys
+import colorsys, os, re, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import wild
 SHADES = {'leaf': 6, 'petal': 5, 'centre': 3, 'second': 5, 'tuft': 3, 'fruit': 4, 'wood': 4, 'glow': 3}
-LIGHT = {'leaf': 0.42, 'petal': 0.42, 'fruit': 0.42, 'wood': 0.3, 'centre': 0.3, 'second': 0.3, 'tuft': 0.3, 'glow': 0.25}
+LIGHT = {'leaf': 0.34, 'petal': 0.34, 'fruit': 0.4, 'wood': 0.3, 'centre': 0.3, 'second': 0.3, 'tuft': 0.3, 'glow': 0.25}
+# Leaves turn less towards blue in the shade and keep less colour there, so a plant sits in the
+# grass round it rather than glowing emerald.
+LEAF = ', hue: 16.0, chroma: 0.15'
+def settle(leaf):
+    """A leaf's key colour, nearer the olive of sunlit grass: the game lights leaves from
+    behind too, which turns a clean mid green neon."""
+    h, s, v = colorsys.rgb_to_hsv(*[int(leaf[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+    h *= 360
+    if not 85 < h < 160 or s < 0.3: return leaf
+    h += (80 - h) * 0.3
+    return '#%02x%02x%02x' % tuple(round(c * 255) for c in colorsys.hsv_to_rgb(h / 360, s * 0.82, v * 0.96))
 def book(entries, header, path):
     out = [header, '''(
     legend: {
@@ -19,8 +30,9 @@ def book(entries, header, path):
     textures: {''']
     for name, (fn, colours) in entries.items():
         colours = dict(colours)
+        if 'leaf' in colours: colours['leaf'] = settle(colours['leaf'])
         for slot in SHADES: colours.setdefault(slot, colours.get('petal', colours.get('leaf', '#808080')))
-        pal = ", ".join(f'"{k}": (ramp: "{v}", shades: {SHADES[k]}, light: {LIGHT[k]})' for k, v in colours.items())
+        pal = ", ".join(f'"{k}": (ramp: "{v}", shades: {SHADES[k]}, light: {LIGHT[k]}{LEAF if k == 'leaf' else ''})' for k, v in colours.items())
         out.append(f'        "block/{name}": (size: (32, 32), palettes: {{{pal}}}, layers: [Grid(rows: [')
         out += [f'            "{r}",' for r in fn().rows()]
         out.append('        ])]),')
