@@ -19,11 +19,11 @@ use bevy::render::extract_component::{ExtractComponent, ExtractComponentPlugin};
 use bevy::render::render_resource::binding_types::{sampler, texture_2d, texture_storage_2d, uniform_buffer_sized};
 use bevy::render::render_resource::{
     BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer, BufferBinding, BufferDescriptor,
-    BufferUsages, CachedComputePipelineId, CachedRenderPipelineId, ColorTargetState, ColorWrites, ComputePassDescriptor,
-    ComputePipelineDescriptor, Extent3d, FragmentState, Operations, PipelineCache, RenderPassColorAttachment,
-    RenderPassDescriptor, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor, ShaderStages,
-    ShaderType, StorageTextureAccess, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
-    TextureView, TextureViewDescriptor, UniformBuffer, encase,
+    BufferId, BufferUsages, CachedComputePipelineId, CachedRenderPipelineId, ColorTargetState, ColorWrites,
+    ComputePassDescriptor, ComputePipelineDescriptor, Extent3d, FragmentState, Operations, PipelineCache,
+    RenderPassColorAttachment, RenderPassDescriptor, RenderPipelineDescriptor, Sampler, SamplerBindingType,
+    SamplerDescriptor, ShaderStages, ShaderType, StorageTextureAccess, TextureDescriptor, TextureDimension, TextureFormat,
+    TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, TextureViewId, UniformBuffer, encase,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy::render::texture::{CachedTexture, TextureCache};
@@ -80,7 +80,7 @@ struct Step {
 }
 
 /// The display pass's uniforms (display.wgsl's `DisplayTransform`).
-#[derive(ShaderType, Clone, Copy, Default)]
+#[derive(ShaderType, Clone, Copy, Default, PartialEq)]
 struct DisplayUniform {
     exposure: f32,
     contrast: f32,
@@ -194,11 +194,15 @@ type CameraPost = (Entity, &'static ExtractedView, &'static ExtractedCamera, Opt
 pub struct PostView {
     display_pipeline: CachedRenderPipelineId,
     display_uniform: UniformBuffer<DisplayUniform>,
+    last_display: DisplayUniform,
     /// The levels as downsampled, and as upsampled back up (the top `LEVELS - 1` of them;
     /// the lowest is the downsampled one).
     down: CachedTexture,
     up: CachedTexture,
+    /// Level 0 of `down`, written by the first downsample dispatch.
+    down_top: TextureView,
     steps: Buffer,
+    last_intensity: f32,
     /// Each dispatch after the first: its pipeline, bind group and the size of the level it
     /// writes. The first, which reads the image, is bound in `post`.
     dispatches: Vec<(CachedComputePipelineId, BindGroup, UVec2)>,
@@ -209,6 +213,21 @@ pub struct PostView {
 
 fn level_view(texture: &CachedTexture, level: u32) -> TextureView {
     texture.texture.create_view(&TextureViewDescriptor { base_mip_level: level, mip_level_count: Some(1), ..default() })
+}
+
+fn write_steps(queue: &RenderQueue, steps: &Buffer, intensity: f32) {
+    // The first dispatch thresholds, the rest blend their level's share.
+    let knee = THRESHOLD * THRESHOLD_SOFTNESS;
+    let threshold = Vec4::new(THRESHOLD, THRESHOLD - knee, 2.0 * knee, 0.25 / (knee + 0.00001));
+    let lowest = (LEVELS - 1) as f32;
+    let mut bytes = [0u8; (STEP_STRIDE * LEVELS as u64) as usize];
+    for level in 0..LEVELS {
+        let step = Step { threshold, blend: blend(intensity, level as f32 + 1.0, lowest) };
+        let at = (STEP_STRIDE * level as u64) as usize;
+        let mut uniform = encase::UniformBuffer::new(&mut bytes[at..at + STEP_STRIDE as usize]);
+        uniform.write(&step).expect("a bloom step fits a uniform");
+    }
+    queue.write_buffer(steps, 0, &bytes);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -245,48 +264,43 @@ fn prepare(
         };
         let (down, up) = (texture("bloom_down", LEVELS), texture("bloom_up", LEVELS - 1));
         let display_pipeline = pipelines.display(view.target_format, &cache);
-
-        // The first dispatch thresholds, the rest blend their level's share.
-        let knee = THRESHOLD * THRESHOLD_SOFTNESS;
-        let threshold = Vec4::new(THRESHOLD, THRESHOLD - knee, 2.0 * knee, 0.25 / (knee + 0.00001));
         let lowest = (LEVELS - 1) as f32;
-        let mut bytes = vec![0u8; (STEP_STRIDE * LEVELS as u64) as usize];
-        for level in 0..LEVELS {
-            let step = Step { threshold, blend: blend(intensity, level as f32 + 1.0, lowest) };
-            let mut uniform = encase::UniformBuffer::new(Vec::<u8>::new());
-            uniform.write(&step).expect("a bloom step fits a uniform");
-            let at = (STEP_STRIDE * level as u64) as usize;
-            bytes[at..at + uniform.as_ref().len()].copy_from_slice(uniform.as_ref());
-        }
-
-        let mut display_uniform = UniformBuffer::from(DisplayUniform {
+        let next_display = DisplayUniform {
             exposure: display.exposure,
             contrast: display.contrast,
             saturation: display.saturation,
             vibrance: display.vibrance,
             warmth: display.warmth,
             bloom: if intensity > 0.0 { blend(intensity, 0.0, lowest) } else { 0.0 },
-        });
-        display_uniform.write_buffer(&device, &queue);
+        };
 
         if let Some(mut existing) = existing
             && existing.down.texture.id() == down.texture.id()
             && existing.up.texture.id() == up.texture.id()
         {
-            queue.write_buffer(&existing.steps, 0, &bytes);
+            if existing.last_intensity != intensity {
+                write_steps(&queue, &existing.steps, intensity);
+                existing.last_intensity = intensity;
+            }
+            if existing.last_display != next_display {
+                existing.display_uniform.set(next_display);
+                existing.display_uniform.write_buffer(&device, &queue);
+                existing.last_display = next_display;
+            }
             existing.display_pipeline = display_pipeline;
-            existing.display_uniform = display_uniform;
             existing.bloom = intensity > 0.0;
             continue;
         }
 
+        let mut display_uniform = UniformBuffer::from(next_display);
+        display_uniform.write_buffer(&device, &queue);
         let steps = device.create_buffer(&BufferDescriptor {
             label: Some("bloom_steps"),
-            size: bytes.len() as u64,
+            size: STEP_STRIDE * LEVELS as u64,
             usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        queue.write_buffer(&steps, 0, &bytes);
+        write_steps(&queue, &steps, intensity);
         let step = |index: u32| BufferBinding { buffer: &steps, offset: STEP_STRIDE * index as u64, size: Some(Step::min_size()) };
         let layout = cache.get_bind_group_layout(&pipelines.bloom_layout);
         let downs: Vec<TextureView> = (0..LEVELS).map(|level| level_view(&down, level)).collect();
@@ -311,18 +325,28 @@ fn prepare(
             );
             dispatches.push((pipelines.upsample, group, level_size(level)));
         }
+        let down_top = downs[0].clone();
         let top = ups[0].clone();
         commands.entity(entity).insert(PostView {
             display_pipeline,
             display_uniform,
+            last_display: next_display,
             down,
             up,
+            down_top,
             steps,
+            last_intensity: intensity,
             dispatches,
             top,
             bloom: intensity > 0.0,
         });
     }
+}
+
+#[derive(Default)]
+pub struct PostBindGroupCache {
+    first: FxHashMap<(TextureViewId, TextureViewId, BufferId), BindGroup>,
+    display: FxHashMap<(TextureViewId, TextureViewId, BufferId), BindGroup>,
 }
 
 /// Runs the bloom chain, then the display transform into the next post-process target.
@@ -331,31 +355,38 @@ pub fn bloom_and_display(
     pipelines: Res<PostPipelines>,
     cache: Res<PipelineCache>,
     device: Res<RenderDevice>,
+    mut groups: Local<PostBindGroupCache>,
     mut ctx: RenderContext,
 ) {
     let (target, post) = view.into_inner();
     let Some(display) = cache.get_render_pipeline(post.display_pipeline) else { return };
-    let Some(uniform) = post.display_uniform.binding() else { return };
+    let (Some(uniform), Some(uniform_buf)) = (post.display_uniform.binding(), post.display_uniform.buffer()) else { return };
 
     let first = cache.get_compute_pipeline(pipelines.downsample_first);
     let rest: Option<Vec<_>> = post.dispatches.iter().map(|(id, group, size)| Some((cache.get_compute_pipeline(*id)?, group, *size))).collect();
     if let (true, Some(first), Some(rest)) = (post.bloom, first, rest) {
-        let top = level_view(&post.down, 0);
-        let first_group = device.create_bind_group(
-            "bloom_downsample_first",
-            &cache.get_bind_group_layout(&pipelines.bloom_layout),
-            &BindGroupEntries::sequential((
-                target.main_texture_view(),
-                &pipelines.sampler,
-                target.main_texture_view(),
-                &top,
-                BufferBinding { buffer: &post.steps, offset: 0, size: Some(Step::min_size()) },
-            )),
-        );
+        let main_view = target.main_texture_view();
+        let first_key = (main_view.id(), post.down_top.id(), post.steps.id());
+        if groups.first.len() > 8 && !groups.first.contains_key(&first_key) {
+            groups.first.clear();
+        }
+        let first_group = groups.first.entry(first_key).or_insert_with(|| {
+            device.create_bind_group(
+                "bloom_downsample_first",
+                &cache.get_bind_group_layout(&pipelines.bloom_layout),
+                &BindGroupEntries::sequential((
+                    main_view,
+                    &pipelines.sampler,
+                    main_view,
+                    &post.down_top,
+                    BufferBinding { buffer: &post.steps, offset: 0, size: Some(Step::min_size()) },
+                )),
+            )
+        });
         let chain = post.down.texture.size();
         let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("bloom"), timestamp_writes: None });
         pass.set_pipeline(first);
-        pass.set_bind_group(0, &first_group, &[]);
+        pass.set_bind_group(0, &*first_group, &[]);
         pass.dispatch_workgroups(chain.width.div_ceil(WORKGROUP), chain.height.div_ceil(WORKGROUP), 1);
         for (pipeline, group, size) in rest {
             pass.set_pipeline(pipeline);
@@ -365,11 +396,17 @@ pub fn bloom_and_display(
     }
 
     let write = target.post_process_write();
-    let group = device.create_bind_group(
-        "display_transform",
-        &cache.get_bind_group_layout(&pipelines.display_layout),
-        &BindGroupEntries::sequential((write.source, &pipelines.sampler, uniform, &post.top)),
-    );
+    let display_key = (write.source.id(), post.top.id(), uniform_buf.id());
+    if groups.display.len() > 8 && !groups.display.contains_key(&display_key) {
+        groups.display.clear();
+    }
+    let group = groups.display.entry(display_key).or_insert_with(|| {
+        device.create_bind_group(
+            "display_transform",
+            &cache.get_bind_group_layout(&pipelines.display_layout),
+            &BindGroupEntries::sequential((write.source, &pipelines.sampler, uniform, &post.top)),
+        )
+    });
     let mut pass = ctx.command_encoder().begin_render_pass(&RenderPassDescriptor {
         label: Some("display_transform"),
         color_attachments: &[Some(RenderPassColorAttachment {
@@ -384,6 +421,6 @@ pub fn bloom_and_display(
         multiview_mask: None,
     });
     pass.set_pipeline(display);
-    pass.set_bind_group(0, &group, &[]);
+    pass.set_bind_group(0, &*group, &[]);
     pass.draw(0..3, 0..1);
 }

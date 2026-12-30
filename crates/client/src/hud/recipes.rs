@@ -40,7 +40,7 @@ impl Plugin for RecipesPlugin {
         app.init_resource::<RecipeViewer>()
             .init_resource::<HoveredItem>()
             .add_systems(PostStartup, spawn)
-            .add_systems(Update, (look_up, click, report, draw, cycle).chain().run_if(in_state(Screen::InGame)));
+            .add_systems(Update, (look_up, click, report, draw, cycle).chain().after(crate::ui::prune::PruneWakeSystems).run_if(in_state(Screen::InGame)));
         forget_on_leaving(app);
     }
 }
@@ -192,7 +192,7 @@ pub(crate) struct CycleCell(Vec<BlockId>);
 
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
-    commands.spawn((ViewerRoot, screen(SCRIM), Visibility::Hidden, GlobalZIndex(5))).with_children(|root| {
+    commands.spawn((ViewerRoot, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Recipes), screen(SCRIM), Visibility::Hidden, GlobalZIndex(5))).with_children(|root| {
         root.spawn(panel(WIDTH)).with_children(|card| {
             let title = Node { justify_content: JustifyContent::Center, margin: UiRect::bottom(Val::Px(space::GAP)), ..default() };
             card.spawn(title).with_child((shadowed(font, "", LARGE, GOLD), ViewerTitle));
@@ -505,7 +505,7 @@ fn draw(
     images: Res<HudImages>,
     mut viewer: ResMut<RecipeViewer>,
     player: Res<crate::player::LocalPlayer>,
-    mut root: Query<&mut Visibility, With<ViewerRoot>>,
+    mut root: Query<&mut Visibility, (With<ViewerRoot>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>,
     mut title: Query<&mut Text, (With<ViewerTitle>, Without<ViewerPage>)>,
     mut page_text: Query<&mut Text, (With<ViewerPage>, Without<ViewerTitle>)>,
     (body, quests_row): (Query<Entity, With<ViewerBody>>, Query<Entity, With<ViewerQuests>>),

@@ -11,6 +11,8 @@ tracing.workspace = true
 serde.workspace = true
 ron.workspace = true
 rustc-hash.workspace = true
+# Mathematics the same to the last bit on every machine (same.rs).
+libm = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Region builds' helper threads take their caller's scheduling class (parallel.rs).

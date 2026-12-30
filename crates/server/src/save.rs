@@ -13,6 +13,7 @@
 //! - `villagers.ron`: who of each settlement's people died: how many newcomers have taken
 //!   their place, and the day the next comes.
 //! - `machines.ron`: the machines players built, by block name, with what they hold.
+//! - `in-use.lock`: empty, locked while a server has the world open.
 //!
 //! Every file is written to a temporary file and then renamed over the old one, so a crash
 //! never leaves a half-written file behind. A file that cannot be read is never silently
@@ -55,6 +56,8 @@ const VILLAGERS_FILE: &str = "villagers.ron";
 const MACHINES_FILE: &str = "machines.ron";
 /// Wanderers who settled at a player's home.
 const COMPANIONS_FILE: &str = "companions.ron";
+/// Held locked by the server that has the world open (`lock`).
+const LOCK_FILE: &str = "in-use.lock";
 /// What a file being saved ends with, after its generation.
 const STAGED: &str = "new";
 /// Column files start with this, followed by the zlib stream. Bump the digit when the
@@ -534,8 +537,9 @@ pub struct SavedPlayer {
     pub home_anchor: Option<[i32; 3]>,
     /// The day they last traded at a market stall (none in older saves).
     pub traded_on: Option<u64>,
-    /// What an older save carried in stacks that now come one at a time (tools), with no
-    /// empty slot left for it: dropped at the player's feet when they join. Never saved.
+    /// What a file holds beside a full inventory (what was on the pointer or in the crafting
+    /// grid, and an older save's stacks that now come one at a time): dropped at the player's
+    /// feet when they join. Only ever read.
     pub spilled: Vec<ItemStack>,
 }
 
@@ -577,6 +581,10 @@ struct PlayerFile {
     /// How worn the tools in the inventory are, by slot (only those worn at all).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     wear: Vec<(u8, u16)>,
+    /// What was on the pointer or in the crafting grid with no room for it in the inventory:
+    /// item, how many and how worn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    loose: Vec<(String, u8, u16)>,
     /// What is worn, slot by slot (`inventory::WORN`).
     #[serde(default)]
     worn: Vec<Option<String>>,
@@ -885,7 +893,8 @@ impl WorldSave {
             }
         }
         // Tools stacked before they wore come apart, one to a slot.
-        let spilled = inventory.split_overfull();
+        let mut spilled = inventory.split_overfull();
+        spilled.extend(file.loose.iter().filter_map(|(item, count, wear)| Some(ItemStack { wear: *wear, ..ItemStack::new(registry.item_named(item)?, *count) })));
         // Older saves' items that merged into one add up.
         for (item, count) in file.pouched.iter().filter_map(|(item, count)| Some((registry.item_named(item)?, *count))).filter(|&(_, n)| n > 0) {
             match inventory.pouched.iter_mut().find(|(have, _)| *have == item) {
@@ -916,10 +925,11 @@ impl WorldSave {
     }
 
     pub fn write_player(&self, name: &str, player: &SavedPlayer, registry: &BlockRegistry) -> io::Result<()> {
-        // A stack held on the pointer is saved back in the inventory (only a full one
-        // loses it).
+        // A stack held on the pointer, and what the crafting grid holds, are saved back in the
+        // inventory, and what a full one has no room for beside it.
         let mut held = player.inventory.clone();
         held.stow_cursor();
+        let loose = std::iter::once(held.cursor).chain(held.craft).flatten().map(|s| (registry.def(s.item).name.clone(), s.count, s.wear)).collect();
         let inventory = held
             .slots
             .iter()
@@ -934,6 +944,7 @@ impl WorldSave {
             health: player.health,
             inventory,
             wear: held.slots.iter().enumerate().filter_map(|(slot, stack)| stack.filter(|s| s.wear > 0).map(|s| (slot as u8, s.wear))).collect(),
+            loose,
             worn: held.worn.iter().map(|slot| slot.map(|stack| registry.def(stack.item).name.clone())).collect(),
             skills: player.skills.clone(),
             effects: player.effects.clone(),
@@ -1194,6 +1205,20 @@ pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
     Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} has been set aside too often", path.display())))
 }
 
+/// Takes the world in `dir` for this server alone, for as long as the file returned is kept:
+/// two games playing one world would each save over what the other did. An error if another
+/// has it. (A file system that has no such locks is only warned about.)
+pub fn lock(dir: &Path) -> io::Result<std::fs::File> {
+    std::fs::create_dir_all(dir)?;
+    let file = std::fs::File::options().create(true).truncate(false).write(true).open(dir.join(LOCK_FILE))?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Err(io::Error::new(io::ErrorKind::ResourceBusy, "it is being played already, in another window or by a server")),
+        Err(std::fs::TryLockError::Error(e)) => tracing::warn!("could not lock {}: {e}", dir.display()),
+    }
+    Ok(file)
+}
+
 /// Every world in `root`, most recently played first. Directories without a readable
 /// `world.ron` are skipped.
 pub fn list_worlds(root: &Path) -> Vec<(WorldSave, WorldMeta)> {
@@ -1320,6 +1345,17 @@ mod tests {
         dir
     }
 
+    /// A world is one server's at a time.
+    #[test]
+    fn a_world_being_played_is_not_opened_again() {
+        let dir = temp_dir("locked");
+        let held = lock(&dir).unwrap();
+        assert_eq!(lock(&dir).unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+        drop(held);
+        drop(lock(&dir).expect("free once the first has gone"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// A save is one generation: cut before `world.ron` takes it, none of it counts; cut
     /// while its files are moved into place, the next opening finishes it.
     #[test]
@@ -1329,7 +1365,7 @@ mod tests {
         let mut meta = WorldMeta::new("Test", 7, GameMode::Creative);
         save.create(&meta).unwrap();
         let crops = |stage: u8| vec![SavedCrop { position: [1, 2, 3], crop: "base:wheat".into(), stage, due: 9, sown: true }];
-        let machines = |count: u8| vec![crate::machines::SavedMachine { position: [0, 64, 0], block: "base:chest".into(), inputs: Vec::new(), outputs: Vec::new(), fuel: None, burning: 0.0, energy: 0.0, condition: 0.0, made: 0, bin: vec![("base:iron_ore".into(), count)], bin_wear: Vec::new(), owner: None, counted: false, work: None, grown: 0 }];
+        let machines = |count: u8| vec![crate::machines::SavedMachine { position: [0, 64, 0], block: "base:chest".into(), inputs: Vec::new(), outputs: Vec::new(), fuel: None, burning: 0.0, energy: 0.0, condition: 0.0, made: 0, bin: vec![("base:iron_ore".into(), count)], bin_wear: Vec::new(), bin_at: Vec::new(), owner: None, counted: false, work: None, grown: 0 }];
         // Generation 1, whole.
         save.begin(1);
         save.write_machines(&machines(0)).unwrap();

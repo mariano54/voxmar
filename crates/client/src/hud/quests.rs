@@ -34,7 +34,7 @@ use super::HudImages;
 use super::inventory::InterfaceStyle;
 use super::quest_look::{Look, QuestLook};
 use super::SLOT;
-use super::screens::{GameScreen, ScreenSystems, mark_screen};
+use super::screens::{GameScreen, mark_screen};
 use crate::lang::{Locale, Localized, TightLine};
 use crate::menu::Screen;
 use crate::net::Net;
@@ -66,7 +66,7 @@ impl Plugin for QuestsPlugin {
                     shown.set_if_neq(Visibility::Hidden);
                 }
             })
-            .add_systems(Update, ((open_start, choose_on_open, show, pick, show_card, go_to_path, claim, turn_ways, keep_web_in_range, drag_web, zoom_web, go_to_current, draw).chain().after(ScreenSystems), (fit_lines.after(crate::ui::widgets::scroll_lists), run_light, swell, breathe, lay_ground).chain().after(draw).run_if(book_shown), (seed_pins, retire, track, measure_room, squeeze).chain(), hear_quests).run_if(in_state(Screen::InGame)));
+            .add_systems(Update, ((open_start, choose_on_open, show, pick, show_card, go_to_path, claim, turn_ways, keep_web_in_range, drag_web, zoom_web, go_to_current, draw).chain().after(crate::ui::prune::PruneWakeSystems), (fit_lines.after(crate::ui::widgets::scroll_lists), run_light, swell, breathe, lay_ground).chain().after(draw).run_if(book_shown), (seed_pins, retire, track, measure_room, squeeze).chain(), hear_quests).run_if(in_state(Screen::InGame)));
     }
 }
 
@@ -268,6 +268,16 @@ pub fn standing(content: &Content, player: &LocalPlayer, quest: &QuestDef) -> St
     } else {
         Standing::Waiting
     }
+}
+
+/// What `quest`'s words give to do while it waits (its `meanwhile`), once its work is under
+/// way (a goal begun: a load firing, a stack charring) and it is not done: those open now.
+pub(crate) fn waiting_on<'a>(content: &'a Content, player: &LocalPlayer, quest: &QuestDef) -> Vec<&'a QuestDef> {
+    let begun = state(player, &quest.name).is_some_and(|s| !s.done && s.tasks.iter().flatten().any(|&(have, _)| have > 0));
+    if !begun {
+        return Vec::new();
+    }
+    quest.meanwhile.iter().filter_map(|name| content.quests.get(name)).filter(|q| standing(content, player, q) == Standing::Open).collect()
 }
 
 /// A quest's name and its reason, in the player's language.
@@ -593,6 +603,10 @@ struct Chapters;
 /// A quest in the chapters' column's list of those open now: pressed, the book turns to it.
 #[derive(Component)]
 struct OpenQuest(String);
+/// A line under a quest begun naming one to do while it waits: pressed, the book turns to
+/// that one (for the gate to find).
+#[derive(Component)]
+pub(crate) struct MeanwhileLine(pub String);
 #[derive(Component)]
 pub(crate) struct Web;
 /// The web's quests and lines, inside the well, at its margins (which centre a web smaller
@@ -725,7 +739,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, style: Res<InterfaceStyle>) 
     // down from under the bar of the screens' keys to the HUD's foot (`screens::clear_of_hud`
     // keeps it clear of both). The bar names the screen, so the book needs no heading.
     let (root, backdrop) = screen(SCRIM);
-    commands.spawn((QuestScreen, root, backdrop, Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
+    commands.spawn((QuestScreen, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Quests), root, backdrop, Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
         let (mut card, image) = panel(0.0);
         card.width = Val::Percent(style.book_width);
         card.flex_grow = 1.0;
@@ -793,7 +807,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, style: Res<InterfaceStyle>) 
     });
 }
 
-fn show(ui: Res<UiState>, mut root: Query<&mut Visibility, With<QuestScreen>>) {
+fn show(ui: Res<UiState>, mut root: Query<&mut Visibility, (With<QuestScreen>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>) {
     if let Ok(mut visibility) = root.single_mut() {
         visibility.set_if_neq(if book_shown(ui) { Visibility::Inherited } else { Visibility::Hidden });
     }
@@ -1306,6 +1320,13 @@ fn draw(
                 let names: Vec<String> = next.iter().map(|q| title(&locale, q)).collect();
                 let line = locale.format("quest.leads", &[("list", &names.join(locale.get("language.comma")))]);
                 detail.spawn((Node { flex_shrink: 0.0, ..default() }, text(font, line, BODY, MUTED)));
+            }
+            // What to do while its work waits, each pressed to turn the book to it.
+            for other in waiting_on(content, &player, quest) {
+                let node = Node { flex_shrink: 0.0, align_self: AlignSelf::FlexStart, padding: UiRect::axes(Val::Px(space::INNER), Val::Px(space::HAIR)), ..default() };
+                let style = ButtonStyle::Secondary;
+                let line = locale.format("quest.meanwhile", &[("quest", &title(&locale, other))]);
+                detail.spawn((Button, style, node, style.pieces()[0].image(), OpenQuest(other.name.clone()), MeanwhileLine(other.name.clone()))).with_child(text(font, line, BODY, TEXT));
             }
             // What it asks: its goals, or its routes when there are several.
             let asks = if quest.tasks.len() > 1 { "quest.routes" } else { "quest.goals" };
@@ -2155,6 +2176,10 @@ fn track(
                             }
                         }
                     });
+                }
+                // What to do while its work waits.
+                for other in waiting_on(content, &player, quest) {
+                    card.spawn((shadowed(font, locale.format("quest.meanwhile", &[("quest", &title(&locale, other))]), BODY, SOFT), TrackerLine));
                 }
                 card.spawn((Node { display: Display::None, ..default() }, shadowed(font, "", BODY, MUTED), TrackerMore));
                 if let Some(line) = book_line {
@@ -3083,6 +3108,29 @@ pub(crate) mod tests {
         }
         assert!(content.quests.iter().any(|q| !q.meanwhile.is_empty()), "a quest gives something to do meanwhile");
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// A quest names what to do while it waits only once its work is begun and not done,
+    /// and only those open then.
+    #[test]
+    fn what_to_do_meanwhile_shows_while_a_quest_is_under_way() {
+        let content = content();
+        let charcoal = content.quests.get("base:charcoal").expect("the charcoal quest");
+        assert!(charcoal.meanwhile.iter().any(|n| n == "base:a_place_to_pray"), "{:?}", charcoal.meanwhile);
+        let done = |name: &str| QuestState { name: name.into(), done: true, claimed: true, tasks: Vec::new() };
+        let begun = |have: u32| QuestState { name: charcoal.name.clone(), done: false, claimed: false, tasks: vec![vec![(0, 1), (0, 1), (have, 16)], vec![(0, 24)]] };
+        let names = |player: &LocalPlayer| waiting_on(&content, player, charcoal).iter().map(|q| q.name.clone()).collect::<Vec<_>>();
+        let mut player = LocalPlayer::default();
+        player.quests = vec![done("base:a_pit_kiln"), begun(0)];
+        assert!(names(&player).is_empty(), "nothing begun yet");
+        player.quests = vec![done("base:a_pit_kiln"), begun(2)];
+        assert_eq!(names(&player), ["base:a_place_to_pray"]);
+        player.quests = vec![begun(2)];
+        assert!(names(&player).is_empty(), "A Place to Pray is not open before the pit kiln: {:?}", names(&player));
+        player.quests = vec![done("base:a_pit_kiln"), done("base:a_place_to_pray"), begun(2)];
+        assert!(names(&player).is_empty(), "A Place to Pray is done");
+        player.quests = vec![done("base:a_pit_kiln"), done(&charcoal.name)];
+        assert!(names(&player).is_empty(), "Charcoal is done");
     }
 
     /// The Nomad age is the first chapter, and a new player's quest is a Nomad one, though

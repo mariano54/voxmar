@@ -67,8 +67,12 @@ pub fn at_eye(commands: &mut Commands, root: Entity) {
 
 fn follow_eye(camera: Query<&GlobalTransform, With<Camera3d>>, mut followers: Query<(&mut Transform, &FollowEye), Without<Camera3d>>) {
     let Ok(eye) = camera.single() else { return };
+    let translation = eye.translation();
     for (mut transform, follow) in &mut followers {
-        *transform = Transform::from_translation(eye.translation()).with_scale(Vec3::splat(follow.0));
+        let next = Transform::from_translation(translation).with_scale(Vec3::splat(follow.0));
+        if *transform != next {
+            *transform = next;
+        }
     }
 }
 

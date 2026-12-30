@@ -314,6 +314,10 @@ impl Server {
         let mut stationless: Vec<IVec3> = Vec::new();
         for (&pos, load) in &self.stations.loads {
             let Some(block) = self.block(pos) else { continue };
+            // Land made in place of a file that could not be read says nothing of the station.
+            if self.kept.contains(&voxmar_engine::coords::ColumnPos::of_block(pos)) {
+                continue;
+            }
             match stations.of(block) {
                 None => stationless.push(pos),
                 Some((station, Phase::Working)) if self.tick >= load.due => done.push((pos, station.ready)),

@@ -886,7 +886,6 @@ dependencies = [
  "bevy_camera",
  "bevy_color",
  "bevy_ecs",
- "bevy_gizmos",
  "bevy_image",
  "bevy_log",
  "bevy_math",
@@ -5116,6 +5115,7 @@ name = "voxmar_server"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
+ "ctrlc",
  "flate2",
  "libc",
  "postcard",
@@ -5147,6 +5147,7 @@ version = "0.1.0"
 dependencies = [
  "fastnoise-lite",
  "libc",
+ "libm",
  "rayon",
  "ron",
  "rustc-hash 2.1.3",

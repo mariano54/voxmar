@@ -30,8 +30,8 @@ use bevy::render::render_resource::{
     BlendComponent, BlendFactor, BlendOperation, BlendState, CachedRenderPipelineId, ColorTargetState, ColorWrites, Extent3d,
     LoadOp, MultisampleState, Operations, PipelineCache, RenderPassColorAttachment, RenderPassDescriptor,
     RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor, ShaderStages, ShaderType,
-    SpecializedMeshPipeline, StoreOp, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
-    UniformBuffer, VertexAttribute, VertexStepMode,
+    SpecializedMeshPipeline, StoreOp, TextureDescriptor, TextureDimension, TextureFormat, TextureId, TextureSampleType,
+    TextureUsages, TextureViewId, UniformBuffer, VertexAttribute, VertexStepMode,
     binding_types::{sampler, texture_2d, texture_depth_2d, texture_depth_2d_multisampled, uniform_buffer},
 };
 use bevy::diagnostic::FrameCount;
@@ -123,19 +123,41 @@ struct Passes {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct VolumetricPass;
 
-/// This frame's pipelines, bind groups and half-resolution target for a camera that draws
-/// volumetric light.
+/// This frame's pipelines, cached bind groups and half-resolution targets for a camera
+/// that draws volumetric light.
 #[derive(Component)]
 struct VolumetricView {
     passes: Passes,
+    depth_view: TextureViewId,
+    multisampled: bool,
     march_group: BindGroup,
-    accumulate_group: BindGroup,
-    composite_group: BindGroup,
+    /// Indexed by `write` (0 or 1): reads the opposite history slot.
+    accumulate_groups: [BindGroup; 2],
+    /// Indexed by `write` (0 or 1): composites that slot's accumulated history.
+    composite_groups: [BindGroup; 2],
+    previous_uniform: UniformBuffer<PreviousUniform>,
+    last_previous: PreviousUniform,
     target: CachedTexture,
     ray_depths: CachedTexture,
-    /// This frame's accumulated air and its rays' depths (last frame's are read).
-    accumulated: CachedTexture,
-    accumulated_depths: CachedTexture,
+    /// Two ping-pong history slots; `write` is written this frame, `1 - write` is read.
+    histories: [CachedTexture; 2],
+    history_depths: [CachedTexture; 2],
+    write: usize,
+}
+
+impl VolumetricView {
+    fn matches_textures(&self, depth_view: TextureViewId, multisampled: bool, ids: [TextureId; 6]) -> bool {
+        self.depth_view == depth_view
+            && self.multisampled == multisampled
+            && [
+                self.target.texture.id(),
+                self.ray_depths.texture.id(),
+                self.histories[0].texture.id(),
+                self.histories[1].texture.id(),
+                self.history_depths[0].texture.id(),
+                self.history_depths[1].texture.id(),
+            ] == ids
+    }
 }
 
 /// Last frame's view of a camera that drew volumetric light, and its size, so the next
@@ -146,7 +168,7 @@ struct PreviousView {
     size: UVec2,
 }
 
-#[derive(ShaderType)]
+#[derive(ShaderType, Clone, Copy, PartialEq)]
 struct PreviousUniform {
     clip_from_world: Mat4,
     blend: Vec4,
@@ -285,7 +307,7 @@ impl VolumetricPipelines {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn prepare(
     mut commands: Commands,
     mut pipelines: ResMut<VolumetricPipelines>,
@@ -301,11 +323,11 @@ fn prepare(
     atmosphere: Res<Atmosphere>,
     buffer: Res<AtmosphereBuffer>,
     cloud_map: Option<Res<CloudMap>>,
-    views: Query<(Entity, &ExtractedView, &ViewDepthTexture, Option<&PreviousView>), (With<ExtractedCamera>, With<Camera3d>)>,
+    mut views: Query<(Entity, &ExtractedView, &ViewDepthTexture, Option<&mut VolumetricView>, Option<&mut PreviousView>), (With<ExtractedCamera>, With<Camera3d>)>,
 ) {
     let Some(cloud_map) = cloud_map else { return };
-    for (entity, view, depth, previous) in &views {
-        let drawn = atmosphere.rays.x > 0.0 || atmosphere.mist.w > 0.0 || atmosphere.cloud_look.z > 0.0;
+    for (entity, view, depth, existing, previous) in &mut views {
+        let drawn = atmosphere.rays.x > 0.0 || atmosphere.mist.w > 0.0 || atmosphere.cloud_look.z > 0.0 || atmosphere.fog_shape.w > 0.0;
         let key = view_keys.get(&view.retained_view_entity).copied().filter(|_| drawn);
         let Some((key, passes)) =
             key.and_then(|key| Some((key, pipelines.pipelines(key, &mesh_pipeline, &mut layouts, &fullscreen, &cache)?)))
@@ -334,51 +356,94 @@ fn prepare(
         let histories = [half("volumetric_history_a", MARCH_FORMAT), half("volumetric_history_b", MARCH_FORMAT)];
         let history_depths =
             [half("volumetric_history_depths_a", HISTORY_DEPTH_FORMAT), half("volumetric_history_depths_b", HISTORY_DEPTH_FORMAT)];
-        let (write, read) = if frames.0 % 2 == 0 { (0, 1) } else { (1, 0) };
+        let write = (frames.0 % 2) as usize;
         let clip_from_world = view.clip_from_world.unwrap_or_else(|| view.clip_from_view * view.world_from_view.to_matrix().inverse());
         let size = UVec2::new(size.width, size.height);
         // The first frame, and one after a resize, starts afresh.
-        let (before, blend) = match previous {
+        let (before, blend) = match previous.as_deref() {
             Some(previous) if previous.size == size => (previous.clip_from_world, BLEND),
             _ => (clip_from_world, 1.0),
         };
-        let mut uniform = UniformBuffer::from(PreviousUniform { clip_from_world: before, blend: Vec4::new(blend, 0.0, 0.0, 0.0) });
-        uniform.write_buffer(&device, &queue);
-        let Some(uniform) = uniform.binding() else { continue };
+        let next_previous = PreviousUniform { clip_from_world: before, blend: Vec4::new(blend, 0.0, 0.0, 0.0) };
         let multisampled = key.msaa_samples() > 1;
+        let ids = [
+            target.texture.id(),
+            ray_depths.texture.id(),
+            histories[0].texture.id(),
+            histories[1].texture.id(),
+            history_depths[0].texture.id(),
+            history_depths[1].texture.id(),
+        ];
+
+        if let Some(mut prev) = previous {
+            prev.clip_from_world = clip_from_world;
+            prev.size = size;
+        } else {
+            commands.entity(entity).insert(PreviousView { clip_from_world, size });
+        }
+
+        if let Some(mut existing) = existing
+            && existing.matches_textures(depth.view().id(), multisampled, ids)
+        {
+            existing.passes = passes;
+            existing.write = write;
+            if existing.last_previous != next_previous {
+                existing.previous_uniform.set(next_previous);
+                existing.previous_uniform.write_buffer(&device, &queue);
+                existing.last_previous = next_previous;
+            }
+            continue;
+        }
+
+        let mut previous_uniform = UniformBuffer::from(next_previous);
+        previous_uniform.write_buffer(&device, &queue);
+        let Some(uniform) = previous_uniform.binding() else { continue };
         let march_group = device.create_bind_group(
             "volumetric_march",
             &cache.get_bind_group_layout(pipelines.march.get(multisampled)),
             &[&BindGroupEntries::with_indices(((0, depth.view()), (1, buffer.0.as_entire_binding())))[..], &cloud_map.entries()]
                 .concat(),
         );
-        let light_group = |label, light: &CachedTexture| {
+        let accumulate_layout = cache.get_bind_group_layout(pipelines.accumulate.get(multisampled));
+        let composite_layout = cache.get_bind_group_layout(pipelines.composite.get(multisampled));
+        let accumulate_groups = [0usize, 1usize].map(|slot| {
+            let read = 1 - slot;
             device.create_bind_group(
-                label,
-                &cache.get_bind_group_layout(pipelines.composite.get(multisampled)),
-                &BindGroupEntries::sequential((depth.view(), &light.default_view, &ray_depths.default_view)),
+                "volumetric_accumulate",
+                &accumulate_layout,
+                &BindGroupEntries::sequential((
+                    depth.view(),
+                    &target.default_view,
+                    &ray_depths.default_view,
+                    &histories[read].default_view,
+                    &history_depths[read].default_view,
+                    &pipelines.linear,
+                    uniform.clone(),
+                )),
             )
-        };
-        let accumulate_group = device.create_bind_group(
-            "volumetric_accumulate",
-            &cache.get_bind_group_layout(pipelines.accumulate.get(multisampled)),
-            &BindGroupEntries::sequential((
-                depth.view(),
-                &target.default_view,
-                &ray_depths.default_view,
-                &histories[read].default_view,
-                &history_depths[read].default_view,
-                &pipelines.linear,
-                uniform,
-            )),
-        );
-        let [accumulated, _] = if write == 0 { histories } else { let [a, b] = histories; [b, a] };
-        let [accumulated_depths, _] = if write == 0 { history_depths } else { let [a, b] = history_depths; [b, a] };
-        let composite_group = light_group("volumetric_composite", &accumulated);
-        commands.entity(entity).insert((
-            VolumetricView { passes, march_group, accumulate_group, composite_group, target, ray_depths, accumulated, accumulated_depths },
-            PreviousView { clip_from_world, size },
-        ));
+        });
+        let composite_groups = [0usize, 1usize].map(|slot| {
+            device.create_bind_group(
+                "volumetric_composite",
+                &composite_layout,
+                &BindGroupEntries::sequential((depth.view(), &histories[slot].default_view, &ray_depths.default_view)),
+            )
+        });
+        commands.entity(entity).insert(VolumetricView {
+            passes,
+            depth_view: depth.view().id(),
+            multisampled,
+            march_group,
+            accumulate_groups,
+            composite_groups,
+            previous_uniform,
+            last_previous: next_previous,
+            target,
+            ray_depths,
+            histories,
+            history_depths,
+            write,
+        });
     }
 }
 
@@ -394,6 +459,7 @@ fn volumetric_light(
     else {
         return;
     };
+    let slot = volumetric.write;
     // March into the half-resolution target, accumulate it there, then blend it over the
     // image (the multisampled one under MSAA, resolved at the end of the main passes; see
     // `resolve`).
@@ -406,12 +472,12 @@ fn volumetric_light(
         })
     };
     let march_targets = [half(&volumetric.target.default_view), half(&volumetric.ray_depths.default_view)];
-    let accumulate_targets = [half(&volumetric.accumulated.default_view), half(&volumetric.accumulated_depths.default_view)];
+    let accumulate_targets = [half(&volumetric.histories[slot].default_view), half(&volumetric.history_depths[slot].default_view)];
     let composite_target = [Some(super::resolve::unresolved_color_attachment(target))];
     let passes = [
         ("volumetric_march", &march_targets[..], march, &volumetric.march_group),
-        ("volumetric_accumulate", &accumulate_targets[..], accumulate, &volumetric.accumulate_group),
-        ("volumetric_composite", &composite_target[..], composite, &volumetric.composite_group),
+        ("volumetric_accumulate", &accumulate_targets[..], accumulate, &volumetric.accumulate_groups[slot]),
+        ("volumetric_composite", &composite_target[..], composite, &volumetric.composite_groups[slot]),
     ];
     for (label, attachments, pipeline, group) in passes {
         let descriptor = RenderPassDescriptor {

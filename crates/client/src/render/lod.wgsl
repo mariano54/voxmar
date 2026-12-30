@@ -8,7 +8,7 @@
 //                                    beneath; a: cover of small plants)
 
 #import bevy_pbr::mesh_view_bindings::{view, fog}
-#import voxmar::lighting::{FACE_SHADE, shade_normal, apply_fog, sun_direction, sun_color, sun_unclouded, reflected_cloud, horizon_along}
+#import voxmar::lighting::{FACE_SHADE, SurfaceLight, surface_light, shade_surface, apply_fog, sun_direction, sun_color, sun_unclouded, reflected_cloud, horizon_along}
 #import voxmar::water::{Water, absorption, scattering, transmittance, inscattered, fresnel, sky_gradient, wind_wave_slope, mirrored_sky}
 
 struct DistantView {
@@ -121,7 +121,7 @@ fn decode_normal(bits: u32) -> vec3<f32> {
 }
 
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
-    return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
+    return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
 }
 
 fn decode_color(bits: u32) -> vec3<f32> {
@@ -183,9 +183,9 @@ fn covered_by_finer(xz: vec2<f32>, margin: f32, cell: f32) -> bool {
     return all(xz > low + margin) && all(xz < high - margin);
 }
 
-// Light reaching a block face, as real chunks shade it.
-fn face_light(in: VertexOutput, normal: vec3<f32>, ambient_shade: f32, ao: f32, foliage: bool) -> vec3<f32> {
-    return shade_normal(vec3(1.0), in.world_position, normal, ambient_shade, in.params.x, 0.0, ao, foliage, true);
+// Light reaching a block face, as real chunks shade it, reusing the per-fragment lighting context.
+fn face_light(sl: SurfaceLight, world: vec3<f32>, normal: vec3<f32>, ambient_shade: f32, ao: f32, foliage: bool, is_up: bool) -> vec3<f32> {
+    return shade_surface(sl, world, normal, ambient_shade, ao, foliage, is_up);
 }
 
 // Fraction of [y - width / 2, y + width / 2] where fract(y) lies in [a, b): a band repeating
@@ -203,7 +203,7 @@ fn band(y: f32, a: f32, b: f32, width: f32) -> f32 {
 // sides, ambient occlusion where they meet, and small plants, which stand in front of the
 // steps when seen at a low angle. Near the real chunks the risers resolve into the same thin
 // contour lines; further out they average into a tone that darkens with slope.
-fn steps(in: VertexOutput, to_eye: vec3<f32>, y: f32, filter_width: f32) -> vec3<f32> {
+fn steps(in: VertexOutput, sl: SurfaceLight, to_eye: vec3<f32>, y: f32, filter_width: f32) -> vec3<f32> {
     let n = normalize(in.normal);
     let slope = -n.xz / max(n.y, 0.05);
     // Areas seen from the eye per unit of ground. Risers facing the eye show; risers facing
@@ -220,12 +220,13 @@ fn steps(in: VertexOutput, to_eye: vec3<f32>, y: f32, filter_width: f32) -> vec3
     let x_side = vec3(sign(to_eye.x), 0.0, 0.0);
     let z_side = vec3(0.0, 0.0, sign(to_eye.z));
     let riser_ao = 1.0 - (1.0 - CORNER_AO) / max(length(slope), 1.0);
-    let riser = in.side * (risers.x * face_light(in, x_side, X_SIDE_SHADE, riser_ao, false)
-        + risers.y * face_light(in, z_side, Z_SIDE_SHADE, riser_ao, false)) / max(risers.x + risers.y, 1e-5);
-    let tread = in.top * face_light(in, UP, 1.0, 1.0, false);
-    let corner = in.top * face_light(in, UP, 1.0, CORNER_AO, false);
+    let w = in.world_position;
+    let riser = in.side * (risers.x * face_light(sl, w, x_side, X_SIDE_SHADE, riser_ao, false, false)
+        + risers.y * face_light(sl, w, z_side, Z_SIDE_SHADE, riser_ao, false, false)) / max(risers.x + risers.y, 1e-5);
+    let tread = in.top * face_light(sl, w, UP, 1.0, 1.0, false, true);
+    let corner = in.top * face_light(sl, w, UP, 1.0, CORNER_AO, false, true);
     // Plants are lit like real ones: as foliage facing up.
-    let plant = in.top * face_light(in, UP, FACE_SHADE[6], 1.0, true);
+    let plant = in.top * face_light(sl, w, UP, FACE_SHADE[6], 1.0, true, true);
 
     // Each block of height is one step: tread, its occluded inner corner, then the riser.
     let r = (risers.x + risers.y) / ground;
@@ -278,7 +279,8 @@ fn crowns(xz: vec2<f32>, cover: f32, footprint: vec2<f32>) -> vec3<f32> {
 // over the ground between them, as the trees of the real chunks do.
 fn terrain(in: VertexOutput, to_eye: vec3<f32>, y: f32, filter_width: f32, surface_slope: f32, footprint: vec2<f32>) -> vec3<f32> {
     let cover = in.params.y;
-    var ground = steps(in, to_eye, y, filter_width);
+    let sl = surface_light(in.world_position, in.params.x, false);
+    var ground = steps(in, sl, to_eye, y, filter_width);
     if cover == 0.0 {
         return ground;
     }
@@ -302,9 +304,10 @@ fn terrain(in: VertexOutput, to_eye: vec3<f32>, y: f32, filter_width: f32, surfa
     let sides = CROWN_SIDES * abs(to_eye.xz);
     let x_side = vec3(sign(to_eye.x), 0.0, 0.0);
     let z_side = vec3(0.0, 0.0, sign(to_eye.z));
-    let crown = in.leaves * (max(to_eye.y, 0.0) * face_light(in, top, 1.0, 1.0, true)
-        + sides.x * face_light(in, x_side, X_SIDE_SHADE, 1.0, true)
-        + sides.y * face_light(in, z_side, Z_SIDE_SHADE, 1.0, true)) / max(to_eye.y + sides.x + sides.y, 1e-4);
+    let w = in.world_position;
+    let crown = in.leaves * (max(to_eye.y, 0.0) * face_light(sl, w, top, 1.0, 1.0, true, resolved <= 0.0)
+        + sides.x * face_light(sl, w, x_side, X_SIDE_SHADE, 1.0, true, false)
+        + sides.y * face_light(sl, w, z_side, Z_SIDE_SHADE, 1.0, true, false)) / max(to_eye.y + sides.x + sides.y, 1e-4);
     return mix(crown, ground, saturate(gaps));
 }
 
@@ -318,8 +321,10 @@ fn terrain(in: VertexOutput, to_eye: vec3<f32>, y: f32, filter_width: f32, surfa
 // reflection there took the horizon's colour, and waterfalls showed as sky-blue holes in
 // the hills.
 fn sheet(in: VertexOutput, to_eye: vec3<f32>, surface_slope: f32, footprint: f32) -> vec3<f32> {
-    let light = shade_normal(vec3(1.0), in.world_position, UP, 1.0, 1.0, 0.0, 1.0, false, true);
-    let floor = saturate(in.side) * face_light(in, UP, 1.0, 1.0, false);
+    let sl_top = surface_light(in.world_position, 1.0, false);
+    let light = shade_surface(sl_top, in.world_position, UP, 1.0, 1.0, false, true);
+    let sl_floor = surface_light(in.world_position, in.params.x, false);
+    let floor = saturate(in.side) * shade_surface(sl_floor, in.world_position, UP, 1.0, 1.0, false, true);
     if in.kind == ICE {
         return mix(floor, in.top * light, in.params.y);
     }
