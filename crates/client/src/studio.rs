@@ -11,7 +11,11 @@
 //! `hit`, `stagger`, `death`, `herd` (60 of them walking, to measure), `fly`, `glide` and
 //! `land` (down out of the air, for what has wings), `wake` (a boss gets up: asleep, then
 //! rising), `rear` (between its phases), `hill` (its fore feet a step higher than its hind),
-//! `none` (the bare floor). `=SECONDS` after one
+//! `none` (the bare floor); for a villager also
+//! `work`, `talk`, `greet`, `bed` and `seat` (one of each is put there), and `crowd` (48 people of every calling, half of them walking).
+//! `--studio player:SCENES`, or `player/iron_shield,chainmail_coif,stone_sword:SCENES`, is
+//! another player by what they wear and hold: `idle`, `walk`, `run`, `strafe`, `back`, `jump`,
+//! `attack`, `guard`, `draw`. `=SECONDS` after one
 //! sets how long it lasts. `--view YAW,PITCH,DISTANCE` puts the eye round it: 0 behind it, 90
 //! at its right, 180 before it, in degrees; pitch looks down when negative; blocks away.
 //! `--coat N` gives every one of its genes its N-th allele.
@@ -41,8 +45,9 @@ pub struct Studio {
     pub coat: Option<u8>,
 }
 
-const SCENES: [&str; 24] = [
-    "idle", "look", "walk", "run", "amble", "turn", "stalk", "circle", "eat", "sleep", "alert", "warn", "attack", "hit", "stagger", "death", "herd", "fly", "glide", "land", "rear", "wake", "none", "hill",
+const SCENES: [&str; 35] = [
+    "idle", "look", "walk", "run", "amble", "turn", "stalk", "circle", "eat", "sleep", "alert", "warn", "attack", "hit", "stagger", "death", "herd", "work", "talk", "greet", "crowd", "strafe",
+    "back", "jump", "guard", "draw", "bed", "seat", "fly", "glide", "land", "rear", "wake", "none", "hill",
 ];
 
 impl Studio {
@@ -138,6 +143,13 @@ fn lay(studio: Res<Studio>, mut show: ResMut<Show>, mut player: ResMut<LocalPlay
         if studio.scenes.iter().any(|(s, _)| s == "hill") {
             console.run_when_joined(vec![format!("/fill {} {} {} {} {} {} packed_earth", a.x, FLOOR, a.z, b.x, FLOOR, middle.z - 1)]);
         }
+        // What a villager rests on, if they are to be seen resting.
+        for (scene, block) in [("bed", "oak_bed"), ("seat", "oak_stool")] {
+            if studio.scenes.iter().any(|(name, _)| name == scene) {
+                let at = middle + if scene == "bed" { IVec3::X } else { IVec3::ZERO };
+                console.run_when_joined(vec![format!("/setblock {} {} {} {block}", at.x, at.y, at.z)]);
+            }
+        }
     }
     player.flying = true;
     player.velocity = Vec3::ZERO;
@@ -167,8 +179,17 @@ fn genes(def: &CreatureDef, coat: Option<u8>) -> [u16; voxmar_engine::genes::MOS
     voxmar_engine::genes::pack(&genome)
 }
 
-fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: Res<crate::capture::Capture>, mut show: ResMut<Show>, mut creatures: ResMut<Creatures>, mut exit: MessageWriter<AppExit>) {
+#[allow(clippy::too_many_arguments)]
+fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: Res<crate::capture::Capture>, mut show: ResMut<Show>, mut creatures: ResMut<Creatures>, mut players: ResMut<crate::net::RemotePlayers>, mut exit: MessageWriter<AppExit>) {
     let Some(middle) = show.middle else { return };
+    if studio.name == "player" || studio.name.starts_with("player/") {
+        show.time = if capture.rolling() && !show.rolling { 0.0 } else { show.time + time.delta_secs() };
+        show.rolling |= capture.rolling();
+        let (index, into) = if show.rolling { studio.at(show.time) } else { (0, show.time) };
+        let view = player(&studio, &launch, &mut show, &studio.scenes[index], into, time.delta_secs(), middle);
+        players.puppet(view);
+        return;
+    }
     let Some(species) = launch.content.creatures.find(&studio.name) else {
         error!("--studio: no creature called `{}`", studio.name);
         exit.write(AppExit::error());
@@ -211,7 +232,7 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
         tell: 0,
         health: def.health,
         scale: 1.0,
-        seed: 1 + show.count,
+        seed: 1 + show.count + 97 * u32::from(studio.coat.unwrap_or(0)),
         kept: false,
         owner: None,
         young: false,
@@ -289,8 +310,17 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
             view.yaw = if into < seconds * 0.5 { std::f32::consts::FRAC_PI_2 * 1.4 } else { 0.0 };
         }
         "eat" => view.pose = Pose::Grazing,
-        "sleep" => view.pose = Pose::Resting,
+        "sleep" | "bed" | "seat" => view.pose = Pose::Resting,
         "alert" => view.pose = Pose::Alert,
+        "work" => view.pose = Pose::Working,
+        "talk" => view.pose = Pose::Talking,
+        "greet" => {
+            view.pose = Pose::Talking;
+            if into > 0.2 && !show.struck {
+                show.struck = true;
+                creatures.bark(id, voxmar_engine::creature::Bark::Greet);
+            }
+        }
         "warn" => view.pose = Pose::Warning,
         "stagger" if into < 1.4 => view.tell = STAGGERED,
         "hit" => {
@@ -330,7 +360,25 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
         }
         _ => {}
     }
-    if name == "herd" {
+    if name == "crowd" {
+        // Every calling of people there is, in rows, every other row going by.
+        let kinds: Vec<_> = launch.content.creatures.iter().filter(|(_, s)| s.def.kind == voxmar_engine::creature::Kind::Villager).map(|(id, _)| id).collect();
+        let views = (0..48usize).map(|i| {
+            let (row, column) = (i / 8, i % 8);
+            let going = row % 2 == 1;
+            let off = Vec3::new(column as f32 * 1.7 - 6.0, 0.0, row as f32 * 2.0 - 5.0);
+            let walked = if going { ((show.time * 1.3 + column as f32) % 14.0) - 7.0 } else { 0.0 };
+            let position = middle + off + Vec3::X * walked;
+            let velocity = if going { Vec3::X * 1.3 } else { Vec3::ZERO };
+            let yaw = if going { -std::f32::consts::FRAC_PI_2 } else { 0.0 };
+            let pose = [Pose::Idle, Pose::Working, Pose::Talking][i % 3];
+            let species = kinds[i % kinds.len()];
+            let def = &launch.content.creatures.get(species).def;
+            let genes = genes(def, Some((i * 7 % 5) as u8));
+            CreatureView { id: id + 100 + i as u32, species, position, velocity, yaw, pose, seed: 31 * i as u32 + 7, genes, ..view }
+        });
+        creatures.receive(views.collect(), vec![]);
+    } else if name == "herd" {
         let views = (0..60).map(|i| {
             let off = Vec3::new((i % 10) as f32 * 2.2 - 10.0, 0.0, (i / 10) as f32 * 2.6 - 6.0);
             CreatureView { id: id + 100 + i, position: view.position + off, seed: i, ..view }
@@ -339,6 +387,58 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
     } else {
         creatures.receive(vec![view], vec![]);
     }
+}
+
+/// The view of another player the server might tell of, in `scene`, `into` seconds of it:
+/// the studio's name gives what they wear and hold.
+fn player(studio: &Studio, launch: &Launch, show: &mut Show, scene: &(String, f32), into: f32, dt: f32, middle: Vec3) -> voxmar_protocol::PlayerView {
+    let blocks = &launch.content.blocks;
+    let mut worn = [None; voxmar_protocol::WORN_SEEN];
+    let mut held = None;
+    for item in studio.name.split_once('/').map_or("", |(_, items)| items).split(',').filter(|i| !i.is_empty()) {
+        let Some(id) = blocks.id(&format!("base:{item}")) else {
+            error!("--studio: no item called `{item}`");
+            continue;
+        };
+        match voxmar_engine::inventory::worn_slot(id).filter(|slot| *slot < worn.len()) {
+            Some(slot) => worn[slot] = Some(id),
+            None => held = Some(id),
+        }
+    }
+    let mut fight = voxmar_protocol::FightView::default();
+    let way = match scene.0.as_str() {
+        "walk" => Vec3::NEG_Z * 2.2,
+        "run" => Vec3::NEG_Z * 4.3,
+        "strafe" => Vec3::X * 3.4,
+        "back" => Vec3::Z * 2.6,
+        _ => Vec3::ZERO,
+    };
+    show.at += way * dt;
+    let edge = HALF as f32 - 2.0;
+    for axis in [0, 2] {
+        if (show.at - middle)[axis].abs() > edge {
+            show.at[axis] = middle[axis] - edge * 0.9 * (show.at - middle)[axis].signum();
+        }
+    }
+    let mut position = show.at;
+    match scene.0.as_str() {
+        "jump" => {
+            let t = (into % 1.2) - 0.3;
+            position.y += (8.4 * t - 14.0 * t * t).max(0.0) * f32::from(u8::from(t > 0.0));
+        }
+        "guard" => fight.guard = true,
+        "attack" | "draw" => {
+            // A swing every second and a bit, as fast as it may be told.
+            let class = launch.content.combat.wielded(held, |_| u8::MAX);
+            let windup = launch.content.combat.timing(&class).windup.max(0.05);
+            let every = (windup + 0.75).max(class.cooldown);
+            let (n, t) = ((into / every) as u8, into % every);
+            fight.struck = n + u8::from(t >= windup);
+            fight.swing = (t < windup).then_some(voxmar_protocol::SwingView { into: t, windup, shot: scene.0 == "draw" });
+        }
+        _ => {}
+    }
+    voxmar_protocol::PlayerView { id: PUPPET, name: Some(["Ada", "Bo", "Cy", "Di", "Ed", "Flo", "Gus", "Hal"][usize::from(studio.coat.unwrap_or(0)) % 8].into()), position, yaw: 0.0, pitch: 0.0, held, worn, fight }
 }
 
 fn pace_of(scene: &str, def: &CreatureDef) -> f32 {

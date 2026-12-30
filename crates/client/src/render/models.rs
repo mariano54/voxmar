@@ -191,7 +191,6 @@ impl ModelBank {
 
     /// Every triangle of a model as `instance` places it (its corners, where on the skin
     /// each is, and its colour there), for drawing it without a GPU.
-    #[cfg(test)]
     pub fn triangles(&self, instance: &ModelInstance) -> impl Iterator<Item = [(Vec3, [f32; 2]); 3]> {
         let m = &self.models[instance.model.0 as usize];
         let (a, b) = (m.first + instance.poses.0.min(m.poses - 1) * m.count, m.first + instance.poses.1.min(m.poses - 1) * m.count);
@@ -207,7 +206,6 @@ impl ModelBank {
     }
 
     /// The colour of a texel of the atlas in a palette.
-    #[cfg(test)]
     pub fn colour(&self, palette: PaletteId, texel: [f32; 2]) -> [u8; 4] {
         let at = (texel[1] as usize * SKIN_WIDTH as usize + (texel[0] as usize).min(SKIN_WIDTH as usize - 1)).min(self.skin.len() - 1);
         let [ramp, shade, ..] = self.skin[at];

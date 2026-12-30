@@ -60,7 +60,9 @@ pub use voxmar_engine::weather::Weather;
 // 61: a blow on a creature caught unaware (Blow::Unaware).
 // 62: ClientMessage::GiveUp, the pause menu's Give up.
 // 63: ServerMessage::Timber, a felled tree going over as one body.
-pub const PROTOCOL_VERSION: u32 = 63;
+// 64: what another player wears (PlayerView::worn), and people at work or talking
+// (Pose::Working, Pose::Talking).
+pub const PROTOCOL_VERSION: u32 = 64;
 
 /// Lines of news a client shows at once (its toasts). The server keeps one fewer waiting for
 /// a player away, so all of it is seen as they come back on with a line still free for
@@ -370,9 +372,14 @@ pub struct PlayerView {
     pub pitch: f32,
     /// What is in their hand.
     pub held: Option<BlockId>,
+    /// What they wear that shows: head, body, legs, hands, feet and the shield on their arm.
+    pub worn: [Option<BlockId>; WORN_SEEN],
     /// What they are doing in a fight, as the server has it.
     pub fight: FightView,
 }
+
+/// How many of the worn slots (`inventory::WORN` on) others see: all but the charm.
+pub const WORN_SEEN: usize = 6;
 
 /// What a player is doing in a fight, for others to see it: all as the server judges it,
 /// so what others are shown is what struck.

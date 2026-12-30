@@ -240,7 +240,7 @@ mod tests {
     fn a_coat_repaints_its_own_colour_and_no_other() {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models/creatures/wolf.glb");
         let mut rig = Rig::read(&std::fs::read(folder).unwrap()).unwrap();
-        let slot = |of: Option<u8>, tint: [f32; 3], plain: f32| Slot { name: String::new(), of, tint, plain, rgb: None, glow: 0.0 };
+        let slot = |of: Option<u8>, tint: [f32; 3], plain: f32| Slot { name: String::new(), of, tint, plain, rgb: None, glow: 0.0, shine: 0.0 };
         rig.palette = vec![slot(Some(0), [1.0; 3], 1.0), slot(None, [1.0; 3], 1.0), slot(Some(0), [0.5; 3], 0.2)];
         let skin = Pixels { width: 4, height: 1, data: vec![9, 9, 9, 255, 8, 8, 8, 255, 7, 7, 7, 255, 6, 6, 6, 255] };
         let slots = Pixels { width: 4, height: 1, data: vec![0, 128, 255, 255, 1, 128, 255, 255, 2, 128, 255, 255, 0, 64, 255, 255] };

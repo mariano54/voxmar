@@ -221,6 +221,8 @@ def limb(mesh, part, points, bones, sections, sides=6, caps=(True, True), soft=0
             ring = [(0, 1), (1, -1), (-1, -1)]
         elif sides == 5:
             ring = [(0.62, 1), (1, -0.1), (0.0, -1), (-1, -0.1), (-0.62, 1)]
+        elif sides == 8:
+            ring = [(0.5, 1), (1, 0.5), (1, -0.5), (0.5, -1), (-0.5, -1), (-1, -0.5), (-1, 0.5), (-0.5, 1)]
         else:
             ring = [(0.6, 1), (1, 0.05), (0.55, -1), (-0.55, -1), (-1, 0.05), (-0.6, 1)]
         rings.append(np.array([c + across * wx * u + front * (fwd if v > 0 else back) * v for u, v in ring]))
