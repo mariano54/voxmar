@@ -320,7 +320,7 @@ struct Trip {
 impl Trip {
     /// Whether one at `at` has come where the trip leads.
     fn there(&self, at: Vec3) -> bool {
-        self.step + 1 >= self.path.len() && self.path.last().is_some_and(|c| (c.as_vec3() + Vec3::new(0.5, 0.0, 0.5)).with_y(at.y).distance(at) < 0.8)
+        self.step + 1 >= self.path.len() && self.path.last().is_some_and(|c| (c.as_vec3() + Vec3::new(0.5, 0.0, 0.5)).with_y(at.y).distance(at) < 1.0)
     }
 }
 
@@ -1447,10 +1447,10 @@ impl Server {
                     }
                 }
                 // Most stay where they stand from one spell to the next.
-                let old = t.people[i].trip.as_ref().filter(|o| o.place == Place::Square && o.face.is_some()).and_then(|o| Some((*o.path.last()?, o.pose, o.face)));
-                if let Some((spot, pose, face)) = old
+                let at = t.people[i].creature.and_then(|c| self.creatures.live.get(&c)).map(|c| c.body.position);
+                let old = t.people[i].trip.as_ref().filter(|o| o.place == Place::Square && o.face.is_some() && at.is_some_and(|at| o.there(at)));
+                if let Some((spot, pose, face)) = old.and_then(|o| Some((*o.path.last()?, o.pose, o.face)))
                     && unit_from(mix(seed, 0x90a8)) < STAY_PUT
-                    && t.people[i].creature.and_then(|c| self.creatures.live.get(&c)).is_some_and(|c| c.body.position.floor().as_ivec3() == spot)
                 {
                     (trip.pose, trip.face) = (pose, face);
                     return Some(spot);
