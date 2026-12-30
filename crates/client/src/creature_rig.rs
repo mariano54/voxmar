@@ -79,13 +79,13 @@ pub struct RigBody {
     skin: Pixels,
     slots: Option<Pixels>,
     chart: Chart,
-    /// Its mesh and binds, once something wears it.
     /// How far its body, legs aside, reaches before its middle (blocks, at full size), and
     /// whether some of its skin glows (then not all of it does).
     pub front: f32,
     /// How far before and behind its middle its fore and hind feet stand.
     pub stance: (f32, f32),
     pub glows: bool,
+    /// Its mesh and binds, once something wears it.
     drawn: Option<(Handle<Mesh>, Handle<SkinnedMeshInverseBindposes>)>,
     coats: Vec<(Coat, Handle<Image>)>,
 }

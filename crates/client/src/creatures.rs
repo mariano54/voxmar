@@ -922,6 +922,12 @@ fn stand_off(to_eye: Vec3, facing: Vec3, long: f32, wide: f32, tall: f32) -> Vec
     -toward * (clear - flat.length()).max(0.0)
 }
 
+/// How far off a creature this tall looks, for what is saved on it: a finch at twenty blocks
+/// is as small as a wolf at forty.
+fn seems(away: f32, height: f32) -> f32 {
+    away / (height / 0.9).sqrt().clamp(0.5, 1.5)
+}
+
 /// Frames between one pose of a modelled creature and the next, `away` blocks off, `seen` by
 /// any view or not: near, every frame.
 fn animated_every(away: f32, seen: bool) -> u32 {
@@ -1929,8 +1935,8 @@ fn show(
             model.owed.1 += if dt > 0.0 { along } else { 0.0 };
             model.waited = model.waited.saturating_add(1);
             let seen = drawn.seen.get(shown.body).is_ok_and(|v| v.get());
-            let due = watched || shown.dying.is_some() || model.waited >= animated_every(away, seen);
-            let shadowless = away > if model.shadowless { SHADOWS_WITHIN.1 } else { SHADOWS_WITHIN.0 };
+            let due = watched || shown.dying.is_some() || model.waited >= animated_every(seems(away, height), seen);
+            let shadowless = seems(away, height) > if model.shadowless { SHADOWS_WITHIN.1 } else { SHADOWS_WITHIN.0 };
             if shadowless != model.shadowless {
                 model.shadowless = shadowless;
                 if shadowless {

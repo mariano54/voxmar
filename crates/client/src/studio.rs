@@ -10,7 +10,8 @@
 //! `circle`, `eat`, `sleep`, `alert`, `warn`, `attack`, `move1` and on (a boss's moves),
 //! `hit`, `stagger`, `death`, `herd` (60 of them walking, to measure), `fly`, `glide` and
 //! `land` (down out of the air, for what has wings), `wake` (a boss gets up: asleep, then
-//! rising), `rear` (between its phases), `none` (the bare floor). `=SECONDS` after one
+//! rising), `rear` (between its phases), `hill` (its fore feet a step higher than its hind),
+//! `none` (the bare floor). `=SECONDS` after one
 //! sets how long it lasts. `--view YAW,PITCH,DISTANCE` puts the eye round it: 0 behind it, 90
 //! at its right, 180 before it, in degrees; pitch looks down when negative; blocks away.
 //! `--coat N` gives every one of its genes its N-th allele.
@@ -40,8 +41,8 @@ pub struct Studio {
     pub coat: Option<u8>,
 }
 
-const SCENES: [&str; 23] = [
-    "idle", "look", "walk", "run", "amble", "turn", "stalk", "circle", "eat", "sleep", "alert", "warn", "attack", "hit", "stagger", "death", "herd", "fly", "glide", "land", "rear", "wake", "none",
+const SCENES: [&str; 24] = [
+    "idle", "look", "walk", "run", "amble", "turn", "stalk", "circle", "eat", "sleep", "alert", "warn", "attack", "hit", "stagger", "death", "herd", "fly", "glide", "land", "rear", "wake", "none", "hill",
 ];
 
 impl Studio {
@@ -120,7 +121,7 @@ impl Plugin for StudioPlugin {
 }
 
 /// Lays the floor and keeps the player under it, out of sight.
-fn lay(mut show: ResMut<Show>, mut player: ResMut<LocalPlayer>, mut console: ResMut<crate::hud::console::Console>) {
+fn lay(studio: Res<Studio>, mut show: ResMut<Show>, mut player: ResMut<LocalPlayer>, mut console: ResMut<crate::hud::console::Console>) {
     if !player.joined {
         return;
     }
@@ -134,6 +135,9 @@ fn lay(mut show: ResMut<Show>, mut player: ResMut<LocalPlayer>, mut console: Res
             format!("/tp {} {} {}", show.at.x, FLOOR - 14, show.at.z),
             format!("/fill {} {} {} {} {} {} packed_earth", a.x, a.y, a.z, b.x, b.y, b.z),
         ]);
+        if studio.scenes.iter().any(|(s, _)| s == "hill") {
+            console.run_when_joined(vec![format!("/fill {} {} {} {} {} {} packed_earth", a.x, FLOOR, a.z, b.x, FLOOR, middle.z - 1)]);
+        }
     }
     player.flying = true;
     player.velocity = Vec3::ZERO;
@@ -256,7 +260,7 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
         "wake" | "rear" => {
             if name == "wake" && !show.died {
                 // Seen for the first time as it rises, as one that has slept is.
-                creatures.receive(vec![], vec![CreatureGone { id, died: false }]);
+                creatures.receive(vec![], vec![CreatureGone { id: id.saturating_sub(1), died: false }, CreatureGone { id, died: false }]);
                 show.count += 1;
                 show.died = true;
             }
@@ -265,6 +269,7 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
                 view.tell = voxmar_protocol::REARING;
             }
         }
+        "hill" => view.position = middle + Vec3::new(0.0, 1.0, -0.4),
         "none" => {
             creatures.receive(vec![], vec![CreatureGone { id, died: false }]);
             return;
