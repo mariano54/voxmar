@@ -885,7 +885,7 @@ tops in drifts, ragged along the texels, the shoulders of crowns less, and grass
 
 **Glowing blocks** glow by themselves, not only light their surroundings: every texture
 layer of a block that gives off light gets a glow strength from its light level (in the
-layer table, one texel per layer, built in main.rs, `layer_table` in render/mod.rs), and
+layer table, `layer_table` in render/mod.rs), and
 the terrain shader adds the tinted texel times that strength to its bright texels only (a
 lantern's flame, magma's cracks, lichen's spots; dark texels stay dark), up to three times
 the lit texture at full light, so the brightest bloom. A per-texel mask texture can
@@ -1091,6 +1091,14 @@ differ. An ore in such a rock shows the rock's own piece with the ore drawn over
 overlay, so no square shows round it. It costs what random drawings do.
 A piece does not repeat, so `within_piece` keeps every sample inside it; wrapping would draw
 a hairline between blocks.
+
+**Textures by number.** A mesh names a block's texture by its number in the registry (12 bits),
+not by its layer: the layer table (`render::layer_table`, two texels of `Rgba16Uint` a texture)
+says which layer that shows, its overlay, how it varies, animates and glows, and the colour it
+is dyed. So textures alike share a layer (`block_layers::assemble`), which took the default
+packs from 1950 layers to about 1620 of the 2048 that Metal and Direct3D 12 allow. It costs
+nothing: the terrain's fragments read that entry already, and the shadow passes read it once a
+vertex.
 
 An ore names the block it lies in (`host: "stone"`): each of its faces is the host's
 texture with its own drawn over it by alpha, composed as the textures load, from

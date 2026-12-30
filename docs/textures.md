@@ -55,14 +55,24 @@ stylised shapes made stone and dirt "look terrible". The answer is in between, b
   and each face shows its own piece of it by where the block is, so shapes as broad as a block
   run on over a cliff or a cave wall. Those are drawn in `recipes/sheets.ron`: large, quiet
   shapes a shade apart, since torchlight makes much of little; fewer marks than you think. The
-  one-block texture stays for icons. Every piece is a texture layer, and graphics cards give
-  2048, so sheets are for what is seen by the hundred (a client test counts them).
+  one-block texture stays for icons. Every piece is a layer of the array (below), so sheets
+  are for what is seen by the hundred.
 - With variants, what touches the edge does repeat with every block, so keep it plain: give a striking motif
   (a pebble, a knot) a `margin`, and keep broad noise faint.
 - Boards run through some blocks and end in others (`Boards(through: …)`), so a plank wall has
   boards of many lengths.
 - No big motif, no lone dark mark on every block, and never the same slanted shape mirrored
   both ways: that is a herringbone, which is what our first leaves were.
+
+## Room for them
+
+Graphics cards hold only so many textures at once (2048 on many), so `block_layers.rs` in the
+client spends them with care: drawings alike share a layer, whatever lies over them (a fruit
+tree's leaves are its plain cousin's), and a dyed block's colour is laid on by the shader, so
+twelve rugs cost one. A test holds both packs to at least 300 free for mods. If a card does run
+short, the sheets and other drawings go first (a warning in the log), and a block whose texture
+finds no room at all shows a pink cross, with an error that names it. So draw a family in
+greys and dye it, and add drawings where they are seen.
 
 ## Making things
 
@@ -82,6 +92,10 @@ stylised shapes made stone and dirt "look terrible". The answer is in between, b
   the grass they stand in, never emerald.
 - **Bark** is broad plates a shade apart with few furrows: close up it is texture, and a post
   forty blocks off must still read as wood, not as scribble.
+- **Fire** is one thing everywhere, from a torch in the hand to a furnace's mouth: a deep yellow
+  heart low down (never near-white, which the glow turns pink), orange round it, and only the
+  tips a darker orange (never dark red, which glows like blood). Its outline is broken: one
+  tall tongue that leans, lower ones licking off it.
 - **Icons**: a 16×16 `Grid`. Fill the slot (a texel or two of margin), one clear silhouette,
   a big form lit from the top left, then one or two details that say what it is. Palettes of
   three shades can be drawn with five: `fruit:1.5` is halfway between two.
