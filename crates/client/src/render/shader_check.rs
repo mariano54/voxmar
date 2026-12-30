@@ -123,8 +123,8 @@ fn the_shaders_around_the_terrain_compose_and_validate() {
     let mut composer = composer();
     let lit: &[&str] = &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES"];
     // As Bevy sets for a skinned mesh with normals and a skin's coordinates.
-    let body: &[&str] = &["DISTANCE_FOG", "VERTEX_OUTPUT_INSTANCE_INDEX", "VERTEX_POSITIONS", "VERTEX_NORMALS", "VERTEX_UVS", "VERTEX_UVS_A", "SKINNED"];
-    let shaders: [(&str, &[&str]); 15] = [
+    let body: &[&str] = &["DISTANCE_FOG", "VERTEX_OUTPUT_INSTANCE_INDEX", "VERTEX_POSITIONS", "VERTEX_NORMALS", "VERTEX_UVS", "VERTEX_UVS_A", "VERTEX_UVS_B", "SKINNED"];
+    let shaders: [(&str, &[&str]); 16] = [
         ("voxel.wgsl", lit),
         ("voxel.wgsl", &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES", "CUTOUT", "FRINGE"]),
         ("voxel.wgsl", &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES", "TRANSLUCENT"]),
@@ -140,6 +140,7 @@ fn the_shaders_around_the_terrain_compose_and_validate() {
         ("precipitation.wgsl", &["DISTANCE_FOG"]),
         ("../creature_skin.wgsl", body),
         ("../creature_rig.wgsl", body),
+        ("../person.wgsl", body),
     ];
     let mut failures = Vec::new();
     for (name, on) in shaders {

@@ -12,9 +12,11 @@
 
 use std::collections::VecDeque;
 
+use bevy::math::Rot2;
 use bevy::prelude::*;
 use serde::Deserialize;
 use voxmar_engine::content::ContentFile;
+use voxmar_engine::creature::CreatureId;
 use voxmar_engine::journal::Page;
 use voxmar_engine::quest::QuestState;
 use voxmar_engine::lang::{Words, title_from_id};
@@ -26,9 +28,11 @@ use crate::menu::Screen;
 use crate::player::{LocalPlayer, UiState};
 use crate::render::particles::{Motion, Particle, Particles};
 use crate::session::Launch;
+use crate::portraits::Portrait;
+use crate::ui::motion::Arrive;
 use crate::ui::skin::{PX, Piece};
 use crate::ui::sound::UiSound;
-use crate::ui::widgets::{ACCENT, BODY, GOLD, LARGE, SHADOW, TEXT, UiFont, shadowed, space};
+use crate::ui::widgets::{ACCENT, BODY, GOLD, LARGE, SHADOW, TEXT, UiFont, shadowed};
 use voxmar_engine::block::ParticleBlend;
 
 pub const FILE: &str = "celebrations.ron";
@@ -45,7 +49,7 @@ impl Plugin for CelebratePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Stage>()
             .add_systems(PostStartup, spawn)
-            .add_systems(Update, ((take_levels, take_quests, take_found), advance, burst, draw).chain().run_if(in_state(Screen::InGame)))
+            .add_systems(Update, ((take_levels, take_quests, take_found), advance, burst, make_way, draw).chain().run_if(in_state(Screen::InGame)))
             .add_systems(OnExit(Screen::InGame), leave);
     }
 }
@@ -488,6 +492,43 @@ struct BannerRow;
 struct BannerPlate;
 #[derive(Component)]
 struct BannerIcon;
+/// The rays turning behind the icon.
+#[derive(Component)]
+struct BannerRays;
+/// The nameplate the title stands on, or on a title card (a new land, a creature met) the
+/// line running off either side of it.
+#[derive(Component)]
+struct BannerName;
+#[derive(Component)]
+struct BannerLine {
+    left: bool,
+}
+/// The portrait of a creature met, in the icon's place.
+#[derive(Component)]
+struct BannerPortrait;
+/// What a quest paid, each thing in a slot.
+#[derive(Component)]
+struct BannerGifts;
+/// A picture in the banner that fades with it.
+#[derive(Component)]
+struct BannerArt;
+
+/// How a moment is dressed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Dress {
+    /// Something the player did: its icon before turning rays, its title on a nameplate.
+    Plate,
+    /// Something come upon, quieter: its title between two lines, as a place is named on
+    /// walking into it.
+    Card,
+}
+
+fn dress(moment: &Moment) -> Dress {
+    match moment {
+        Moment::Found { page, .. } if *page != Page::Discoveries => Dress::Card,
+        _ => Dress::Plate,
+    }
+}
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BannerText {
     /// "Quest Complete", "Milestone Reached": over the title, small.
@@ -500,24 +541,48 @@ pub enum BannerText {
     Opens,
 }
 
+/// How far down the banner stands.
+const TOP: Val = Val::Percent(8.0);
+
+/// The banner stands under the bar of a boss being fought.
+fn make_way(boss: Query<&Visibility, (With<super::boss::BossBar>, Changed<Visibility>)>, mut row: Query<&mut Node, With<BannerRow>>) {
+    let (Ok(boss), Ok(mut row)) = (boss.single(), row.single_mut()) else { return };
+    row.top = if *boss == Visibility::Hidden { TOP } else { Val::Px(super::boss::FOOT) };
+}
+
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
-    // Centred, under the way home at the top of the screen.
-    let row = Node { position_type: PositionType::Absolute, top: Val::Percent(14.0), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() };
-    let plate = Node {
-        align_items: AlignItems::Center,
-        column_gap: Val::Px(space::GAP),
-        padding: UiRect::axes(Val::Px(space::OUTER), Val::Px(space::GAP)),
-        ..default()
-    };
+    // Centred, under the way home at the top of the screen: the icon before its turning rays,
+    // the title on a nameplate, and the rest under it. No box: play goes on behind it.
+    let row = Node { position_type: PositionType::Absolute, top: TOP, width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() };
+    let plate = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(PX), padding: UiRect::horizontal(Val::Px(30.0 * PX)), ..default() };
     commands.spawn((row, GlobalZIndex(1), BannerRow, Visibility::Hidden)).with_children(|row| {
-        row.spawn((plate, Piece::Tooltip.image(), BannerPlate)).with_children(|plate| {
-            plate.spawn((Node { width: Val::Px(24.0 * PX), height: Val::Px(24.0 * PX), ..default() }, ImageNode::default(), BannerIcon));
-            plate.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() }).with_children(|lines| {
-                for (line, size, color) in [(BannerText::Heading, BODY, ACCENT), (BannerText::Title, LARGE, GOLD), (BannerText::Detail, BODY, TEXT), (BannerText::Opens, BODY, ACCENT)] {
-                    lines.spawn((Node { max_width: Val::Px(160.0 * PX), ..default() }, shadowed(font, "", size, color), line));
-                }
+        row.spawn((plate, BannerPlate, BackgroundGradient::default())).with_children(|plate| {
+            let line = |lines: &mut ChildSpawnerCommands, line: BannerText, size: f32, color: Color| {
+                lines.spawn((Node { max_width: Val::Px(220.0 * PX), ..default() }, shadowed(font, "", size, color), TextLayout::default().with_justify(Justify::Center), line));
+            };
+            let rays = Piece::Rays.size();
+            let mark = Node { width: Val::Px(rays.x), height: Val::Px(rays.y * 0.62), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() };
+            plate.spawn(mark).with_children(|mark| {
+                mark.spawn((Node { position_type: PositionType::Absolute, width: Val::Px(rays.x), height: Val::Px(rays.y), ..default() }, Piece::Rays.image(), BannerRays));
+                mark.spawn((Node { width: Val::Px(32.0 * PX), height: Val::Px(32.0 * PX), ..default() }, ImageNode::default(), BannerIcon));
             });
+            let (portrait, mut frame, image) = Portrait { creature: CreatureId(0), known: true, large: false }.framed();
+            frame.display = Display::None;
+            plate.spawn((portrait, frame, image, BannerPortrait));
+            line(plate, BannerText::Heading, BODY, ACCENT);
+            let name = Node { min_height: Val::Px(19.0 * PX), min_width: Val::Px(90.0 * PX), justify_content: JustifyContent::Center, align_items: AlignItems::Center, padding: UiRect::axes(Val::Px(18.0 * PX), Val::Px(3.0 * PX)), ..default() };
+            plate.spawn(Node { align_items: AlignItems::Center, ..default() }).with_children(|row| {
+                let side = |row: &mut ChildSpawnerCommands, left: bool| {
+                    row.spawn((Node { width: Val::Px(64.0 * PX), height: Val::Px(PX), ..default() }, BackgroundGradient::default(), BannerLine { left }));
+                };
+                side(row, true);
+                row.spawn((name, Piece::Plate.image(), BannerName)).with_children(|name| line(name, BannerText::Title, LARGE, GOLD));
+                side(row, false);
+            });
+            plate.spawn((Node { column_gap: Val::Px(PX), display: Display::None, margin: UiRect::vertical(Val::Px(PX)), ..default() }, BannerGifts));
+            line(plate, BannerText::Detail, BODY, TEXT);
+            line(plate, BannerText::Opens, BODY, TEXT);
         });
     });
 }
@@ -558,7 +623,8 @@ fn words(moment: &Moment, celebrations: &Celebrations, locale: &Locale, launch: 
                 Page::Discoveries => "celebrate.found.find",
                 _ => "celebrate.found.other",
             });
-            ([heading.to_owned(), title.clone(), String::new(), String::new()], Handle::default())
+            let icon = if *page == Page::Discoveries { Piece::Find.handle() } else { Handle::default() };
+            ([heading.to_owned(), title.clone(), String::new(), String::new()], icon)
         }
     }
 }
@@ -590,7 +656,17 @@ fn draw(
     images: Option<Res<super::HudImages>>,
     stage: Res<Stage>,
     mut row: Query<&mut Visibility, With<BannerRow>>,
-    mut plate: Query<(&mut ImageNode, &mut UiTransform), (With<BannerPlate>, Without<BannerIcon>)>,
+    mut plate: Query<(&mut UiTransform, &mut BackgroundGradient), (With<BannerPlate>, Without<BannerRays>)>,
+    (mut rays, mut name, mut lines_beside, mut portrait, mut gifts, mut art, mut commands): (
+        Query<(&mut ImageNode, &mut UiTransform, &ChildOf), (With<BannerRays>, Without<BannerIcon>, Without<BannerPlate>)>,
+        Query<&mut ImageNode, (With<BannerName>, Without<BannerIcon>, Without<BannerRays>)>,
+        Query<(&BannerLine, &mut BackgroundGradient), Without<BannerPlate>>,
+        Query<(&mut Portrait, &mut ImageNode, &mut Node), (With<BannerPortrait>, Without<BannerIcon>, Without<BannerRays>, Without<BannerName>, Without<BannerText>)>,
+        Query<(Entity, &mut Node), (With<BannerGifts>, Without<BannerIcon>, Without<BannerPortrait>, Without<BannerText>)>,
+        Query<&mut ImageNode, (With<BannerArt>, Without<BannerIcon>, Without<BannerRays>, Without<BannerName>, Without<BannerPortrait>)>,
+        Commands,
+    ),
+    mut marks: Query<&mut Node, (Without<BannerIcon>, Without<BannerText>, Without<BannerPortrait>, Without<BannerGifts>)>,
     mut icon: Query<(&mut ImageNode, &mut Node), (With<BannerIcon>, Without<BannerPlate>)>,
     mut lines: Query<(&BannerText, &mut Text, &mut TextColor, &mut TextShadow, &mut Node), Without<BannerIcon>>,
     mut drawn: Local<Option<Moment>>,
@@ -612,9 +688,74 @@ fn draw(
         *drawn = Some(moment.clone());
     }
     let (texts, image) = if new || locale.is_changed() { words(moment, &celebrations, &locale, &launch, images.as_deref(), &settings.claim_key.name(&locale)) } else { Default::default() };
-    if let Ok((mut backing, mut transform)) = plate.single_mut() {
-        backing.color = Color::WHITE.with_alpha(alpha);
-        transform.scale = Vec2::splat(scale);
+    if let Ok((mut transform, mut shade)) = plate.single_mut() {
+        // A dusk behind it, so its words read over a bright sky.
+        let dusk = Color::srgb(0.02, 0.03, 0.08);
+        *shade = BackgroundGradient::from(RadialGradient::new(
+            UiPosition::CENTER,
+            RadialGradientShape::ClosestSide,
+            vec![ColorStop::percent(dusk.with_alpha(0.80 * alpha), 0.0), ColorStop::percent(dusk.with_alpha(0.62 * alpha), 60.0), ColorStop::percent(dusk.with_alpha(0.0), 100.0)],
+        ));
+        transform.scale = Vec2::splat(if settings.reduce_motion { 1.0 } else { scale });
+    }
+    let dressed = dress(moment);
+    let plated = dressed == Dress::Plate;
+    if let Ok(mut name) = name.single_mut() {
+        name.color = Color::WHITE.with_alpha(if plated { alpha } else { 0.0 });
+    }
+    for (line, mut gradient) in &mut lines_beside {
+        let (brass, clear) = (GOLD.with_alpha(if plated { 0.0 } else { alpha * 0.9 }), GOLD.with_alpha(0.0));
+        let (from, to) = if line.left { (clear, brass) } else { (brass, clear) };
+        let next = BackgroundGradient::from(LinearGradient::to_right(vec![ColorStop::percent(from, 0.0), ColorStop::percent(to, 100.0)]));
+        if *gradient != next {
+            *gradient = next;
+        }
+    }
+    if new {
+        // A creature met shows itself; anything else its icon.
+        let met = match moment {
+            Moment::Found { page: Page::Animals | Page::Monsters | Page::Bosses, name, .. } => launch.content.creatures.id(name),
+            _ => None,
+        };
+        if let Ok((mut portrait, _, mut node)) = portrait.single_mut() {
+            node.display = if met.is_some() { Display::Flex } else { Display::None };
+            if let Some(creature) = met {
+                *portrait = Portrait { creature, ..*portrait };
+            }
+        }
+        if let Ok((_, _, mark)) = rays.single()
+            && let Ok(mut mark) = marks.get_mut(mark.parent())
+        {
+            mark.display = if plated { Display::Flex } else { Display::None };
+        }
+        if let (Ok((row, mut node)), Some(images)) = (gifts.single_mut(), images.as_deref()) {
+            let paid = match moment {
+                Moment::Reward(name) => launch.content.quests.get(name).map(|quest| super::quests::reward_icons(&launch.content, images, quest)).unwrap_or_default(),
+                _ => Vec::new(),
+            };
+            node.display = if paid.is_empty() { Display::None } else { Display::Flex };
+            commands.entity(row).despawn_children().with_children(|row| {
+                for (i, icon) in paid.into_iter().enumerate() {
+                    let slot = Node { width: Val::Px(super::SLOT), height: Val::Px(super::SLOT), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() };
+                    // One after another, as they are counted out.
+                    row.spawn((slot, Piece::Slot.image(), BannerArt, Arrive::pop().after(0.15 + 0.09 * i as f32)))
+                        .with_child((Node { width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), ..default() }, ImageNode::new(icon), BannerArt));
+                }
+            });
+        }
+    }
+    if let Ok((_, mut picture, _)) = portrait.single_mut()
+        && picture.image != Handle::default()
+    {
+        picture.color = Color::WHITE.with_alpha(alpha);
+    }
+    for mut picture in &mut art {
+        picture.color = Color::WHITE.with_alpha(alpha);
+    }
+    if let Ok((mut image, mut transform, _)) = rays.single_mut() {
+        // Bright as it opens, then a quiet glow.
+        image.color = GOLD.with_alpha(alpha * (0.45 + 0.4 * (1.0 - since / 0.9).max(0.0)));
+        transform.rotation = Rot2::radians(if settings.reduce_motion { 0.0 } else { since * 0.35 });
     }
     if let Ok((mut icon, mut node)) = icon.single_mut() {
         if new {
@@ -631,11 +772,11 @@ fn draw(
             text.0.clone_from(words);
         }
         let base = match line {
-            BannerText::Heading | BannerText::Opens => ACCENT,
+            BannerText::Heading => ACCENT,
             // A milestone's title glimmers: gold brightening toward white and back.
             BannerText::Title if banner.shine => Color::from(Srgba::from(GOLD).mix(&Srgba::from(TEXT), 0.5 + 0.5 * (since * 5.0).sin())),
             BannerText::Title => GOLD,
-            BannerText::Detail => TEXT,
+            BannerText::Detail | BannerText::Opens => TEXT,
         };
         color.set_if_neq(TextColor(base.with_alpha(alpha)));
         shadow.color = SHADOW.with_alpha(SHADOW.alpha() * alpha);

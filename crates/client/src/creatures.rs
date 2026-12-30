@@ -41,6 +41,8 @@ use crate::Actions;
 use crate::creature_anim::{self as anim, Animator};
 use crate::creature_motion::{self as motion, Motion};
 use crate::creature_rig::{BodyLight, RigMaterial, RigSkin, Rigs};
+use crate::people::{PersonMaterial, Wardrobe};
+use crate::villager_life::Life;
 use crate::creature_sounds::{CreatureSound, CreatureSounds, Kind as Sound};
 use crate::breaking::sky_light;
 use crate::drops::block_light;
@@ -126,9 +128,18 @@ fn despawn(commands: &mut Commands, shown: &Shown) {
 }
 
 /// Lets go of what was made for it alone: its material, and its painted skin.
-fn forget(shown: &Shown, images: &mut Assets<Image>, skins: &mut Assets<SkinMaterial>, hides: &mut Assets<RigMaterial>) {
+fn forget(shown: &Shown, images: &mut Assets<Image>, skins: &mut Assets<SkinMaterial>, hides: &mut Assets<RigMaterial>, dressing: &mut Dressing) {
     if let Some(model) = &shown.model {
-        hides.remove(&model.material);
+        match &model.hide {
+            Hide::Coat(material) => {
+                hides.remove(material);
+            }
+            Hide::Person(person) => {
+                dressing.materials.remove(&person.material);
+                dressing.meshes.remove(&person.mesh);
+                dressing.binds.remove(&person.binds);
+            }
+        }
         return;
     }
     if shown.painting.is_none() {
@@ -149,17 +160,13 @@ const DRAWN_WITHIN: f32 = 96.0;
 
 pub struct CreaturesPlugin;
 
-/// The gate retains its eye fixture's CPU pixels after their upload to the GPU. Other
-/// skins give up their pixels as usual, so normal play pays no memory cost for the check.
-#[derive(Resource)]
-pub(crate) struct InspectEyes;
-
 impl Plugin for CreaturesPlugin {
     fn build(&self, app: &mut App) {
         load_shader_library!(app, "creature_light.wgsl");
         embedded_asset!(app, "creature_skin.wgsl");
         embedded_asset!(app, "creature_rig.wgsl");
-        app.add_plugins((MaterialPlugin::<SkinMaterial>::default(), MaterialPlugin::<RigMaterial>::default()))
+        embedded_asset!(app, "person.wgsl");
+        app.add_plugins((MaterialPlugin::<SkinMaterial>::default(), MaterialPlugin::<RigMaterial>::default(), MaterialPlugin::<PersonMaterial>::default()))
             .init_resource::<Rigs>()
             .init_resource::<Creatures>()
             .add_systems(Update, show.in_set(ShowCreatures).run_if(in_state(Screen::InGame)))
@@ -269,16 +276,46 @@ impl Watched {
 
 /// A creature drawn as a model (`creature_rig`): its bones, and what moves them.
 struct Model {
-    /// Its file's name.
-    name: String,
+    rig: std::sync::Arc<voxmar_engine::creature::rig::Rig>,
+    moves: std::sync::Arc<anim::Moves>,
     bones: Vec<Entity>,
-    material: Handle<RigMaterial>,
+    hide: Hide,
     animator: Animator,
+    /// How much larger than it was modelled it is drawn.
+    size: f32,
     /// How far its body is turned from the way it faces to the way it goes, radians: one
     /// that circles its quarry walks round it with its head turned to it.
     drift: f32,
     /// How far back from the eye it is drawn, blocks along the ground (`stand_off`).
     back: Vec3,
+}
+
+/// What a model is drawn with: its kind's body in a coat, or a person of their own.
+enum Hide {
+    Coat(Handle<RigMaterial>),
+    Person(Box<Person>),
+}
+
+/// A villager as drawn (`people`): what was made for them alone, what they do where they
+/// stand, and what is in their hand.
+struct Person {
+    material: Handle<PersonMaterial>,
+    mesh: Handle<Mesh>,
+    binds: Handle<SkinnedMeshInverseBindposes>,
+    build: voxmar_engine::creature::people::Build,
+    life: Life,
+    /// What they go about with, what is in their hand now, and its body.
+    carries: Option<String>,
+    tool: Option<(String, Entity)>,
+}
+
+/// What people are made with, and the assets that takes.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct Dressing<'w> {
+    wardrobe: ResMut<'w, Wardrobe>,
+    materials: ResMut<'w, Assets<PersonMaterial>>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    binds: ResMut<'w, Assets<SkinnedMeshInverseBindposes>>,
 }
 
 /// Where one foot is held (`Shown::holds`).
@@ -682,50 +719,15 @@ impl Creatures {
         self.shown.values().filter(|s| s.dying.is_none()).map(|s| &s.view)
     }
 
-    /// The gate checks both eyes in the actual painted skin worn by a summoned shambler.
-    /// None means its body or asynchronous skin has not reached the client yet.
-    pub(crate) fn front_eyes(&self, launch: &Launch, images: &Assets<Image>) -> Option<Result<String, String>> {
-        let species = launch.content.creatures.find("base:shambler")?;
-        let shown = self.shown.values().find(|s| s.view.species == species && s.dying.is_none())?;
-        if shown.painting.is_some() {
-            return None;
-        }
-        let image = images.get(&shown.skin)?;
-        let pixels = image.data.as_ref()?;
-        let body = self.bodies.get(&species)?;
-        let head = shown.joints.iter().map(|(_, p)| p).find(|p| p.role == creature::Role::Head)?;
-        let def = &launch.content.creatures.get(species).def.body;
-        let Some(radius) = def.skin.eye.map(|r| r * def.scale) else {
-            return Some(Err("the front-eye fixture has no skin.eye radius".into()));
-        };
-        let [w, h, d] = body.dims.map(|n| n as usize);
-        let mut eyes = [[0usize; 3]; 2];
-        for (side, counts) in eyes.iter_mut().enumerate() {
-            let sign = if side == 0 { -1.0 } else { 1.0 };
-            let eye = Vec3::new(sign * head.size.x * 0.24, head.size.y * 0.1, -head.size.z * 0.5);
-            for z in 0..d {
-                for y in 0..h {
-                    for x in 0..w {
-                        let at = body.origin + (Vec3::new(x as f32, y as f32, z as f32) + 0.5) / skin::TEXELS;
-                        let local = head.rest.inverse() * (at - head.centre);
-                        let delta = (local - eye).abs();
-                        if delta.x > radius || delta.y > radius || delta.z > 1.0 / skin::TEXELS {
-                            continue;
-                        }
-                        let at = ((z * h + y) * w + x) * 4;
-                        let c = &pixels[at..at + 4];
-                        if c[3] == 0 {
-                            continue;
-                        }
-                        counts[0] += usize::from(c[..3].iter().all(|&v| v > 170) && c[0].abs_diff(c[2]) < 8);
-                        counts[1] += usize::from(c[1] > 140 && c[1] > c[0] && c[2] < 130);
-                        counts[2] += usize::from(c[..3].iter().all(|&v| v < 30));
-                    }
-                }
-            }
-        }
-        let detail = format!("sclera/catchlight, iris, pupil texels on each front eye: {eyes:?}");
-        Some(if eyes.iter().all(|counts| counts.iter().all(|&n| n > 0)) { Ok(detail) } else { Err(detail) })
+    /// Whether the monster in a person's shape summoned to be looked at (`people`) is drawn
+    /// as one: its own body on the people's skeleton. None until it is shown.
+    pub(crate) fn dressed(&self, launch: &Launch, name: &str) -> Option<Result<String, String>> {
+        let species = launch.content.creatures.find(name)?;
+        let shown = self.shown.values().find(|s| s.view.species == species)?;
+        Some(match &shown.model {
+            Some(Model { hide: Hide::Person(_), rig, .. }) => Ok(format!("{name} is drawn as a person: {} bones, {} triangles", rig.bones.len(), rig.mesh.indices.len() / 3)),
+            _ => Err(format!("{name} is not drawn as a person")),
+        })
     }
 
     /// The box a creature is drawn in, by its species' size and its own scale.
@@ -864,7 +866,7 @@ pub(crate) fn species_body(model: &creature::Model, parts: &[Part], meshes: &mut
 
 /// Paints an individual's skin through its species' body volume, off the main thread, so
 /// a herd coming into view never holds a frame: the body shows once its skin is ready.
-pub(crate) fn paint_skin(def: creature::BodyDef, parts: Vec<Part>, body: &SpeciesBody, seed: u32, inspect: bool) -> Task<Image> {
+pub(crate) fn paint_skin(def: creature::BodyDef, parts: Vec<Part>, body: &SpeciesBody, seed: u32) -> Task<Image> {
     let (shape, origin, dims) = (body.shape.clone(), body.origin, body.dims);
     AsyncComputeTaskPool::get().spawn(async move {
         let shell = shape.cell * 0.75 + 1.5 / skin::TEXELS;
@@ -872,8 +874,7 @@ pub(crate) fn paint_skin(def: creature::BodyDef, parts: Vec<Part>, body: &Specie
         let pixels = skin::paint_volume(&def, &parts, seed, origin, dims, shell, |p| shape.nearest(p).map(|(i, _)| (i, shape.distance(p))));
         let [w, h, d] = dims;
         let extent = Extent3d { width: w, height: h, depth_or_array_layers: d };
-        let usage = if inspect { RenderAssetUsages::all() } else { RenderAssetUsages::RENDER_WORLD };
-        let mut image = Image::new(extent, TextureDimension::D3, pixels, TextureFormat::Rgba8UnormSrgb, usage);
+        let mut image = Image::new(extent, TextureDimension::D3, pixels, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
         image.sampler = nearest();
         image
     })
@@ -884,7 +885,6 @@ pub(crate) fn paint_skin(def: creature::BodyDef, parts: Vec<Part>, body: &Specie
 struct Drawn<'w, 's> {
     visible: Query<'w, 's, &'static mut Visibility>,
     globals: Query<'w, 's, &'static GlobalTransform>,
-    inspect: Option<Res<'w, InspectEyes>>,
     /// How blows, strikes and deaths show (`combat_fx.ron`); without it, they show plainly.
     look: Option<Res<'w, crate::fight_fx::FightLook>>,
     /// How bodies walk, run, turn, stand about and flee (`creature_motion.ron`).
@@ -1137,11 +1137,10 @@ fn show(
     (air, lamps): (Res<crate::render::atmosphere::SharedAtmosphere>, Res<crate::render::lamps::Lamps>),
     player: Res<LocalPlayer>,
     mut creatures: ResMut<Creatures>,
-    mut meshes: ResMut<Assets<Mesh>>,
+    mut dressing: Dressing,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     (mut skins, mut hides, mut rigs): (ResMut<Assets<SkinMaterial>>, ResMut<Assets<RigMaterial>>, ResMut<Rigs>),
-    mut binds: ResMut<Assets<SkinnedMeshInverseBindposes>>,
     mut transforms: Query<&mut Transform>,
     mut looks: Query<&mut MeshMaterial3d<StandardMaterial>>,
     mut drawn: Drawn,
@@ -1157,7 +1156,7 @@ fn show(
         .heart
         .get_or_insert_with(|| {
             let image = images.add(heart_image());
-            let mesh = meshes.add(part_mesh(&whole((1, 1)), (1, 1)));
+            let mesh = dressing.meshes.add(part_mesh(&whole((1, 1)), (1, 1)));
             // A body's pipeline: a skinned box with a one-texel skin.
             let cube = BodyMesh {
                 positions: FACES.iter().flat_map(|f| [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|(a, b)| (f.normal * 0.5 + f.u * a + f.v * b).to_array())).collect(),
@@ -1169,14 +1168,14 @@ fn show(
             };
             let pixel = Image::new(Extent3d { width: 1, height: 1, depth_or_array_layers: 1 }, TextureDimension::D3, vec![255; 4], TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
             let body = skins.add(SkinMaterial { base: StandardMaterial { unlit: true, ..default() }, extension: CreatureSkin { skin: images.add(pixel), frame: SkinFrame { origin: Vec4::new(-1.0, -1.0, -1.0, skin::TEXELS), size: Vec4::splat(2.0) }, atmosphere: atmosphere.clone(), light: BodyLight::new(15, 0, false) } });
-            let warm_binds = binds.add(SkinnedMeshInverseBindposes::from(vec![Mat4::IDENTITY]));
-            crate::render::warm::warm_skinned(&mut commands, meshes.add(body_mesh(&cube)), body, warm_binds.clone(), DespawnOnExit(Screen::InGame));
+            let warm_binds = dressing.binds.add(SkinnedMeshInverseBindposes::from(vec![Mat4::IDENTITY]));
+            crate::render::warm::warm_skinned(&mut commands, dressing.meshes.add(body_mesh(&cube)), body, warm_binds.clone(), DespawnOnExit(Screen::InGame));
             // And a modelled body's, whose mesh has a skin laid flat in place of its rest.
             let mut flat = body_mesh(&cube);
             flat.remove_attribute(Mesh::ATTRIBUTE_COLOR);
             flat.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.5f32, 0.5]; 24]);
             let hide = hides.add(rig_material(image.clone(), &atmosphere));
-            crate::render::warm::warm_skinned(&mut commands, meshes.add(flat), hide, warm_binds, DespawnOnExit(Screen::InGame));
+            crate::render::warm::warm_skinned(&mut commands, dressing.meshes.add(flat), hide, warm_binds, DespawnOnExit(Screen::InGame));
             let heart = |colour: Color| StandardMaterial { base_color: colour, base_color_texture: Some(image.clone()), alpha_mode: AlphaMode::Mask(0.5), unlit: true, ..default() };
             let full = materials.add(heart(Color::srgb(0.95, 0.16, 0.24)));
             let empty = materials.add(heart(Color::srgb(0.3, 0.27, 0.3)));
@@ -1207,7 +1206,7 @@ fn show(
             Some(shown) => {
                 despawn(&mut commands, shown);
                 if let Some(shown) = creatures.shown.remove(&gone.id) {
-                    forget(&shown, &mut images, &mut skins, &mut hides);
+                    forget(&shown, &mut images, &mut skins, &mut hides, &mut dressing);
                 }
             }
             // Never shown here (it died out of sight): nothing to cry.
@@ -1222,7 +1221,12 @@ fn show(
         }
     }
     for (id, bark) in creatures.barks_heard() {
-        if let Some(shown) = creatures.shown.get(&id) {
+        if let Some(shown) = creatures.shown.get_mut(&id) {
+            if bark == creature::Bark::Greet
+                && let Some(Model { hide: Hide::Person(person), .. }) = shown.model.as_mut()
+            {
+                person.life.greets();
+            }
             sounds.push(sound(Sound::of_bark(bark), id, &shown.view, shown.position, 0.0));
         }
     }
@@ -1254,11 +1258,9 @@ fn show(
             let scale = shown.view.scale;
             shown.flinch_size = crate::fight_fx::flinch_size(&look.hit.weigh, (def.body.size.0 * scale, def.body.size.1 * scale), share);
             let size = shown.flinch_size;
-            if let Some(model) = shown.model.as_mut()
-                && let Some(rig) = rigs.get(&model.name)
-            {
+            if let Some(model) = shown.model.as_mut() {
                 let left = Quat::from_rotation_y(shown.yaw + model.drift) * Vec3::NEG_X;
-                model.animator.struck(&rig.moves, left.dot(shown.flinch_away) < 0.0, size);
+                model.animator.struck(&model.moves, left.dot(shown.flinch_away) < 0.0, size);
             }
             if creatures.watch == Some(id) {
                 creatures.watched.flinch_size = size;
@@ -1283,7 +1285,7 @@ fn show(
                     Pose::Resting => Some(Sound::Rest),
                     Pose::Attacking => Some(Sound::Attack),
                     Pose::Warning => Some(Sound::Warn),
-                    Pose::Idle | Pose::Crouched => None,
+                    Pose::Idle | Pose::Crouched | Pose::Working | Pose::Talking => None,
                 };
                 if let Some(kind) = kind {
                     sounds.push(sound(kind, view.id, &view, shown.position, 0.0));
@@ -1355,18 +1357,31 @@ fn show(
         let traits = voxmar_engine::genes::express(genes, &voxmar_engine::genes::unpack(genes, &view.genes));
         let entity = commands.spawn((Transform::from_translation(view.position), Visibility::default(), DespawnOnExit(Screen::InGame))).id();
         let modelled = species.def.body.rig.as_ref().and_then(|name| Some((name, rigs.get_mut(name)?)));
-        let (body, joints, model, material, painting, skin) = if let Some((name, rig)) = modelled {
-            let (mesh, inverse_bindposes) = rig.drawn(&mut meshes, &mut binds);
+        let person = species.def.body.person.as_ref().and_then(|kind| Some((kind, dressing.wardrobe.people.villager(kind, &species.def.body.colours, &traits, view.seed)?)));
+        let (body, joints, model, material, painting, skin) = if let Some((kind, look)) = person {
+            let made = dressing.wardrobe.dress(&look, &mut dressing.meshes, &mut dressing.binds);
+            let material = dressing.wardrobe.material(&look, &mut images, &atmosphere);
+            let material = dressing.materials.add(material);
+            let bones: Vec<Entity> = made.rig.bones.iter().map(|_| commands.spawn((Transform::default(), ChildOf(entity))).id()).collect();
+            let skinned = SkinnedMesh { inverse_bindposes: made.binds.clone(), joints: bones.clone() };
+            let body = commands.spawn((Mesh3d(made.mesh.clone()), MeshMaterial3d(material.clone()), skinned, Transform::default(), Visibility::default(), ChildOf(entity))).id();
+            let def = &dressing.wardrobe.people.kinds[kind];
+            let life = Life::new(&made.rig, &def.works, view.seed);
+            let hide = Hide::Person(Box::new(Person { material, mesh: made.mesh, binds: made.binds, build: look.build, life, carries: def.holds.clone(), tool: None }));
+            let animator = Animator::new(&made.rig, &made.moves, view.seed, false);
+            (body, Vec::new(), Some(Model { rig: made.rig, moves: made.moves, bones, hide, animator, size: made.size * species.def.body.scale, drift: 0.0, back: Vec3::ZERO }), Handle::default(), None, Handle::default())
+        } else if let Some((_, rig)) = modelled {
+            let (mesh, inverse_bindposes) = rig.drawn(&mut dressing.meshes, &mut dressing.binds);
             let worn = rig.worn(Coat::new(&species.def.body.colours, &traits, view.seed), &mut images);
             let material = hides.add(rig_material(worn, &atmosphere));
             let bones: Vec<Entity> = rig.rig.bones.iter().map(|_| commands.spawn((Transform::default(), ChildOf(entity))).id()).collect();
             let skinned = SkinnedMesh { inverse_bindposes, joints: bones.clone() };
             let body = commands.spawn((Mesh3d(mesh), MeshMaterial3d(material.clone()), skinned, Transform::default(), Visibility::default(), ChildOf(entity))).id();
             let animator = Animator::new(&rig.rig, &rig.moves, view.seed, view.young);
-            (body, Vec::new(), Some(Model { name: name.clone(), bones, material, animator, drift: 0.0, back: Vec3::ZERO }), Handle::default(), None, Handle::default())
+            (body, Vec::new(), Some(Model { rig: rig.rig.clone(), moves: rig.moves.clone(), bones, hide: Hide::Coat(material), animator, size: species.def.body.rig_scale, drift: 0.0, back: Vec3::ZERO }), Handle::default(), None, Handle::default())
         } else {
-            let body = creatures.bodies.entry(view.species).or_insert_with(|| species_body(&species.def.body.model, &species.parts, &mut meshes, &mut binds));
-            let painting = Some(paint_skin(species.def.body.with(&traits), species.parts.clone(), body, view.seed, drawn.inspect.is_some() && species.def.name == "base:shambler"));
+            let body = creatures.bodies.entry(view.species).or_insert_with(|| species_body(&species.def.body.model, &species.parts, &mut dressing.meshes, &mut dressing.binds));
+            let painting = Some(paint_skin(species.def.body.with(&traits), species.parts.clone(), body, view.seed));
             let skin = creatures.blank.get_or_insert_with(|| images.add(blank_skin())).clone();
             let size = Vec3::from_array(body.dims.map(|n| n as f32)) / skin::TEXELS;
             let frame = SkinFrame { origin: body.origin.extend(skin::TEXELS), size: size.extend(0.0) };
@@ -1647,7 +1662,7 @@ fn show(
             Pose::Resting => (0.35, 0.18),
             Pose::Crouched => (0.1, 0.25),
             Pose::Attacking => (0.3, 0.05),
-            Pose::Idle => (0.0, 0.0),
+            Pose::Idle | Pose::Working | Pose::Talking => (0.0, 0.0),
             // Warning a player off: its kind's stance (`creature::Warn`), rearing included.
             Pose::Warning => registry.get(shown.view.species).def.warn.map_or((0.0, 0.0), |w| (w.stance.nod, w.stance.crouch)),
         };
@@ -1723,14 +1738,14 @@ fn show(
         let mut root = if let Some(model) = shown.model.as_mut() {
             let want = if speed > 0.4 && shown.coiling.is_none() && shown.striking.is_none() && shown.dying.is_none() { drift(shown.view.velocity, shown.yaw) } else { 0.0 };
             model.drift += (want - model.drift) * (7.0 * dt).min(1.0);
-            let full = scale * def.body.rig_scale;
-            if let Some(rig) = rigs.get(&model.name).filter(|_| shown.dying.is_none()) {
-                let mesh = &rig.rig.mesh;
+            let full = scale * model.size;
+            if shown.dying.is_none() {
+                let mesh = &model.rig.mesh;
                 let facing = Quat::from_rotation_y(shown.yaw + model.drift) * Vec3::NEG_Z;
                 let back = stand_off(eye - shown.position, facing, -mesh.min.z * full, def.body.size.0 * scale * 0.5, height);
                 model.back += (back - model.back) * (12.0 * dt).min(1.0);
             }
-            Transform::from_translation(shown.position + model.back).with_rotation(Quat::from_rotation_y(shown.yaw + model.drift) * Quat::from_rotation_z(lean)).with_scale(Vec3::splat(scale * def.body.rig_scale))
+            Transform::from_translation(shown.position + model.back).with_rotation(Quat::from_rotation_y(shown.yaw + model.drift) * Quat::from_rotation_z(lean)).with_scale(Vec3::splat(full))
         } else {
             Transform::from_translation(shown.position + Vec3::Y * height * (bob - shown.crouch - stance.crouch))
                 .with_rotation(Quat::from_rotation_y(shown.yaw + stance.twist) * Quat::from_rotation_x(rear * REAR + pitch) * Quat::from_rotation_z(lean + shift))
@@ -1825,7 +1840,7 @@ fn show(
                 shown.drawn_at = Some(at);
             }
             let feet: Vec<(Entity, Vec3)> = match &shown.model {
-                Some(model) => rigs.get(&model.name).map(|rig| rig.rig.legs.iter().map(|leg| (model.bones[leg.toe], Vec3::ZERO)).collect()).unwrap_or_default(),
+                Some(model) => model.rig.legs.iter().map(|leg| (model.bones[leg.toe], Vec3::ZERO)).collect(),
                 None => shown.joints.iter().map(|(joint, part)| (*joint, Vec3::new(0.0, -part.pivot.y, 0.0))).collect(),
             };
             shown.feet.resize(feet.len(), None);
@@ -1849,16 +1864,14 @@ fn show(
         }
         // A model's clips: what it does this frame, its feet held where they fall, and its
         // bones put where that has them.
-        if let Some(model) = shown.model.as_mut()
-            && let Some(rig) = rigs.get(&model.name)
-        {
+        if let Some(model) = shown.model.as_mut() {
             let facing = Quat::from_rotation_y(shown.yaw + model.drift) * Vec3::NEG_Z;
             let along = (shown.position - before).with_y(0.0).dot(facing);
             let way = shown.view.velocity.with_y(0.0).normalize_or_zero().dot(facing);
             let backing = way < -0.2;
             let hops = def.movement.style == Style::Hopper;
             let name = (shown.move_shown > 0).then(|| def.moves.get(shown.move_shown as usize - 1).map(|m| m.name.as_str())).flatten();
-            let blow = attack.and_then(|a| rig.moves.attack(name, a.style)).and_then(|clip| {
+            let blow = attack.and_then(|a| model.moves.attack(name, a.style)).and_then(|clip| {
                 let blow = match (coil, shown.striking) {
                     (Some(share), _) => anim::Blow::Winding(share),
                     (None, Some(since)) => anim::Blow::Struck { since, recovery },
@@ -1870,7 +1883,7 @@ fn show(
             let rise = if watching && shown.dying.is_none() { ((to_eye.y - height * 0.95) / to_eye.with_y(0.0).length().max(0.5)).atan().clamp(-0.6, 0.5) } else { 0.0 };
             let frame = anim::Frame {
                 dt,
-                scale: scale * def.body.rig_scale,
+                scale: scale * model.size,
                 pace: if backing { -speed } else { speed },
                 went: if dt > 0.0 { along } else { 0.0 },
                 rise: if shown.dying.is_none() { shown.view.velocity.y } else { 0.0 },
@@ -1888,15 +1901,44 @@ fn show(
                 falls_left: shown.fall_side >= 0.0,
                 look: ((shown.look - model.drift).clamp(-1.35, 1.35), rise),
                 glad: shown.view.kept && shown.view.owner.is_some() && shown.view.owner == me && to_eye.length() < 6.0,
+                ..default()
             };
-            model.animator.frame(&rig.rig, &rig.moves, &frame);
+            let mut frame = frame;
+            if let Hide::Person(person) = &mut model.hide {
+                let busy = shown.dying.is_some() || shown.view.pose == Pose::Attacking || shown.coiling.is_some() || shown.striking.is_some();
+                let life = if busy { default() } else { person.life.frame(&world, shown.view.pose, shown.view.position, speed > 0.25, now, dt) };
+                (frame.act, frame.over, frame.talks) = (life.act.map(|clip| (clip, None)), life.over.map(|clip| (clip, None)), life.talks);
+                // In bed they lie where the bed is; at the anvil they face it.
+                if let Some(yaw) = life.yaw {
+                    let turn = Quat::from_rotation_y(yaw);
+                    root.rotation = turn;
+                    if let Some(at) = life.at {
+                        root.translation = at;
+                    }
+                }
+                let hold = life.act.or(life.over).and_then(|clip| model.rig.clips[clip].meta.hold.clone()).or_else(|| person.carries.clone().filter(|_| !matches!(shown.view.pose, Pose::Resting) && life.act.is_none_or(|a| !model.rig.clips[a].meta.busy)));
+                if person.tool.as_ref().map(|(name, _)| name) != hold.as_ref() {
+                    if let Some((_, entity)) = person.tool.take() {
+                        commands.entity(entity).despawn();
+                    }
+                    if let Some(name) = hold.filter(|_| shown.dying.is_none())
+                        && let Some(mesh) = dressing.wardrobe.tool(&name, &person.build, &mut dressing.meshes)
+                    {
+                        let skinned = SkinnedMesh { inverse_bindposes: person.binds.clone(), joints: model.bones.clone() };
+                        let tool = commands.spawn((Mesh3d(mesh), MeshMaterial3d(person.material.clone()), skinned, Transform::default(), Visibility::default(), ChildOf(shown.body))).id();
+                        person.tool = Some((name, tool));
+                    }
+                }
+            }
+            let frame = frame;
+            model.animator.frame(&model.rig, &model.moves, &frame);
             if watched {
                 for (leg, planted) in shown.planted.iter_mut().enumerate() {
-                    *planted = model.animator.down(&rig.rig, leg);
+                    *planted = model.animator.down(&model.rig, leg);
                 }
             }
             if dt > 0.0 && !hops && shown.dying.is_none() && shown.position.distance(eye) < PLANTED_WITHIN {
-                model.animator.plant(&rig.rig, &root, dt);
+                model.animator.plant(&model.rig, &root, dt);
             }
             for (bone, at) in model.bones.iter().zip(&model.animator.placed) {
                 if let Ok(mut transform) = transforms.get_mut(*bone) {
@@ -1914,7 +1956,7 @@ fn show(
             let middle = shown.position + shown.model.as_ref().map_or(Vec3::ZERO, |m| m.back) + Vec3::Y * height * 0.5;
             // (A model's eyelids grow as they shut: no stretching of its body.)
             let bones = shown.model.iter().flat_map(|m| m.bones.iter().zip(&m.animator.placed).filter(|(_, at)| (at.size - 1.0).abs() < 1e-3).map(|(bone, _)| *bone));
-            let full = scale * if modelled { def.body.rig_scale } else { 1.0 };
+            let full = scale * shown.model.as_ref().map_or(1.0, |m| m.size);
             for joint in shown.joints.iter().map(|(joint, _)| *joint).chain(bones) {
                 if let Ok(global) = drawn.globals.get(joint) {
                     let (s, _, t) = global.to_scale_rotation_translation();
@@ -1973,13 +2015,13 @@ fn show(
         }
         // Never drawn around the eye: inside a body only its inside shows, so a body the eye
         // is inside is hidden.
-        let around_eye = match shown.model.as_ref().and_then(|model| Some((model, rigs.get(&model.name)?))) {
+        let around_eye = match shown.model.as_ref() {
             // A model's own skin, as it is posed, if the eye is near enough to be in it.
-            Some((model, rig)) => {
+            Some(model) => {
                 let local = root.rotation.inverse() * (eye - root.translation) / root.scale.x.max(1e-3);
-                local.length() < rig.rig.mesh.max.abs().max(rig.rig.mesh.min.abs()).length() && {
+                local.length() < model.rig.mesh.max.abs().max(model.rig.mesh.min.abs()).length() && {
                     let globals: Vec<_> = model.animator.placed.iter().map(|at| at.affine()).collect();
-                    voxmar_engine::creature::rig::contains(&rig.rig, &globals, local)
+                    voxmar_engine::creature::rig::contains(&model.rig, &globals, local)
                 }
             }
             None => !far && to_eye.length_squared() < (height * 2.0 + 4.0).powi(2) && eye_inside(&registry.get(shown.view.species).parts, eye, shown.position, shown.yaw, scale, height, shown.dying.is_some()),
@@ -2100,10 +2142,23 @@ fn show(
             // No two of a herd quite alike: a little lighter or darker, warmer or cooler.
             let (tone, warmth) = (creature::unit_from(creature::mix(shown.view.seed as u64, 31)) - 0.5, creature::unit_from(creature::mix(shown.view.seed as u64, 32)) - 0.5);
             light.tint = Vec4::new(1.0 + tone * 0.14 + warmth * 0.06, 1.0 + tone * 0.14, 1.0 + tone * 0.14 - warmth * 0.06, 1.0);
-            if hides.get(&model.material).is_some_and(|m| m.extension.light != light)
-                && let Some(mut material) = hides.get_mut(&model.material)
-            {
-                material.extension.light = light;
+            match &model.hide {
+                Hide::Coat(handle) => {
+                    if hides.get(handle).is_some_and(|m| m.extension.light != light)
+                        && let Some(mut material) = hides.get_mut(handle)
+                    {
+                        material.extension.light = light;
+                    }
+                }
+                Hide::Person(person) => {
+                    // Their dyes make no two alike already.
+                    light.tint = Vec4::ONE;
+                    if dressing.materials.get(&person.material).is_some_and(|m| m.extension.light != light)
+                        && let Some(mut material) = dressing.materials.get_mut(&person.material)
+                    {
+                        material.extension.light = light;
+                    }
+                }
             }
         } else if skins.get(&shown.material).is_some_and(|m| m.extension.light != light)
             && let Some(mut material) = skins.get_mut(&shown.material)
@@ -2120,7 +2175,7 @@ fn show(
             let tip = registry.get(shown.view.species).def.death.fall;
             creatures.falls.push(Fall { strayed: shown.death_strayed, around_eye: shown.death_around_eye, spread: shown.death_spread, scale: shown.death_scale, samples: shown.death_samples, joints: shown.joints.len().max(shown.model.as_ref().map_or(0, |m| m.bones.len())) as u32, slowest: shown.death_slowest, tip });
             despawn(&mut commands, &shown);
-            forget(&shown, &mut images, &mut skins, &mut hides);
+            forget(&shown, &mut images, &mut skins, &mut hides, &mut dressing);
         }
     }
 }

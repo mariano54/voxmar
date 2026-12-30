@@ -21,6 +21,7 @@ use crate::net::Net;
 use crate::player::{LocalPlayer, UiState};
 use crate::session::Launch;
 use crate::settings::Settings;
+use crate::ui::presence::{Presence, Wanted};
 use crate::ui::skin::{PX, Piece};
 use crate::ui::widgets::{
     ACCENT, BODY, ButtonStyle, ERROR, GOLD, MUTED, Meter, SCRIM, SOFT, ScrollList, TEXT, UiFont, panel, screen, set_meter, shadowed, space, spawn_button,
@@ -31,9 +32,9 @@ pub struct PrayersPlugin;
 
 impl Plugin for PrayersPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PrayerBook>().add_systems(PostStartup, spawn_book).add_systems(
+        app.init_resource::<PrayerBook>().add_systems(PostStartup, spawn_book).add_systems(Update, open_and_close.in_set(super::screens::ScreenSystems).run_if(in_state(Screen::InGame))).add_systems(
             Update,
-            (open_and_close, show_book, pick, draw_rows, draw_points, draw_strip).chain().after(crate::ui::prune::PruneWakeSystems).run_if(in_state(Screen::InGame)),
+            (pick, draw_rows, draw_points, draw_strip).chain().after(crate::ui::presence::PresenceSystems).run_if(in_state(Screen::InGame)),
         );
         app.add_systems(OnExit(Screen::InGame), |mut book: ResMut<PrayerBook>| book.0 = false);
     }
@@ -70,7 +71,7 @@ struct StripNames;
 
 const WIDTH: f32 = 540.0 * PX;
 /// How tall the list of prayers is before it scrolls: five or six rows.
-const LIST_HEIGHT: f32 = 170.0 * PX;
+const LIST_HEIGHT: f32 = 122.0 * PX;
 /// The column at a row's right: Magic level, drain and quick key.
 const SIDE: f32 = 64.0 * PX;
 /// Room for the meter's label.
@@ -95,7 +96,7 @@ pub fn spawn_strip(parent: &mut ChildSpawnerCommands, font: &Handle<Font>, width
     };
     parent.spawn((PrayerStrip, strip)).with_children(|strip| {
         strip.spawn((Node { width: Val::Px(width * 0.4), flex_shrink: 0.0, ..default() },)).with_children(|cell| {
-            spawn_meter(cell, font, Piece::Bar, Val::Percent(100.0), StripMeter);
+            spawn_meter(cell, font, Piece::BarMagic, Val::Percent(100.0), StripMeter);
         });
         strip.spawn((Node { flex_grow: 1.0, min_width: Val::ZERO, ..default() }, shadowed(font, "", BODY, ACCENT), StripNames));
     });
@@ -103,12 +104,12 @@ pub fn spawn_strip(parent: &mut ChildSpawnerCommands, font: &Handle<Font>, width
 
 fn spawn_book(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
-    commands.spawn((BookScreen, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Prayers), screen(SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
+    commands.spawn((BookScreen, Presence::new(Wanted::Prayers), screen(SCRIM), GlobalZIndex(1))).with_children(|root| {
         root.spawn(panel(WIDTH)).with_children(|card| {
             spawn_heading(card, font, "screen.prayers");
             card.spawn(Node { column_gap: Val::Px(space::INNER), align_items: AlignItems::Center, margin: UiRect::bottom(Val::Px(space::GAP)), ..default() }).with_children(|row| {
                 row.spawn((Node { width: Val::Px(LABEL), flex_shrink: 0.0, ..default() }, Localized("prayers.points"), text(font, "", BODY, MUTED), TextLayout::no_wrap()));
-                spawn_meter(row, font, Piece::Bar, Val::Percent(100.0), BookMeter);
+                spawn_meter(row, font, Piece::BarMagic, Val::Percent(100.0), BookMeter);
             });
             let list = Node {
                 flex_direction: FlexDirection::Column,
@@ -118,7 +119,7 @@ fn spawn_book(mut commands: Commands, font: Res<UiFont>) {
                 overflow: Overflow::scroll_y(),
                 ..default()
             };
-            let list = card.spawn((BookList, ScrollList, list, Piece::Well.image())).id();
+            let list = card.spawn((BookList, ScrollList, list, Piece::Tray.image())).id();
             spawn_scroll_more(card, font, list);
             spawn_rule(card, space::GAP);
             card.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), ..default() }).with_children(|foot| {
@@ -150,12 +151,6 @@ fn open_and_close(
     }
     if back.iter().any(|i| *i == Interaction::Pressed) {
         book.0 = false;
-    }
-}
-
-fn show_book(ui: Res<UiState>, book: Res<PrayerBook>, mut root: Query<&mut Visibility, (With<BookScreen>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>) {
-    if let Ok(mut visibility) = root.single_mut() {
-        visibility.set_if_neq(if ui.character_open && book.0 && !ui.recipes_open { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
@@ -264,12 +259,13 @@ fn draw_rows(
                 display: Display::Grid,
                 grid_template_columns: vec![GridTrack::flex(1.0), GridTrack::px(SIDE)],
                 column_gap: Val::Px(space::GAP),
-                align_items: AlignItems::Start,
-                padding: UiRect::all(Val::Px(space::HAIR)),
+                align_items: AlignItems::Center,
+                padding: UiRect::axes(Val::Px(space::GAP), Val::Px(space::INNER)),
                 flex_shrink: 0.0,
                 ..default()
             };
-            list.spawn((Button, crate::ui::widgets::HoverLight, BookRow(id), row)).with_children(|row| {
+            let piece = if on { Piece::SlotReady } else { Piece::Slot };
+            list.spawn((Button, crate::ui::widgets::HoverLight, BookRow(id), row, piece.image())).with_children(|row| {
                 row.spawn(Node { flex_direction: FlexDirection::Column, min_width: Val::ZERO, ..default() }).with_children(|words| {
                     words.spawn(shadowed(font, locale.prayer(&def.name), BODY, name_color));
                     words.spawn(text(font, describe(&locale, prayers, def), BODY, words_color));

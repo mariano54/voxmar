@@ -64,7 +64,7 @@ impl Tips {
 pub struct HeldTip(pub String);
 
 #[derive(Component)]
-struct TipPlate;
+pub(super) struct TipPlate;
 #[derive(Component)]
 struct TipCorner;
 #[derive(Component)]

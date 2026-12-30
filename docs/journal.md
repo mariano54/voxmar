@@ -2,7 +2,8 @@
 
 Oct 7, 2026. What the server records for the journal screen (Mariano's draft 21): every kind
 of thing a player can discover, each entry seen, studied or mastered. The interface draws
-the screen from it; anything not found shows as an outline.
+the screen from it; anything not found shows as a shape in ink. Creatures' pictures are drawn from their own
+bodies (`client/src/portraits.rs`, docs/ui.md), so a mod's have theirs too.
 
 ## Shape
 

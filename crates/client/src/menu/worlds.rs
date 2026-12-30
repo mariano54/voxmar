@@ -1,12 +1,16 @@
 //! Singleplayer: the saved worlds, most recently played first, to play, create or delete.
+//! One that cannot be read stays in the list, saying what can be done about it.
 
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
 
 use bevy::prelude::*;
 use voxmar_server::ServerConfig;
-use voxmar_server::save::{GameMode, WorldMeta, WorldSave, list_worlds, unix_time};
+use voxmar_server::save::{GameMode, ListedWorld, list_worlds, unix_time};
 
 use crate::lang::{Locale, Localized};
+use crate::ui::motion::Arrive;
 use crate::ui::skin::{PX, Piece};
 use crate::ui::widgets::{
     BODY, ButtonStyle, Disabled, ERROR, GOLD, MUTED, Pressed, SCRIM, SOFT, ScrollList, TEXT, UiFont, button_row, panel, screen,
@@ -33,7 +37,7 @@ pub fn worlds_dir() -> Option<PathBuf> {
 
 #[derive(Resource)]
 struct WorldList {
-    worlds: Vec<(WorldSave, WorldMeta)>,
+    worlds: Vec<ListedWorld>,
     selected: Option<usize>,
     /// Asking whether to delete the selected world.
     confirming: bool,
@@ -43,9 +47,17 @@ struct WorldList {
     open: bool,
 }
 
+impl WorldList {
+    fn chosen(&self) -> Option<&ListedWorld> {
+        self.worlds.get(self.selected?)
+    }
+}
+
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Action {
     Play,
+    /// Shows a damaged world's files, in Play's place.
+    Folder,
     Create,
     Delete,
     Back,
@@ -64,13 +76,16 @@ struct Confirmation(bool);
 struct ConfirmText;
 #[derive(Component)]
 struct ErrorText;
+/// What can be done about the selected world when it is damaged.
+#[derive(Component)]
+struct Help;
 
 fn spawn(mut commands: Commands, font: Res<UiFont>, locale: Res<Locale>, mut notice: ResMut<Notice>) {
     let font = &font.0;
     let worlds = worlds_dir().map(|dir| list_worlds(&dir)).unwrap_or_default();
     let selected = (!worlds.is_empty()).then_some(0);
     commands.spawn((DespawnOnExit(Screen::Worlds), screen(SCRIM))).with_children(|root| {
-        root.spawn(panel(340.0 * PX)).with_children(|panel| {
+        root.spawn((panel(340.0 * PX), Arrive::rise())).with_children(|panel| {
             spawn_heading(panel, font, "menu.singleplayer");
             let list = Node {
                 flex_direction: FlexDirection::Column,
@@ -81,6 +96,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, locale: Res<Locale>, mut not
                 ..default()
             };
             panel.spawn((Rows, ScrollList, list)).with_children(|list| spawn_rows(list, font, &locale, &worlds));
+            panel.spawn((Help, Node { margin: UiRect::bottom(Val::Px(space::GAP)), display: Display::None, ..default() }, text(font, "", BODY, SOFT)));
             let error = notice.0.take().unwrap_or_default();
             panel.spawn((ErrorText, Node { margin: UiRect::bottom(Val::Px(space::INNER)), ..default() }, text(font, error, BODY, ERROR)));
 
@@ -88,6 +104,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, locale: Res<Locale>, mut not
             panel.spawn((Confirmation(false), normal)).with_children(|column| {
                 column.spawn(button_row(0.0)).with_children(|row| {
                     spawn_button(row, font, "worlds.play", ButtonStyle::Primary, Action::Play);
+                    spawn_button(row, font, "worlds.open_folder", ButtonStyle::Primary, Action::Folder);
                     spawn_button(row, font, "worlds.create", ButtonStyle::Secondary, Action::Create);
                 });
                 column.spawn(button_row(4.0 * PX)).with_children(|row| {
@@ -108,14 +125,14 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, locale: Res<Locale>, mut not
     commands.insert_resource(WorldList { worlds, selected, confirming: false, last_click: None, open: false });
 }
 
-fn spawn_rows(list: &mut ChildSpawnerCommands, font: &Handle<Font>, locale: &Locale, worlds: &[(WorldSave, WorldMeta)]) {
+fn spawn_rows(list: &mut ChildSpawnerCommands, font: &Handle<Font>, locale: &Locale, worlds: &[ListedWorld]) {
     if worlds.is_empty() {
         let node = Node { padding: UiRect::vertical(Val::Px(space::OUTER)), justify_content: JustifyContent::Center, ..default() };
         list.spawn(node).with_child((Localized("worlds.none"), text(font, "", BODY, MUTED)));
         return;
     }
     let now = unix_time();
-    for (index, (_, meta)) in worlds.iter().enumerate() {
+    for (index, world) in worlds.iter().enumerate() {
         let node = Node {
             flex_direction: FlexDirection::Column,
             flex_shrink: 0.0,
@@ -123,20 +140,43 @@ fn spawn_rows(list: &mut ChildSpawnerCommands, font: &Handle<Font>, locale: &Loc
             padding: UiRect::axes(Val::Px(space::GAP), Val::Px(space::INNER)),
             ..default()
         };
-        let mode = locale.get(match meta.mode {
-            GameMode::Survival => "mode.survival",
-            GameMode::Creative => "mode.creative",
-        });
-        let details = locale.format("worlds.details", &[("mode", &mode), ("seed", &meta.seed), ("played", &ago(locale, meta.last_played, now))]);
+        let played = ago(locale, world.played, now);
+        let (details, color) = match &world.meta {
+            Ok(meta) => {
+                let mode = locale.get(match meta.mode {
+                    GameMode::Survival => "mode.survival",
+                    GameMode::Creative => "mode.creative",
+                });
+                (locale.format("worlds.details", &[("mode", &mode), ("seed", &meta.seed), ("played", &played)]), MUTED)
+            }
+            Err(_) => (locale.format("worlds.damaged", &[("played", &played)]), ERROR),
+        };
         list.spawn((Button, WorldRow(index), node, Piece::Button.image())).with_children(|row| {
-            row.spawn(shadowed(font, meta.name.clone(), BODY, TEXT));
-            row.spawn(text(font, details, BODY, MUTED));
+            row.spawn(shadowed(font, world.name(), BODY, TEXT));
+            row.spawn(text(font, details, BODY, color));
         });
     }
 }
 
+/// What to tell of a world that cannot be read, and what can be done.
+fn help(locale: &voxmar_engine::lang::Lang, error: &io::Error) -> String {
+    match error.kind() {
+        io::ErrorKind::InvalidData | io::ErrorKind::NotFound => locale.get("worlds.damaged_help").into(),
+        _ => locale.format("worlds.unreadable_help", &[("error", error)]),
+    }
+}
+
+/// Shows `folder` in the desktop's file manager.
+fn show_folder(folder: &Path) -> io::Result<()> {
+    let opener = if cfg!(target_os = "macos") { "open" } else if cfg!(windows) { "explorer" } else { "xdg-open" };
+    let mut child = std::process::Command::new(opener).arg(folder).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    // Waited for, so that it does not stay behind as a finished process of the game's.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 /// How long ago `then` was, in words.
-fn ago(locale: &voxmar_engine::lang::Lang, then: u64, now: u64) -> String {
+pub(super) fn ago(locale: &voxmar_engine::lang::Lang, then: u64, now: u64) -> String {
     const MINUTE: u64 = 60;
     const HOUR: u64 = 60 * MINUTE;
     const DAY: u64 = 24 * HOUR;
@@ -190,23 +230,28 @@ fn click(
     }
     let mut error = None;
     for action in actions {
-        let selected = list.selected.and_then(|i| list.worlds.get(i)).cloned();
+        let selected = list.chosen().map(|world| (world.save.dir().to_owned(), world.name(), world.meta.is_ok()));
         match (action, selected) {
-            (Action::Play, Some((save, _))) => {
-                let config = ServerConfig { world: Some(save.dir().to_owned()), ..ServerConfig::default() };
+            (Action::Play, Some((dir, _, true))) => {
+                let config = ServerConfig { world: Some(dir), ..ServerConfig::default() };
                 match launch.singleplayer(config) {
                     Ok(net) => session::play(&mut commands, &mut next, net),
-                    Err(e) => error = Some(e),
+                    Err(e) => error = Some(e.words(&locale)),
+                }
+            }
+            (Action::Folder, Some((dir, ..))) => {
+                if let Err(e) = show_folder(&dir) {
+                    error = Some(locale.format("worlds.folder_failed", &[("folder", &dir.display()), ("error", &e)]));
                 }
             }
             (Action::Create, _) => next.set(Screen::CreateWorld),
             (Action::Delete, Some(_)) => list.confirming = true,
             (Action::Back, _) => next.set(Screen::Title),
-            (Action::ConfirmDelete, Some((save, meta))) => {
+            (Action::ConfirmDelete, Some((dir, name, _))) => {
                 list.confirming = false;
-                match std::fs::remove_dir_all(save.dir()) {
+                match std::fs::remove_dir_all(&dir) {
                     Ok(()) => {
-                        info!("deleted world {} in {}", meta.name, save.dir().display());
+                        info!("deleted world {name} in {}", dir.display());
                         let index = list.selected.unwrap_or(0);
                         list.worlds.remove(index);
                         list.selected = (!list.worlds.is_empty()).then(|| index.min(list.worlds.len() - 1));
@@ -214,7 +259,7 @@ fn click(
                             commands.entity(entity).despawn_children().with_children(|rows| spawn_rows(rows, &font.0, &locale, &list.worlds));
                         }
                     }
-                    Err(e) => error = Some(locale.format("worlds.delete_failed", &[("world", &meta.name), ("error", &e)])),
+                    Err(e) => error = Some(locale.format("worlds.delete_failed", &[("world", &name), ("error", &e)])),
                 }
             }
             (Action::CancelDelete, _) => list.confirming = false,
@@ -228,16 +273,18 @@ fn click(
     }
 }
 
-/// Highlights the selected world, enables the buttons that need one, and swaps in the
-/// delete confirmation.
+/// Highlights the selected world, enables the buttons that need one, says what can be done
+/// about a damaged one, and swaps in the delete confirmation.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn show_state(
     mut commands: Commands,
     list: Res<WorldList>,
     mut rows: Query<(&WorldRow, &Interaction, &mut ImageNode, &Children)>,
     mut names: Query<&mut TextColor>,
-    buttons: Query<(Entity, &Action)>,
+    mut buttons: Query<(Entity, &Action, &mut Node), Without<Confirmation>>,
     mut groups: Query<(&Confirmation, &mut Node)>,
     mut confirm_text: Query<&mut Text, With<ConfirmText>>,
+    mut help_text: Query<(&mut Text, &mut Node), (With<Help>, Without<ConfirmText>, Without<Action>, Without<Confirmation>)>,
     locale: Res<Locale>,
 ) {
     for (row, interaction, mut image, children) in &mut rows {
@@ -257,7 +304,15 @@ fn show_state(
     if !list.is_changed() {
         return;
     }
-    for (entity, action) in &buttons {
+    let damage = list.chosen().and_then(|world| world.meta.as_ref().err());
+    if let Ok((mut text, mut node)) = help_text.single_mut() {
+        node.display = if damage.is_some() { Display::Flex } else { Display::None };
+        text.0 = damage.map(|error| help(&locale, error)).unwrap_or_default();
+    }
+    for (entity, action, mut node) in &mut buttons {
+        if matches!(action, Action::Play | Action::Folder) {
+            node.display = if (*action == Action::Folder) == damage.is_some() { Display::Flex } else { Display::None };
+        }
         if matches!(action, Action::Play | Action::Delete) {
             if list.selected.is_some() {
                 commands.entity(entity).remove::<Disabled>();
@@ -270,9 +325,9 @@ fn show_state(
         node.display = if group.0 == list.confirming { Display::Flex } else { Display::None };
     }
     if let Ok(mut text) = confirm_text.single_mut()
-        && let Some((_, meta)) = list.selected.and_then(|i| list.worlds.get(i))
+        && let Some(world) = list.chosen()
     {
-        text.0 = locale.format("worlds.confirm_delete", &[("world", &meta.name)]);
+        text.0 = locale.format("worlds.confirm_delete", &[("world", &world.name())]);
     }
 }
 
