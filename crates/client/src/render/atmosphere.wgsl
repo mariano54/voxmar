@@ -351,7 +351,7 @@ fn rainbow(a: Atmosphere, dir: vec3<f32>) -> vec3<f32> {
 // Blocks per unit of the low cloud's noise coordinates (render::CLOUD_UNIT), and the
 // scale of its body and of the billows at its edges in those units.
 const CLOUD_UNIT: f32 = 256.0;
-const LAYER_SCALE: f32 = 1.1;
+const LAYER_SCALE: f32 = 1.75;
 const CLOUD_DETAIL: f32 = 7.0;
 // Size of the 3D puffs of the low cloud near the eye, in blocks.
 const BILLOW_SIZE: f32 = 22.0;

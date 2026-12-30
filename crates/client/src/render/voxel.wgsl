@@ -22,8 +22,8 @@
 @group(0) @binding(1) var<uniform> globals: Globals;
 #else
 #import bevy_pbr::mesh_view_bindings::{view, globals, fog}
-#import voxmar::clouds::value_noise3
-#import voxmar::lighting::{NORMALS, shade, shade_normal, apply_fog, sun_direction, sun_color, sun_shadow, weathered, wet_sheen, self_glow, light_curve}
+#import voxmar::clouds::{value_noise, value_noise3}
+#import voxmar::lighting::{NORMALS, shade, shade_normal, apply_fog, sun_direction, sun_color, sun_shadow, grass_patch, weathered, wet_sheen, self_glow, light_curve}
 #ifdef TRANSLUCENT
 #import voxmar::water_surface::shade_water
 #endif
@@ -74,6 +74,7 @@ const GLOW_PEAK: f32 = 1.15;
 @group(3) @binding(0) var<storage, read> vertex_chunks: array<u32>;
 
 const TINT_NONE: u32 = 0u;
+const TINT_GRASS: u32 = 1u;
 // A leaf block's face or card (mesh.rs, `LEAF`).
 const LEAF: u32 = 1u << 14u;
 const TINT_FOLIAGE: u32 = 2u;
@@ -990,6 +991,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
 #endif
 #endif
     var base = albedo.rgb * biome_colour(kind, in.colours, in.world_position, face_in);
+#ifndef CUTOUT
+#ifndef TRANSLUCENT
+    if kind == TINT_GRASS && face_in == 2u {
+        // A meadow's patches, and past where blades thin out (grass.wgsl, `FADE`) the tufts and
+        // the shade between them that they would show, until they are too small to see.
+        let away = distance(in.world_position, view.world_position);
+        let tufts = value_noise(in.world_position.xz * 2.9) * 0.6 + value_noise(in.world_position.xz * 7.3 + 3.0) * 0.4;
+        let small = length(abs(duv_dx) + abs(duv_dy));
+        let shows = smoothstep(14.0, 56.0, away) * (1.0 - smoothstep(0.12, 0.5, small));
+        base *= grass_patch(in.world_position.xz) * mix(1.0, 0.55 + 0.8 * tufts, shows);
+    }
+#endif
+#endif
 #ifndef TRANSLUCENT
     // A tinted overlay, as the fringe of grass on a grass block's side has, takes the
     // biome colour the top has.

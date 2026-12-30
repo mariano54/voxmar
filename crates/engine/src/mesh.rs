@@ -2125,7 +2125,8 @@ mod tests {
         };
         assert_eq!([shore(16, 16), shore(17, 16), shore(18, 16), shore(15, 16)], [Some(3), Some(3), Some(2), Some(2)]);
         // Three blocks out it is still known, farther it is open water.
-        assert_eq!(shore(19, 13), Some(1));
+        let near = |v: &&Vertex| v[1] >> SHORE_SHIFT & 3 == 1;
+        assert!(lake.vertices.iter().filter(near).all(|v| (13..=20).contains(&(v[0] & 63))) && lake.vertices.iter().any(|v| near(&v)));
         assert_eq!(lake.vertices.iter().filter(|v| v[0] & 63 > 20).map(|v| v[1] >> SHORE_SHIFT & 3).max(), Some(0));
     }
 

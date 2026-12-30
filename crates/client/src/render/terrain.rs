@@ -91,7 +91,7 @@ const FACE_PLANT: usize = 6;
 /// The most grass blades a block grows, and the distances in blocks over which they thin
 /// out and shrink away (grass.wgsl's `BLADES` and `FADE`); further chunks draw none.
 const BLADES: f32 = 16.0;
-const BLADE_FADE: [f32; 2] = [16.0, 34.0];
+const BLADE_FADE: [f32; 2] = [14.0, 56.0];
 /// Points and indices of one blade (two segments of a strip; see grass.wgsl).
 const BLADE_POINTS: u32 = 5;
 const BLADE_INDICES: [u32; 9] = [0, 1, 2, 2, 1, 3, 2, 3, 4];
@@ -103,7 +103,7 @@ const PATTERN_BLADES: u32 = 1 << 14;
 fn blades_at(distance: f32) -> u32 {
     let t = ((distance - BLADE_FADE[0]) / (BLADE_FADE[1] - BLADE_FADE[0])).clamp(0.0, 1.0);
     let fade = 1.0 - t * t * (3.0 - 2.0 * t);
-    if fade <= 0.0 { 0 } else { (BLADES * (0.25 + 0.75 * fade)).ceil() as u32 }
+    if fade <= 0.0 { 0 } else { (BLADES * (0.14 + 0.86 * fade * fade)).ceil() as u32 }
 }
 
 pub struct TerrainPlugin;
@@ -2559,7 +2559,7 @@ mod tests {
 
     /// The hash of every view's draws over 40 frames of `culling_a_loaded_world`'s flight,
     /// as culling makes them now.
-    const CULLED: u64 = 0x78fe8194a4532109;
+    const CULLED: u64 = 0xefb9e0f53ad18882;
 
     /// Culling stays exactly as it was: each view's draws (stream, page and indices, in
     /// order), the copies that gather their indices, and the grass blades, over a flight

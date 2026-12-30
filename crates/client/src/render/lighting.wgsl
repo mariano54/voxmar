@@ -66,6 +66,12 @@ fn lamp_light(level: f32, world: vec3<f32>) -> vec3<f32> {
     return light;
 }
 
+// How much lighter or darker the grass is at `xz`, in patches from a couple of blocks to a few
+// dozen across, as a real meadow's is; the ground and the blades on it alike.
+fn grass_patch(xz: vec2<f32>) -> f32 {
+    return 0.8 + 0.25 * value_noise(xz / 17.0) + 0.15 * value_noise(xz / 3.7 + 5.1);
+}
+
 // How squarely the light falls on leaves and blades turned `cosine` to it: they wrap it round,
 // thin and lying every way as they are, so the side away from it is dim, not black.
 fn foliage_facing(cosine: f32) -> f32 {

@@ -378,12 +378,12 @@ square with the blocks). Mariano asked for more things in 3D (2026-10-06).
 
 Grass blocks open to the air also grow blades, in the spirit of the Grassier Grass mod.
 The mesher records one 4-byte seed per such block (`ChunkMesh::blades`: position in the
-chunk and the light above it), and all seeds share one storage buffer. Chunks within 34
+chunk and the light above it), and all seeds share one storage buffer. Chunks within 56
 blocks of the camera draw up to 16 blades per seed with no vertex buffer: `grass.wgsl`
 pulls each vertex's seed by its index and places, sizes, colours and bends the blade from
 hashes of the block and blade. An index buffer repeating one blade's three triangles over
 its five points lets the GPU shade each point once. Blades thin out and shrink into the
-ground between 16 and 34 blocks, and each chunk draws only as many blades per block as
+ground between 14 and 56 blocks, those left broader for it, and each chunk draws only as many blades per block as
 survive at its nearest point, so distant grass costs little: at view distance 32 the
 blades went from about 2.5 ms of GPU vertex time to a fraction of that. They are darker
 at the root and lighter at the tip, receive shadows but cast none, and part around the
