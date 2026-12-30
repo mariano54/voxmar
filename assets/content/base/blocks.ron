@@ -190,7 +190,7 @@
             hardness: 0.6,
             drops: "dirt",
             color: (100, 160, 70),
-            tags: ["creative_only", "soil", "fertile", "natural", "surface"],
+            tags: ["creative_only", "soil", "turf", "fertile", "natural", "surface"],
         ),
         // Ground worn by feet: grass trodden thin, and the packed earth of a well-used
         // path (generated trails, and the stages of wear in wear.ron).

@@ -23,6 +23,7 @@ pub mod crop;
 pub mod effect;
 pub mod factory;
 pub mod dropped;
+pub mod felling;
 pub mod field;
 pub mod fishing;
 pub mod fluid;
