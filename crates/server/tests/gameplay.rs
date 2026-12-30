@@ -619,12 +619,16 @@ impl Client {
 
     /// Runs a command and returns the console lines it answers with.
     #[track_caller]
+    /// What the server answers to a command: not what somebody happens to say meanwhile (a
+    /// priest shouting an intruder out of his house), which stays in `chat`.
     fn command(&mut self, line: &str) -> Vec<(ChatKind, String)> {
         self.chat.clear();
         self.said.clear();
         self.connection.send(ClientMessage::Command { line: line.into() });
-        self.pump_until(|c| !c.chat.is_empty());
-        std::mem::take(&mut self.chat)
+        self.pump_until(|c| c.chat.iter().any(|(kind, _)| *kind != ChatKind::Chat));
+        let (said, answer) = std::mem::take(&mut self.chat).into_iter().partition(|(kind, _)| *kind == ChatKind::Chat);
+        self.chat = said;
+        answer
     }
 
     /// Waits until the server has handled everything sent before (refused or instant
