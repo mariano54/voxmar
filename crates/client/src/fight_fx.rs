@@ -340,6 +340,11 @@ impl CameraKick {
         turn
     }
 
+    /// Shakes the view by `degrees`, dying away over `seconds`: something heavy came down.
+    pub fn shake(&mut self, at: f32, degrees: f32, seconds: f32) {
+        self.add(Kick::Shake { at, degrees, seconds });
+    }
+
     fn add(&mut self, kick: Kick) {
         let now = match kick {
             Kick::Dip { at, .. } | Kick::Tip { at, .. } | Kick::Push { at, .. } | Kick::Shake { at, .. } => at,

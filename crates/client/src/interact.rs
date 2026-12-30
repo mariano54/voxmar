@@ -267,6 +267,10 @@ impl ActionContext for ClientContext<'_> {
         self.content.effects.modifiers(&self.player.vitals.effects).fells
     }
 
+    fn actor_digs(&self) -> u8 {
+        self.content.effects.modifiers(&self.player.vitals.effects).digs
+    }
+
     fn occupied(&self, cell: IVec3) -> bool {
         Aabb::standing(self.player.position, dims::WIDTH, dims::HEIGHT).intersects(|c| c == cell)
     }
@@ -315,6 +319,10 @@ fn eats(food: bool, placeable: bool, on_creature: bool, on_block: bool, sowing: 
     let sows = matches!(sowing, Some(Ok(()) | Err(Rejection::Unmet(Requirement::SkillLevel))));
     food && !on_creature && (!on_block || !placeable) && !sows
 }
+
+/// Seconds more than after another block before the log of a tree about to fall can be cut
+/// at again, for the server's word on a slow connection.
+const FELLING_WAIT: f32 = 0.5;
 
 /// Taps a second while mining: the pace of the hand's strokes.
 const TAPS: f32 = 3.0;
@@ -383,7 +391,14 @@ fn break_and_place(
                     // undoes it, whatever comes next), and wait (`tools.ron`'s `break_wait`).
                     target.mine_cooldown = launch.content.tools.break_wait();
                     net.finished(target.mining.take().unwrap_or(action_target));
-                    predict_break(&mut world, &player, &launch.content, hit.block, &mut broken);
+                    // A cut that brings a tree down is left to the server's word, a tick or two
+                    // off, with the rest of it (`timber`): the tree would hang over the gap.
+                    let felling = context.actor_fells() > 0 && !voxmar_engine::felling::felled(&context, hit.block).is_empty();
+                    if felling {
+                        target.mine_cooldown += FELLING_WAIT;
+                    } else {
+                        predict_break(&mut world, &player, &launch.content, hit.block, &mut broken);
+                    }
                     target.breaking = None;
                 } else {
                     target.breaking = Some((pos, progress));

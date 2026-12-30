@@ -51,6 +51,7 @@ pub mod regrowth;
 pub mod schedule;
 pub mod shape;
 pub mod skill;
+pub mod spadework;
 pub mod station;
 pub mod trap;
 pub mod tool;

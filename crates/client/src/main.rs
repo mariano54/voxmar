@@ -68,6 +68,7 @@ mod sfx;
 mod studio;
 mod slow_frames;
 mod textures;
+mod timber;
 mod ui;
 mod villager_life;
 mod weather;
@@ -526,7 +527,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         player::PlayerPlugin,
         interact::InteractPlugin,
         breaking::BreakingPlugin,
-        drops::DropsPlugin,
+        (drops::DropsPlugin, timber::TimberPlugin),
         net::NetPlugin,
         hud::HudPlugin,
         sfx::SfxPlugin,

@@ -53,6 +53,8 @@
 //   player within `near` blocks (2 to 12) of a young one of its kind huffs at them for
 //   `huff` seconds (0.3 to 2), then goes for them if they stay; one who strikes a young one
 //   it goes for at once. For an animal that fights back.
+// - `stand` is how many blocks it keeps between its face and whoever it fights (0.5 unset;
+//   never out of its own shortest blow's reach), so its body and its tells stay in view.
 // - `leader` is the stronger kind that now and then (`chance`, up to 0.5) comes at the head of
 //   a group of it (creatures_leaders.ron; docs/creature-ai.md, "Leaders").
 // - `loot` is what it drops: always (chance 1) or by chance, more with the right tool

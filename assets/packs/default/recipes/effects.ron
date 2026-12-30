@@ -584,6 +584,19 @@
             "....gggggg",
             "gggggg....",
         ])]),
+        // A spade heaped with clay.
+        "ui/effect/full_spade": (size: (10, 10), layers: [Grid(legend: {'k': "#1a1410", 'g': "#7a7672", 'G': "#aaa6a0", 'w': "#a0703a", 'c': "#9aa4b4", 'C': "#c4ccd8"}, rows: [
+            "..kkkk....",
+            ".kCCcck...",
+            "kCCccccgk.",
+            "kccccggk..",
+            ".kgGggwk..",
+            "..kggk.kwk",
+            "...kk..kwk",
+            "......kwk.",
+            "......kwk.",
+            ".......k..",
+        ])]),
         // A blade with a glint along its edge.
         "ui/effect/keen_edge": (size: (10, 10), layers: [Grid(legend: {'k': "#1a1a22", 's': "#8a92a0", 'S': "#e0e8f0", 'W': "#ffffff", 'w': "#8a5a30"}, rows: [
             "........W.",

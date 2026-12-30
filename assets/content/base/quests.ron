@@ -133,7 +133,7 @@
         ),
         (
             name: "clay_banks", age: "farm", branch: "pottery", title: "Clay Banks",
-            why: "Pots, vials and kiln bricks are all clay. It lies in patches on the bottom of ponds, lakes and rivers: wade in and dig it with a shovel (one stone head over two sticks). Carry out twenty-four.",
+            why: "Pots, vials and kiln bricks are all clay. It lies in patches on the bottom of ponds, lakes and rivers: wade in and dig it with a shovel (one stone head over two sticks). Carry out twenty-four, and your arms learn the patch: from then on a stone shovel lifts the clay beside it too, up to five at a stroke.",
             tasks: [[Have("clay", 24)]],
             after: ["the_farm_age"],
             rewards: [Xp("crafting", 60.0)],
