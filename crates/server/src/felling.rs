@@ -49,36 +49,56 @@ impl Server {
     /// Brings what was felled further down: a log a tick each tree, then its leaves.
     pub(crate) fn tick_felled(&mut self) {
         for mut tree in std::mem::take(&mut self.felled) {
-            if !self.players.contains_key(&tree.agent) {
-                continue;
-            }
-            if let Some((at, wood)) = tree.logs.pop() {
-                // Someone else's by now (another log set there, one already cut): left be.
-                if self.block(at) == Some(wood) {
-                    self.wear_on_block(tree.agent, at, false, tree.tool);
-                    self.break_loot(tree.agent, at, Some(tree.held));
-                    self.set_block(at, BlockId::AIR);
-                    tree.gone.push(at);
-                }
-                if tree.logs.is_empty() {
-                    let leaves = felling::unheld_leaves(&crate::actions::context(self, tree.agent), &tree.gone);
-                    tree.leaves = leaves.into_iter().rev().collect();
-                }
-            } else {
-                let from = tree.leaves.len().saturating_sub(LEAVES_A_TICK);
-                let falling: Vec<IVec3> = tree.leaves.drain(from..).filter(|&at| self.block(at).is_some_and(|b| self.content.blocks.def(b).has_tag("leaves"))).collect();
-                for &at in falling.iter().step_by(SHAKEN) {
-                    if let Some(leaf) = self.block(at) {
-                        self.seek(tree.agent, at, leaf, tree.held);
-                    }
-                    self.reward_break(tree.agent, at, Some(tree.held));
-                }
-                self.set_blocks(&falling.into_iter().map(|at| (at, BlockId::AIR)).collect::<Vec<_>>());
-            }
-            if !(tree.logs.is_empty() && tree.leaves.is_empty()) {
+            self.fall(&mut tree);
+            if !tree.down() {
                 self.felled.push(tree);
             }
         }
+    }
+
+    /// Brings down at once all that `agent` felled, or everyone: before they leave or the
+    /// server stops, or the rest of the tree would hang in the air for good.
+    pub(crate) fn finish_felled(&mut self, agent: Option<PlayerId>) {
+        let (ending, others) = std::mem::take(&mut self.felled).into_iter().partition(|tree| agent.is_none_or(|agent| tree.agent == agent));
+        self.felled = others;
+        for mut tree in ending {
+            while !tree.down() {
+                self.fall(&mut tree);
+            }
+        }
+    }
+
+    /// A tick of a tree's fall.
+    fn fall(&mut self, tree: &mut Felled) {
+        if let Some((at, wood)) = tree.logs.pop() {
+            // Someone else's by now (another log set there, one already cut): left be.
+            if self.block(at) == Some(wood) {
+                self.wear_on_block(tree.agent, at, false, tree.tool);
+                self.break_loot(tree.agent, at, Some(tree.held));
+                self.set_block(at, BlockId::AIR);
+                tree.gone.push(at);
+            }
+            if tree.logs.is_empty() {
+                let leaves = felling::unheld_leaves(&crate::actions::context(self, tree.agent), &tree.gone);
+                tree.leaves = leaves.into_iter().rev().collect();
+            }
+            return;
+        }
+        let from = tree.leaves.len().saturating_sub(LEAVES_A_TICK);
+        let falling: Vec<IVec3> = tree.leaves.drain(from..).filter(|&at| self.block(at).is_some_and(|b| self.content.blocks.def(b).has_tag("leaves"))).collect();
+        for &at in falling.iter().step_by(SHAKEN) {
+            if let Some(leaf) = self.block(at) {
+                self.seek(tree.agent, at, leaf, tree.held);
+            }
+            self.reward_break(tree.agent, at, Some(tree.held));
+        }
+        self.set_blocks(&falling.into_iter().map(|at| (at, BlockId::AIR)).collect::<Vec<_>>());
+    }
+}
+
+impl Felled {
+    fn down(&self) -> bool {
+        self.logs.is_empty() && self.leaves.is_empty()
     }
 }
 
@@ -89,10 +109,9 @@ mod tests {
     use voxmar_engine::glam::Vec3;
     use voxmar_engine::inventory::ItemStack;
 
-    /// One who has made stone tools and cuts an oak's foot with a stone axe has it all: every
-    /// log drops, the axe wears once a log, and the crown comes down after it.
-    #[test]
-    fn a_tree_cut_at_its_foot_comes_down_whole() {
+    /// An oak six logs high with its crown, its foot just cut with a stone axe by a player
+    /// who has learnt to fell: the server, the foot and the player.
+    fn felled_oak() -> (Server, IVec3, PlayerId) {
         let mut server = crate::test_server();
         let centre = pen(&mut server, 10);
         let player = join(&mut server, centre.as_vec3() + Vec3::new(2.5, 0.0, 0.5));
@@ -113,13 +132,53 @@ mod tests {
         server.fell(player, centre, None, tool);
         server.break_loot(player, centre, None);
         server.set_block(centre, BlockId::AIR);
+        (server, centre, player)
+    }
+
+    /// Blocks of the tree over `centre` left hanging.
+    fn hanging(server: &Server, centre: IVec3) -> usize {
+        (0..8).flat_map(|y| (-3..=3).flat_map(move |x| (-3..=3).map(move |z| IVec3::new(x, y, z)))).filter(|&p| server.block(centre + p).is_some_and(|b| !b.is_air())).count()
+    }
+
+    fn logs_dropped(server: &mut Server) -> u32 {
+        let log = server.content.blocks.expect("base:oak_log");
+        server.items.take_all().filter(|d| d.stack.item == log).map(|d| u32::from(d.stack.count)).sum()
+    }
+
+    /// One who fells a tree and leaves as it comes down (or stops the world, playing alone)
+    /// leaves no half of it in the air, and its logs lie where it stood; another's tree
+    /// falls on at its own pace.
+    #[test]
+    fn a_tree_comes_down_whole_though_its_feller_leaves() {
+        for leaves_after in [0, 2, 6] {
+            let (mut server, centre, player) = felled_oak();
+            for _ in 0..leaves_after {
+                server.tick_felled();
+            }
+            assert!(hanging(&server, centre) > 0, "the tree is still coming down");
+            server.leave(player);
+            assert!(server.felled.is_empty() && !server.players.contains_key(&player));
+            assert_eq!(hanging(&server, centre), 0, "left hanging by one who left {leaves_after} ticks in");
+            assert!((6..=8).contains(&logs_dropped(&mut server)));
+        }
+        let (mut server, centre, player) = felled_oak();
+        server.finish_felled(Some(player + 1));
+        assert_eq!(server.felled.len(), 1, "someone else's going brought it down");
+        server.finish_felled(None);
+        assert_eq!(hanging(&server, centre), 0);
+    }
+
+    /// One who has made stone tools and cuts an oak's foot with a stone axe has it all: every
+    /// log drops, the axe wears once a log, and the crown comes down after it.
+    #[test]
+    fn a_tree_cut_at_its_foot_comes_down_whole() {
+        let (mut server, centre, player) = felled_oak();
         for _ in 0..40 {
             server.tick_felled();
         }
         assert!(server.felled.is_empty(), "still falling after two seconds");
-        let left = (0..8).flat_map(|y| (-3..=3).flat_map(move |x| (-3..=3).map(move |z| IVec3::new(x, y, z)))).filter(|&p| server.block(centre + p).is_some_and(|b| !b.is_air())).count();
-        assert_eq!(left, 0, "blocks of the tree left hanging");
-        let logs: u32 = server.items.take_all().filter(|d| d.stack.item == log).map(|d| u32::from(d.stack.count)).sum();
+        assert_eq!(hanging(&server, centre), 0, "blocks of the tree left hanging");
+        let logs = logs_dropped(&mut server);
         // One for each, and the stone axe's yield now and then one more.
         assert!((6..=8).contains(&logs), "{logs} logs of six");
         assert!((3..=5).contains(&server.players[&player].inventory.slots[0].unwrap().wear), "five more logs wore the axe {}", server.players[&player].inventory.slots[0].unwrap().wear);

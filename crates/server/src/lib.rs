@@ -1207,6 +1207,7 @@ impl Server {
             }
             std::thread::sleep(next_tick.saturating_duration_since(Instant::now()).min(Duration::from_millis(2)));
         }
+        self.finish_felled(None);
         self.save();
     }
 
@@ -1297,6 +1298,7 @@ impl Server {
     /// (`leavers`) for the next. A connection that never said hello holds nothing, and opening
     /// and closing sockets must not make the server save.
     fn leave(&mut self, id: PlayerId) {
+        self.finish_felled(Some(id));
         self.bury_if_dead(id);
         let player = &self.players[&id];
         if player.joined {
