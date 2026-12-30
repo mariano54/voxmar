@@ -22,7 +22,8 @@
 //! vertex's corner (0..=3, in the order the quad is built), and bits 25..27 how many plant
 //! cells the plant stands on, so the shader can place each plant as a whole (`voxel.wgsl`);
 //! bits 28..29 its model (`PlantModel`) and 30..31 with the face's low bit which quad of the
-//! model it is, which the shader shapes; word 1 bits 14..18 its height in eighths.
+//! model it is, which the shader shapes; word 1 bits 14..18 its height in eighths and 19..20 how many plant
+//! cells stand on it.
 //! Bit 27 marks the same quads used as leaf cards (`ChunkMesh::fringe`), with flag 2 for a
 //! flat card, bit 28 for a conifer's needles and bits 29..31 for the face of the crown it is
 //! shaded as; their top edge is flag 1, as on a plant.
@@ -86,10 +87,15 @@ const SURFACE_DROP_SHIFT: u32 = 25;
 const FLOW_DIRECTION_SHIFT: u32 = 28;
 /// Speeds a flow is rounded to, in blocks per second: still, then `fluid::Current`'s.
 pub const FLOW_SPEEDS: [f32; 4] = [0.0, 0.7, 1.4, 2.8];
+/// On a leaf block's faces and cards, word 1 bit 14: they flutter, and are lit as leaves.
+const LEAF: u32 = 1 << 14;
 /// On fluid faces, word 1 bits 14..17 hold how open the water around the vertex is.
 const OPEN_WATER_SHIFT: u32 = 14;
 /// Half the side of the square of surface whose open water a vertex counts, in blocks.
 const OPEN_WATER_REACH: i32 = 12;
+/// On fluid faces, word 1 bits 18..19 hold how near the shore the vertex is: 3 touching
+/// something solid at the water's level, then one less for every block to it, 0 beyond.
+const SHORE_SHIFT: u32 = 18;
 /// On plant vertices, bits 25..27 hold how many plant cells lie below in the same stack
 /// (for a plant on a wall, `PlantModel::Wall`, which way it faces).
 const PLANT_STACK_SHIFT: u32 = 25;
@@ -130,6 +136,9 @@ pub fn is_shape_quad(w0: u32) -> bool {
     (w0 >> 18) & 7 >= PLANT_DIAGONAL && model == PLANT_SHAPE
 }
 const PLANT_HEIGHT_SHIFT: u32 = 14;
+/// On plant vertices, word 1 bits 19..20 hold how many plant cells stand on this one, so the
+/// shader knows how tall the whole stack is from any vertex of it.
+const PLANT_ABOVE_SHIFT: u32 = 19;
 /// Ambient occlusion level (0..=3) of the faces between two leaves.
 const INNER_LEAF_AO: u64 = 1;
 
@@ -161,6 +170,9 @@ pub struct ChunkMesh {
     /// One seed per grass block open to the air, from which the renderer grows a tuft of
     /// blades, packed by `blade_seed`.
     pub blades: Vec<u32>,
+    /// The blocks in it that give light, by position in the chunk: the renderer colours the
+    /// light around them as theirs.
+    pub lamps: Vec<(IVec3, BlockId)>,
     pub connectivity: Connectivity,
 }
 
@@ -215,6 +227,8 @@ struct Look {
     fluid: u8,
     /// An opaque block whose top is tinted like grass, which grows grass blades.
     grass_top: bool,
+    /// Gives light.
+    lamp: bool,
     /// A solid cube that does not hide what is behind it (glass, ice, leaves): water and
     /// ice show no face against one, as they show none against stone, or the side of a
     /// pool of water seen through a pane of glass stood in it is a wall of deep water.
@@ -232,6 +246,7 @@ impl Look {
             render: info.render,
             fluid: info.fluid.map_or(0, |f| f.fluid.0 + 1),
             grass_top: info.render == RenderKind::Opaque && info.tints[Face::PosY as usize] == Tint::Grass,
+            lamp: info.emission > 0,
             wall: info.solid
                 && !info.occludes
                 && matches!(info.render, RenderKind::Cutout | RenderKind::Leaves | RenderKind::Translucent)
@@ -392,6 +407,7 @@ fn mesh_with(scratch: &mut Scratch, registry: &BlockRegistry, region: &LitRegion
     let mut grid2 = LodGrid::new(looks, region, origin, 2, lod2);
     let mut grid4 = LodGrid::new(looks, region, origin, 4, lod4);
     let (mut occluding, mut grass) = (0, false);
+    let mut lamps = Vec::new();
     let (mut has_opaque, mut has_cutout, mut has_translucent, mut has_leaves, mut has_hidden) = (false, false, false, false, false);
     // A row of nothing but air, in full detail, leaves only its light: no face, and no
     // bit in the tables (half of a chunk at the surface).
@@ -464,6 +480,9 @@ fn mesh_with(scratch: &mut Scratch, registry: &BlockRegistry, region: &LitRegion
                     walled.set(x, y, z);
                 }
                 grass |= look.grass_top;
+                if look.lamp && [x, y, z].iter().all(|c| (1..=S).contains(c)) {
+                    lamps.push((IVec3::new(x as i32, y as i32, z as i32) - 1, block));
+                }
                 match render {
                     RenderKind::Opaque => {
                         opaque.set(x, y, z);
@@ -515,7 +534,7 @@ fn mesh_with(scratch: &mut Scratch, registry: &BlockRegistry, region: &LitRegion
 
     // Buried in solid blocks on every side: nothing to draw.
     if occluding == P * P * P {
-        return ChunkMesh { connectivity: Connectivity::NONE, ..Default::default() };
+        return ChunkMesh { connectivity: Connectivity::NONE, lamps, ..Default::default() };
     }
     let (cells, occ, walled, opaque, cutout, translucent, joins, leaves) =
         (&*cells, &*occ, &*walled, &*opaque, &*cutout, &*translucent, joins, &**leaves);
@@ -527,8 +546,8 @@ fn mesh_with(scratch: &mut Scratch, registry: &BlockRegistry, region: &LitRegion
     }
 
     let mut mesher =
-        Mesher { registry, looks, region, cells, chunk_y: cy * CHUNK_SIZE, detail, open_water: RefCell::default(), planes: [[0; S]; S], keys: [[0; S]; S] };
-    let mut mesh = ChunkMesh { connectivity: Connectivity::compute(|x, y, z| cells[pidx(x + 1, y + 1, z + 1)].occludes), ..Default::default() };
+        Mesher { registry, looks, region, cells, chunk_y: cy * CHUNK_SIZE, detail, open_water: RefCell::default(), shores: RefCell::default(), planes: [[0; S]; S], keys: [[0; S]; S] };
+    let mut mesh = ChunkMesh { lamps, connectivity: Connectivity::compute(|x, y, z| cells[pidx(x + 1, y + 1, z + 1)].occludes), ..Default::default() };
     for face in Face::ALL {
         if has_opaque {
             mesher.mesh_faces(face, occ, opaque, joins, &mut mesh.opaque);
@@ -887,6 +906,8 @@ struct Mesher<'a> {
     /// Open water surface around the column at each height water has a surface at, as
     /// summed-area tables (see `open_water`).
     open_water: RefCell<Vec<(i32, Vec<u32>)>>,
+    /// Likewise of the solid cells at each water level (see `shore`).
+    shores: RefCell<Vec<(i32, Vec<u32>)>>,
     /// `planes[slice][row]`: bit `col` set where a face is visible.
     planes: [[u32; S]; S],
     keys: [[u128; S]; S],
@@ -993,7 +1014,8 @@ impl Mesher<'_> {
             _ => (false, false),
         };
         let tint = info.tints[face as usize];
-        let surface = info.layers[face as usize] as u64 | (tint as u64) << 12;
+        let leaf = if info.render == RenderKind::Leaves { LEAF as u64 } else { 0 };
+        let surface = info.layers[face as usize] as u64 | (tint as u64) << 12 | leaf;
 
         let front = pos + face.normal();
         let center = self.padded(front);
@@ -1071,7 +1093,7 @@ impl Mesher<'_> {
         // occlusion, which water's shading has no use for (see the module docs).
         let mut fluid = 0u128;
         let mut falling = false;
-        let mut open = 0u128;
+        let (mut open, mut shore) = (0u128, 0u128);
         if let Some(state) = state {
             ao = 0;
             if face == Face::PosY {
@@ -1080,6 +1102,9 @@ impl Mesher<'_> {
                     let o = du * su + dv * sv;
                     let at = self.in_column(pos) + (o + 1) / 2;
                     open |= (self.open_water(state, at.y, at.x, at.z) as u128) << (corner * 4);
+                    if self.detail == 1 {
+                        shore |= (self.shore(at.y, at.x, at.z) as u128) << (corner * 2);
+                    }
                 }
             }
             // Chunks merged for distance keep whole, still blocks: the flow's detail would
@@ -1105,44 +1130,29 @@ impl Mesher<'_> {
             | ((backed || falling) as u128) << 65
             | fluid << 66
             | open << 94
+            | shore << 110
     }
 
     /// How much of the surface within `OPEN_WATER_REACH` of the corner at column-relative
     /// (x, z) is open water of the fluid at height `y` (water there, no solid or more of it
     /// above), in 15ths. Each height's table is built once per chunk.
     fn open_water(&self, state: FluidState, y: i32, x: i32, z: i32) -> u8 {
-        const W: i32 = CHUNK_SIZE + 2 * LIGHT_PAD;
-        let mut tables = self.open_water.borrow_mut();
-        let table = match tables.iter().position(|(level, _)| *level == y) {
-            Some(i) => &tables[i].1,
-            None => {
-                let open = |x: i32, z: i32| {
-                    let here = self.region.block(IVec3::new(x, y, z)).and_then(|b| self.registry.fluid(b));
-                    let above = self.region.block(IVec3::new(x, y + 1, z));
-                    here.is_some_and(|s| s.fluid == state.fluid)
-                        && above.is_some_and(|b| self.registry.fluid(b).is_none_or(|s| s.fluid != state.fluid) && !self.registry.info(b).solid)
-                };
-                // sums[(z + 1) * (W + 1) + x + 1]: open cells in [−PAD, x] × [−PAD, z].
-                let mut sums = vec![0u32; ((W + 1) * (W + 1)) as usize];
-                for j in 0..W {
-                    let mut row = 0;
-                    for i in 0..W {
-                        row += open(i - LIGHT_PAD, j - LIGHT_PAD) as u32;
-                        sums[((j + 1) * (W + 1) + i + 1) as usize] = sums[(j * (W + 1) + i + 1) as usize] + row;
-                    }
-                }
-                tables.push((y, sums));
-                &tables.last().expect("just pushed").1
-            }
+        let open = |x: i32, z: i32| {
+            let here = self.region.block(IVec3::new(x, y, z)).and_then(|b| self.registry.fluid(b));
+            let above = self.region.block(IVec3::new(x, y + 1, z));
+            here.is_some_and(|s| s.fluid == state.fluid)
+                && above.is_some_and(|b| self.registry.fluid(b).is_none_or(|s| s.fluid != state.fluid) && !self.registry.info(b).solid)
         };
-        let at = |x: i32, z: i32| {
-            let (i, j) = ((x + LIGHT_PAD).clamp(0, W), (z + LIGHT_PAD).clamp(0, W));
-            table[(j * (W + 1) + i) as usize] as i32
-        };
-        let (x0, x1, z0, z1) = (x - OPEN_WATER_REACH, x + OPEN_WATER_REACH, z - OPEN_WATER_REACH, z + OPEN_WATER_REACH);
-        let count = at(x1, z1) - at(x0, z1) - at(x1, z0) + at(x0, z0);
+        let count = with_table(&self.open_water, y, open, |table| cells_within(table, x, z, OPEN_WATER_REACH));
         let area = (2 * OPEN_WATER_REACH * 2 * OPEN_WATER_REACH) as f32;
         (count as f32 / area * 15.0).round() as u8
+    }
+
+    /// How near something solid the corner at column-relative (x, z) of water at height `y` is
+    /// (`SHORE_SHIFT`).
+    fn shore(&self, y: i32, x: i32, z: i32) -> u8 {
+        let land = |x: i32, z: i32| self.region.block(IVec3::new(x, y, z)).is_some_and(|b| self.registry.info(b).solid && self.registry.fluid(b).is_none());
+        with_table(&self.shores, y, land, |table| (1..=3).find(|&reach| cells_within(table, x, z, reach) > 0).map_or(0, |reach| 4 - reach as u8))
     }
 
     /// The sky light just above the surface of the see-through fluid filling the padded
@@ -1242,6 +1252,40 @@ impl Mesher<'_> {
     }
 }
 
+/// The width of a lit region's plane, in cells.
+const REGION_WIDTH: i32 = CHUNK_SIZE + 2 * LIGHT_PAD;
+
+/// Reads the summed-area table of the cells of the region's plane at height `y` that `counts`,
+/// built the first time a level is asked for: `sums[(z + 1) * (W + 1) + x + 1]` is how many lie
+/// in [−PAD, x] × [−PAD, z].
+fn with_table<T>(tables: &RefCell<Vec<(i32, Vec<u32>)>>, y: i32, counts: impl Fn(i32, i32) -> bool, read: impl Fn(&[u32]) -> T) -> T {
+    const W: i32 = REGION_WIDTH;
+    let mut tables = tables.borrow_mut();
+    let at = tables.iter().position(|(level, _)| *level == y).unwrap_or_else(|| {
+        let mut sums = vec![0u32; ((W + 1) * (W + 1)) as usize];
+        for j in 0..W {
+            let mut row = 0;
+            for i in 0..W {
+                row += counts(i - LIGHT_PAD, j - LIGHT_PAD) as u32;
+                sums[((j + 1) * (W + 1) + i + 1) as usize] = sums[(j * (W + 1) + i + 1) as usize] + row;
+            }
+        }
+        tables.push((y, sums));
+        tables.len() - 1
+    });
+    read(&tables[at].1)
+}
+
+/// How many cells a summed-area `table` counts within `reach` of the corner (x, z).
+fn cells_within(table: &[u32], x: i32, z: i32, reach: i32) -> i32 {
+    const W: i32 = REGION_WIDTH;
+    let at = |x: i32, z: i32| {
+        let (i, j) = ((x + LIGHT_PAD).clamp(0, W), (z + LIGHT_PAD).clamp(0, W));
+        table[(j * (W + 1) + i) as usize] as i32
+    };
+    at(x + reach, z + reach) - at(x - reach, z + reach) - at(x + reach, z - reach) + at(x - reach, z - reach)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn emit_quad(
     out: &mut MeshBuffers,
@@ -1270,6 +1314,7 @@ fn emit_quad(
         let drop = ((key >> (66 + i * 3)) & 7) as u32;
         let direction = ((key >> (78 + i * 4)) & 15) as u32;
         let open = ((key >> (94 + i * 4)) & 15) as u32;
+        let shore = ((key >> (110 + i * 2)) & 3) as u32;
         let w0 = p.x as u32
             | (p.y as u32) << 6
             | (p.z as u32) << 12
@@ -1278,7 +1323,7 @@ fn emit_quad(
             | flags << 23
             | drop << SURFACE_DROP_SHIFT
             | direction << FLOW_DIRECTION_SHIFT;
-        out.vertices.push([w0, surface | open << OPEN_WATER_SHIFT | light << 24]);
+        out.vertices.push([w0, surface | open << OPEN_WATER_SHIFT | shore << SHORE_SHIFT | light << 24]);
     }
 
     // Split along the darker diagonal so AO interpolates without anisotropic streaks.
@@ -1307,8 +1352,9 @@ fn emit_plant(out: &mut MeshBuffers, registry: &BlockRegistry, column: &Column, 
         _ if hangs => 0,
         _ => (1..=3).take_while(|&d| is_plant(chunk_y + pos.y - d)).count() as u32,
     };
+    let above = (1..=3).take_while(|&d| chunk_y + pos.y + d < WORLD_HEIGHT && is_plant(chunk_y + pos.y + d)).count() as u32;
     let tint = info.tints[Face::PosX as usize];
-    let height = ((info.plant_height * 8.0).round() as u32).clamp(1, 31) << PLANT_HEIGHT_SHIFT;
+    let height = ((info.plant_height * 8.0).round() as u32).clamp(1, 31) << PLANT_HEIGHT_SHIFT | above << PLANT_ABOVE_SHIFT;
     let w1 = |face: Face| info.layers[face as usize] as u32 | (tint as u32) << 12 | height | (cell.light as u32) << 24;
     // The model's quads (see voxel.wgsl `model_across`). Each is packed as a diagonal quad,
     // the even ones along one diagonal and the odd along the other, which gives the shader
@@ -1483,7 +1529,7 @@ fn emit_fringe(out: &mut MeshBuffers, registry: &BlockRegistry, cells: &[Cell], 
     let info = registry.info(leaf);
     let needles = if registry.def(leaf).has_tag("conifer") { FLAG_NEEDLES } else { 0 };
     let tint = info.tints[Face::PosY as usize];
-    let w1 = info.layers[Face::PosY as usize] as u32 | (tint as u32) << 12 | ((sky << 4 | block) as u32) << 24;
+    let w1 = info.layers[Face::PosY as usize] as u32 | (tint as u32) << 12 | LEAF | ((sky << 4 | block) as u32) << 24;
     let cards = [(PLANT_DIAGONAL, (0, 0), (1, 1), 0), (PLANT_ANTIDIAGONAL, (1, 0), (0, 1), 0), (PLANT_DIAGONAL, (0, 0), (1, 1), FLAG_FLAT)];
     for (face, (x0, z0), (x1, z1), shape) in cards.into_iter().take(if flat { 3 } else { 2 }) {
         let base = out.vertices.len() as u32;
@@ -2060,6 +2106,28 @@ mod tests {
             }
         });
         assert!(open(&puddle).iter().all(|&o| o == 0), "{:?}", open(&puddle));
+    }
+
+    #[test]
+    fn water_knows_how_near_its_shore_is() {
+        // A lake over the columns with a pillar of stone standing in it at (16, 16).
+        let lake = water_mesh(|reg, water, column| {
+            for z in 0..CHUNK_SIZE {
+                for x in 0..CHUNK_SIZE {
+                    column.set_block(IVec3::new(x, 32, z), water.source);
+                }
+            }
+            column.set_block(IVec3::new(16, 32, 16), reg.expect("test:stone"));
+        });
+        let shore = |x: u32, z: u32| {
+            let found = lake.vertices.iter().find(|v| unpack(**v).1 == Face::PosY as u32 && v[0] & 63 == x && v[0] >> 12 & 63 == z);
+            found.map(|v| v[1] >> SHORE_SHIFT & 3)
+        };
+        assert_eq!([shore(16, 16), shore(17, 16), shore(18, 16), shore(15, 16)], [Some(3), Some(3), Some(2), Some(2)]);
+        // Three blocks out it is still known, farther it is open water.
+        let near = |v: &&Vertex| v[1] >> SHORE_SHIFT & 3 == 1;
+        assert!(lake.vertices.iter().filter(near).all(|v| (13..=20).contains(&(v[0] & 63))) && lake.vertices.iter().any(|v| near(&v)));
+        assert_eq!(lake.vertices.iter().filter(|v| v[0] & 63 > 20).map(|v| v[1] >> SHORE_SHIFT & 3).max(), Some(0));
     }
 
     #[test]

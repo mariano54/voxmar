@@ -51,6 +51,10 @@ const HAZE_BASE: f32 = 128.0;
 const HAZE_HEIGHT: f32 = 90.0;
 /// Distant terrain fades completely into the sky over its last 40%.
 const EDGE_FADE: f32 = 0.6;
+/// The share of the haze left with no sky in view of the eye, in a cave or a deep shaft.
+const CAVE_HAZE: f32 = 0.08;
+/// What a storm at its heaviest leaves of the fog's light.
+const STORM_FOG: Vec3 = Vec3::new(0.5, 0.57, 0.66);
 /// Ground fog at full density takes this much light out per block (about 65 blocks of
 /// visibility inside it), and thins by e every `GROUND_FOG_THINNING` blocks above its top,
 /// so it has no hard top and reaches thinly up the slopes. The volumetric pass draws it as
@@ -76,7 +80,7 @@ const RAY_CLEAR_AIR: f32 = 10.0;
 /// drawn. High peaks stand in it; in rain it comes down onto the hills. Its clouds float
 /// above and below these, by up to 0.6 of its depth (`cloud_lift` in atmosphere.wgsl).
 const CLOUD_BASE: [f32; 2] = [135.0, 85.0];
-const CLOUD_DEPTH: [f32; 2] = [32.0, 150.0];
+const CLOUD_DEPTH: [f32; 2] = [46.0, 170.0];
 const CLOUD_STEPS: f32 = 16.0;
 const CLOUD_FAR: f32 = 6000.0;
 /// The widest shadow penumbra, in blocks, and how far shadow lookups step off a surface,
@@ -112,6 +116,9 @@ pub struct Atmosphere {
     pub bow: Vec4,
     /// A light held in the hand: where, and its level over 15 (`HeldLight`).
     pub held: Vec4,
+    pub afterglow: Vec4,
+    /// Where the lamps' colours lie (`lamps`).
+    pub lamps: Vec4,
 }
 
 impl Default for Atmosphere {
@@ -166,6 +173,8 @@ pub struct Light {
     /// Dusk and dawn: xy the way to the sun across the land (a unit vector along x and z),
     /// z how strongly the side of the sky towards it is warmer than the side away (0..1).
     pub dusk: Vec3,
+    /// Sunlight reaching the clouds from under the horizon.
+    pub afterglow: Vec3,
 }
 
 impl Default for Light {
@@ -177,6 +186,7 @@ impl Default for Light {
             glow: Vec3::new(1.0, 0.8, 0.55),
             elevation: 0.7,
             dusk: Vec3::ZERO,
+            afterglow: Vec3::ZERO,
         }
     }
 }
@@ -228,6 +238,8 @@ impl Atmosphere {
                 cloud_flash: Vec4::ZERO,
                 bow: Vec4::ZERO,
                 held: Vec4::ZERO,
+                afterglow: Vec4::ZERO,
+                lamps: Vec4::ZERO,
             };
         }
 
@@ -238,12 +250,16 @@ impl Atmosphere {
             let tinted = tint * luminance(light.horizon) / luminance(tint).max(1e-4);
             haze_color = haze_color.lerp(tinted, pack.local_air.clamp(0.0, 1.0));
         }
-        let haze_density = HAZE_DENSITY * pack.haze * (1.0 + (air.density - 1.0) * pack.local_air);
+        // The haze is lit by the sky: under the ground, where none shows, the dark is dark.
+        let haze_density = HAZE_DENSITY * pack.haze * (1.0 + (air.density - 1.0) * pack.local_air) * (CAVE_HAZE + (1.0 - CAVE_HAZE) * mist_share);
 
         // Fog is lit by the sky and the sun, paler than the horizon behind it, and takes the
         // colour of blowing dust.
         let grey = Vec3::splat(luminance(light.horizon));
         let mut fog_color = light.horizon.lerp(grey, 0.6) * 0.8 + light.ambient * 0.25 + light.sun * 0.15;
+        // Under a storm's black cloud the rain hangs dark and cold.
+        let storm = weather.precipitation.min(1.0) * (0.4 + 0.6 * weather.convection) * (1.0 - weather.snow);
+        fog_color *= Vec3::ONE.lerp(STORM_FOG, storm);
         let dust = weather.dust.clamp(0.0, 1.0);
         if dust > 0.0 {
             let [r, g, b] = weather.dust_color;
@@ -264,7 +280,7 @@ impl Atmosphere {
             haze_shape: Vec4::new(HAZE_BASE, HAZE_HEIGHT, view_distance * EDGE_FADE, view_distance),
             glow: light.glow.extend(if rays { RAY_REACH } else { 0.0 }),
             fog: fog_color.extend(weather_fog),
-            fog_shape: Vec4::new(eye_height - FOG_BELOW_EYE, FOG_HEIGHT, SEA_LEVEL, 0.0),
+            fog_shape: Vec4::new(eye_height - FOG_BELOW_EYE, FOG_HEIGHT, SEA_LEVEL, if quality.shadows.taps() > 1 { pack.contact_shade } else { 0.0 }),
             mist: Vec4::new(ground_fog, weather.fog_top, GROUND_FOG_THINNING, if ground_fog > 0.0 { GROUND_FOG_REACH } else { 0.0 }),
             rays: Vec4::new(if rays { pack.rays } else { 0.0 }, RAY_STEPS, RAY_ISOTROPIC, clear_air),
             clouds: Vec4::ZERO,
@@ -285,6 +301,8 @@ impl Atmosphere {
             cloud_flash: Vec4::ZERO,
             bow: Vec4::ZERO,
             held: Vec4::ZERO,
+            afterglow: light.afterglow.extend(0.0),
+            lamps: Vec4::ZERO,
         }
     }
 
@@ -394,7 +412,7 @@ fn write_buffer(atmosphere: Res<Atmosphere>, buffer: Res<AtmosphereBuffer>, queu
         return;
     }
     *last = Some(*atmosphere);
-    let mut bytes = [0u8; 352];
+    let mut bytes = [0u8; 384];
     debug_assert_eq!(bytes.len() as u64, Atmosphere::min_size().get());
     let mut uniform = encase::UniformBuffer::new(bytes.as_mut_slice());
     uniform.write(atmosphere.as_ref()).expect("the atmosphere fits a uniform");
@@ -458,8 +476,9 @@ mod tests {
         // At a cave mouth they thin with the sky in view.
         let mouth = at(0.25);
         assert!(mouth.mist.x > 0.0 && mouth.mist.x < outside.mist.x && mouth.fog.w < outside.fog.w);
-        // The haze of clear air is not mist and stays.
-        assert_eq!(shaft.haze, outside.haze);
+        // The haze of clear air, lit by the sky, keeps its colour and all but goes too.
+        assert_eq!(shaft.haze.truncate(), outside.haze.truncate());
+        assert!(shaft.haze.w < 0.1 * outside.haze.w);
     }
 
     #[test]

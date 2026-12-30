@@ -91,7 +91,7 @@ const FACE_PLANT: usize = 6;
 /// The most grass blades a block grows, and the distances in blocks over which they thin
 /// out and shrink away (grass.wgsl's `BLADES` and `FADE`); further chunks draw none.
 const BLADES: f32 = 16.0;
-const BLADE_FADE: [f32; 2] = [16.0, 34.0];
+const BLADE_FADE: [f32; 2] = [14.0, 56.0];
 /// Points and indices of one blade (two segments of a strip; see grass.wgsl).
 const BLADE_POINTS: u32 = 5;
 const BLADE_INDICES: [u32; 9] = [0, 1, 2, 2, 1, 3, 2, 3, 4];
@@ -103,7 +103,7 @@ const PATTERN_BLADES: u32 = 1 << 14;
 fn blades_at(distance: f32) -> u32 {
     let t = ((distance - BLADE_FADE[0]) / (BLADE_FADE[1] - BLADE_FADE[0])).clamp(0.0, 1.0);
     let fade = 1.0 - t * t * (3.0 - 2.0 * t);
-    if fade <= 0.0 { 0 } else { (BLADES * (0.25 + 0.75 * fade)).ceil() as u32 }
+    if fade <= 0.0 { 0 } else { (BLADES * (0.14 + 0.86 * fade * fade)).ceil() as u32 }
 }
 
 pub struct TerrainPlugin;
@@ -747,6 +747,8 @@ struct WindUniform {
     flow: Vec4,
     /// xyz: the player's feet, w: whether there is a player.
     player: Vec4,
+    /// xyz: the eye, which plants keep out of the way of.
+    eye: Vec4,
     gustiness: f32,
     /// The flutter's phase, radians.
     flutter: f32,
@@ -1115,10 +1117,11 @@ impl TerrainGpu {
     }
 
     /// Writes this frame's wind.
-    fn write_wind(&mut self, device: &RenderDevice, queue: &RenderQueue, breeze: Breeze) {
+    fn write_wind(&mut self, device: &RenderDevice, queue: &RenderQueue, breeze: Breeze, eye: Option<Vec3>) {
         let wind = WindUniform {
             flow: breeze.velocity.extend(breeze.offset.x).extend(breeze.offset.y),
             player: breeze.player.map_or(Vec4::ZERO, |feet| feet.extend(1.0)),
+            eye: eye.unwrap_or(self.camera).extend(0.0),
             gustiness: breeze.gustiness,
             flutter: breeze.flutter,
         };
@@ -1135,7 +1138,7 @@ impl TerrainGpu {
             return;
         }
         self.last_wind = Some(wind);
-        let mut bytes = [0u8; 48];
+        let mut bytes = [0u8; 64];
         debug_assert_eq!(bytes.len() as u64, WindUniform::min_size().get());
         let mut uniform = encase::UniformBuffer::new(bytes.as_mut_slice());
         uniform.write(&wind).expect("the wind fits a uniform");
@@ -1318,7 +1321,7 @@ fn receive(
     if let Some(profile) = &mut profile { profile.counts.pending_after = gpu.pending.len() as u64; }
     for pool in &mut gpu.streams { pool.write_owners(&queue); }
     gpu.write_origins(&device, &queue);
-    gpu.write_wind(&device, &queue, breeze.as_deref().copied().unwrap_or_default());
+    gpu.write_wind(&device, &queue, breeze.as_deref().copied().unwrap_or_default(), camera);
     if let Some(position) = camera {
         gpu.camera = position;
         gpu.write_coverage(&device, &queue, position, water.map_or([Vec4::ZERO; 2], |w| w.sky()));
@@ -2556,7 +2559,7 @@ mod tests {
 
     /// The hash of every view's draws over 40 frames of `culling_a_loaded_world`'s flight,
     /// as culling makes them now.
-    const CULLED: u64 = 0x78fe8194a4532109;
+    const CULLED: u64 = 0xefb9e0f53ad18882;
 
     /// Culling stays exactly as it was: each view's draws (stream, page and indices, in
     /// order), the copies that gather their indices, and the grass blades, over a flight

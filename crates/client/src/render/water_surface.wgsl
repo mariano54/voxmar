@@ -274,7 +274,7 @@ fn trace(origin: vec3<f32>, direction: vec3<f32>) -> vec4<f32> {
         return vec4(0.0);
     }
     let edge = max(abs(ray.x - 0.5), abs(ray.y - 0.5)) * 2.0;
-    return vec4(ray, 1.0 - smoothstep(0.85, 1.0, edge));
+    return vec4(ray, 1.0 - smoothstep(0.62, 1.0, edge));
 }
 
 // The air between the eye and a point: how much of the point shows through it, and the
@@ -302,12 +302,31 @@ fn foam_noise(p: vec2<f32>) -> f32 {
     return mix(mix(a, b, w.x), mix(d, e, w.x), w.y);
 }
 
+// Foam along a shore `near` 1 at it and 0 three blocks out: a ragged white lace that clings to
+// the land, creeping in and out, and now and then the thin front of a wave running up to it and
+// spending itself there. Drawn in the block textures' own texels, so it sits with the land it
+// touches. A pond gets a faint rim of it, the sea all of it.
+fn shore_foam(xz: vec2<f32>, near: f32, open_water: f32) -> f32 {
+    let at = select(xz, (floor(xz * TEXELS) + 0.5) / TEXELS, water.strengths.z > 0.5);
+    let t = globals.time;
+    let lace = foam_noise(at * 1.7 + vec2(t * 0.13, -t * 0.09)) * 0.55 + foam_noise(at * 5.3 - vec2(t * 0.17, t * 0.21)) * 0.45;
+    let stretch = foam_noise(at * 0.11 + 7.0);
+    let creep = 0.06 * sin(t * 0.8 + stretch * 19.0);
+    let rim = smoothstep(0.84, 0.95, near + creep + (lace - 0.5) * 0.55);
+    // How far the front has come, 0 out at sea to 1 at the land, each stretch in its own time.
+    let front = fract(t * 0.13 + stretch * 3.0);
+    let crest = (1.0 - smoothstep(0.0, 0.13, abs(near - front + (lace - 0.5) * 0.12))) * smoothstep(0.42, 0.62, lace) * smoothstep(0.0, 0.35, front);
+    let wash = smoothstep(0.08, 0.5, open_water);
+    return max(rim * mix(0.35, 0.8, wash), crest * 0.6 * wash);
+}
+
 // The colour of water at `world`, fog included: the scene behind seen through it, the
 // reflection, a sun glint and foam. `normal` is the face's, `tint` the biome's water
 // colour, `sky` the sky light at the surface (0..1), `frag` the fragment's position and
 // `footprint` how many blocks its pixel spans, `flow` the water's flow (blocks per second
 // along x and z), `falling` whether it falls, and `open_water` how much open water is
-// around (0 in a puddle, 1 on a lake), which wind waves need.
+// around (0 in a puddle, 1 on a lake), which wind waves need, and `near_shore` how near its
+// shore is (1 at it, 0 three blocks out).
 fn shade_water(
     world: vec3<f32>,
     normal: vec3<f32>,
@@ -318,6 +337,7 @@ fn shade_water(
     flow: vec2<f32>,
     falling: bool,
     open_water: f32,
+    near_shore: f32,
 ) -> vec3<f32> {
     // Saturated: seen edge-on, a face interpolates at pixel centres outside it.
     let sky = saturate(sky_light);
@@ -470,6 +490,9 @@ fn shade_water(
         let t = globals.time * 0.25;
         let bubbles = foam_noise(world.xz * 2.5 + vec2(t, -t * 0.7)) * 0.65 + foam_noise(world.xz * 9.0 - vec2(t * 1.6, t)) * 0.35;
         foam = max(foam, smoothstep(0.5, 0.8, bubbles) * shore * shore * 0.4 * surf);
+    }
+    if normal.y > 0.5 && near_shore > 0.0 && open > 0.0 {
+        foam = max(foam, shore_foam(world.xz, near_shore, open_water) * open);
     }
     foam = saturate(foam * water.strengths.y);
     if foam > 0.0 {

@@ -327,7 +327,7 @@ fn prepare(
 ) {
     let Some(cloud_map) = cloud_map else { return };
     for (entity, view, depth, existing, previous) in &mut views {
-        let drawn = atmosphere.rays.x > 0.0 || atmosphere.mist.w > 0.0 || atmosphere.cloud_look.z > 0.0;
+        let drawn = atmosphere.rays.x > 0.0 || atmosphere.mist.w > 0.0 || atmosphere.cloud_look.z > 0.0 || atmosphere.fog_shape.w > 0.0;
         let key = view_keys.get(&view.retained_view_entity).copied().filter(|_| drawn);
         let Some((key, passes)) =
             key.and_then(|key| Some((key, pipelines.pipelines(key, &mesh_pipeline, &mut layouts, &fullscreen, &cache)?)))

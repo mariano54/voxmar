@@ -7,7 +7,7 @@
 // shadows, which at this size nobody misses.
 
 #import bevy_pbr::mesh_view_bindings::{view, globals}
-#import voxmar::lighting::{shade_normal, apply_fog}
+#import voxmar::lighting::{shade_normal, apply_fog, grass_patch}
 #import voxmar::wind::{sway, parting, wind_strength}
 
 @group(2) @binding(2) var<storage, read> chunk_origins: array<vec4<i32>>;
@@ -21,7 +21,7 @@ const POINTS: u32 = 5u;
 const MIDDLE: f32 = 0.55;
 // Blades thin out and shrink into the ground between these distances, in blocks
 // (terrain.rs's BLADE_FADE).
-const FADE = vec2(16.0, 34.0);
+const FADE = vec2(14.0, 56.0);
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
@@ -61,10 +61,11 @@ fn grass_colour(colours: i32, local: vec3<i32>) -> vec3<f32> {
     return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
 }
 
-// How many of a block's blades still grow at a distance: all of them near, a quarter at
-// the edge of the fade.
+// How many of a block's blades still grow at a distance: all of them near, two at the edge of
+// the fade, where each is broader for it, so a meadow thins out over a long way instead of
+// ending in bare ground.
 fn kept(fade: f32) -> f32 {
-    return BLADES * (0.25 + 0.75 * fade);
+    return BLADES * (0.14 + 0.86 * fade * fade);
 }
 
 @vertex
@@ -83,13 +84,15 @@ fn vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: 
     let a = hash(vec3<u32>(block) + vec3(blade * 7919u, 0u, 0u));
     let b = hash(vec3<u32>(block) + vec3(0u, blade * 104729u + 31u, 0u));
     let root = vec3<f32>(block) + vec3(a.x, 1.0, a.y);
-    let distance = length(root - view.world_position);
+    let away = length(root - view.world_position);
     // Far away, fewer blades, and those shrinking: drop the highest-numbered first.
-    let fade = 1.0 - smoothstep(FADE.x, FADE.y, distance);
+    let fade = 1.0 - smoothstep(FADE.x, FADE.y, away);
     let keep = f32(blade) + 0.5 < kept(fade);
 
-    let height = mix(0.22, 0.62, a.z * a.z) * select(0.0, fade, keep);
-    let width = mix(0.05, 0.09, a.w);
+    // None right at the eye, where one would hang across the view.
+    let clear = smoothstep(0.35, 1.1, distance(root + vec3(0.0, 0.3, 0.0), view.world_position));
+    let height = mix(0.22, 0.62, a.z * a.z) * select(0.0, fade, keep) * clear;
+    let width = mix(0.05, 0.09, a.w) * mix(1.9, 1.0, fade);
     let facing = b.x * 6.2832;
     let across = vec2(cos(facing), sin(facing));
     // Each blade gives to the wind a little more or less than its neighbours and flutters
@@ -114,7 +117,7 @@ fn vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: 
     // Darker at the root where blades crowd, lighter at the tip, and each its own shade. A
     // gust sweeping over shows as a lighter wave, as bent blades catch the sky.
     let sheen = 1.0 + 0.16 * (wind.gust - 0.5) * smoothstep(0.0, 0.3, strength);
-    out.albedo = grass_colour(chunk.w, local) * mix(0.8, 1.12, b.w) * sheen;
+    out.albedo = grass_colour(chunk.w, local) * mix(0.8, 1.12, b.w) * sheen * grass_patch(root.xz);
     out.blade = vec3(side * width, up * height, height);
     out.light = vec2(f32((seed >> 19u) & 15u) / 15.0, f32((seed >> 15u) & 15u) / 15.0);
     out.normal = normalize(vec3(-across.y * 0.4, 1.0, across.x * 0.4));
