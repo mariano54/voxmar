@@ -12,6 +12,7 @@ use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
 use voxmar_engine::block::BlockId;
 use voxmar_engine::combat::Slot;
+use voxmar_engine::creature::pose::Local;
 
 use super::HudImages;
 use crate::creature_anim::{Animator, Frame, Moves};
@@ -125,7 +126,7 @@ fn draw(
     player: Res<LocalPlayer>,
     look: Res<PlayerLook>,
     settings: Res<Settings>,
-    icons: Res<HudImages>,
+    (icons, things): (Res<HudImages>, crate::figures::Things),
     mut images: ResMut<Assets<Image>>,
     window: Query<&Window, With<PrimaryWindow>>,
     scale: Res<UiScale>,
@@ -160,12 +161,19 @@ fn draw(
     };
     animator.frame(&model.rig, moves, &frame);
     let mut held = Vec::new();
-    if let (Some((pixels, side)), Some(bone)) = (holding.and_then(|item| art(&icons, &images, item)), model.rig.bone("grip_r")) {
-        // Its art runs from its foot at the lower left to its head: laid along the haft.
+    let grip = |name: &str| {
+        let bone = model.rig.bone(name)?;
         let at = animator.placed[bone];
-        let grip = at.turn * model.rig.bones[bone].inverse_bind.to_scale_rotation_translation().1;
-        let laid = grip * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_z(-std::f32::consts::FRAC_PI_4);
-        held.push(Held { pixels, side, place: Mat4::from_scale_rotation_translation(Vec3::splat(look.flat), laid, at.place + grip * Vec3::NEG_Z * look.flat * 0.34) });
+        Some(Local { turn: at.turn * model.rig.bones[bone].inverse_bind.to_scale_rotation_translation().1, ..at })
+    };
+    if let Some((instance, bow)) = holding.and_then(|item| things.held(item))
+        && let Some(at) = grip(if bow { "grip_l" } else { "grip_r" })
+    {
+        held.push(Held::Thing(&things.bank, instance(at, 1.0)));
+    } else if let (Some((pixels, side)), Some(at)) = (holding.and_then(|item| art(&icons, &images, item)), grip("grip_r")) {
+        // Its art runs from its foot at the lower left to its head: laid along the haft.
+        let laid = at.turn * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_z(-std::f32::consts::FRAC_PI_4);
+        held.push(Held::Art { pixels, side, place: Mat4::from_scale_rotation_translation(Vec3::splat(look.flat), laid, at.place + at.turn * Vec3::NEG_Z * look.flat * 0.34) });
     }
     let globals: Vec<_> = animator.placed.iter().map(|at| at.affine()).collect();
     // Framed the same whatever is worn or held, so nothing shifts as they dress.

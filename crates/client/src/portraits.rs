@@ -28,6 +28,7 @@ use voxmar_engine::genes::Traits;
 use crate::creature_anim::{Animator, Frame};
 use crate::creature_rig::Rigs;
 use crate::people::{Dyed, Wardrobe};
+use crate::render::models::{ModelBank, ModelInstance};
 use crate::session::Launch;
 
 /// The dark ring round a figure, and the flat fill of one not found yet with its lit edge.
@@ -48,12 +49,12 @@ struct Figure {
     glows: bool,
 }
 
-/// Something flat held in a hand: its art, and where its middle, right and up lie.
-pub struct Held<'a> {
-    pub pixels: &'a [u8],
-    pub side: u32,
-    /// Places its art, a block across and centred, in the space of the body that holds it.
-    pub place: Mat4,
+/// Something held in a hand, in the space of the body that holds it.
+pub enum Held<'a> {
+    /// Flat art, `side` texels across: `place` puts it, a block across and centred.
+    Art { pixels: &'a [u8], side: u32, place: Mat4 },
+    /// A thing with a model of its own.
+    Thing(&'a ModelBank, ModelInstance),
 }
 
 /// How a figure is looked at.
@@ -207,7 +208,10 @@ impl Model {
             }
         });
         for held in held {
-            canvas.sprite(held, turn, &place, LIGHT.normalize());
+            match held {
+                Held::Art { pixels, side, place: at } => canvas.sprite(pixels, *side, turn * *at, &place),
+                Held::Thing(bank, instance) => canvas.thing(bank, instance, turn, &place),
+            }
         }
         canvas.finish(finish)
     }
@@ -282,15 +286,31 @@ impl Canvas {
         }
     }
 
+    /// Draws a thing by its own model, lit as the body is.
+    fn thing(&mut self, bank: &ModelBank, instance: &ModelInstance, turn: Mat4, place: &impl Fn(Vec3) -> Vec3) {
+        for corners in bank.triangles(instance) {
+            let seen = corners.map(|(at, _)| turn.transform_point3(at));
+            let normal = (seen[1] - seen[0]).cross(seen[2] - seen[0]).normalize_or_zero();
+            if normal.z <= 0.0 {
+                continue;
+            }
+            let shade = ((0.56 + 0.66 * normal.dot(LIGHT.normalize()).max(0.0)) * TONES).round() / TONES;
+            let [a, b, c] = corners.map(|(_, texel)| Vec2::from_array(texel));
+            self.triangle(seen.map(place), |w| {
+                let [r, g, b, _] = bank.colour(instance.palette, (a * w.x + b * w.y + c * w.z).to_array());
+                Some([lit(f32::from(r), shade), lit(f32::from(g), shade), lit(f32::from(b), shade), 255])
+            });
+        }
+    }
+
     /// Draws flat art as a thin slab: its picture at the front and the back, and its edge
     /// between them in its own colours, darker.
-    fn sprite(&mut self, held: &Held, frame: Mat4, place: &impl Fn(Vec3) -> Vec3, light: Vec3) {
+    fn sprite(&mut self, pixels: &[u8], across: u32, at: Mat4, place: &impl Fn(Vec3) -> Vec3) {
         const THICK: f32 = 1.0 / 14.0;
         const SLICES: i32 = 5;
-        let at = frame * held.place;
         let normal = at.transform_vector3(Vec3::Z).normalize_or_zero();
-        let shade = 0.72 + 0.4 * normal.dot(light).abs();
-        let side = held.side as f32;
+        let shade = 0.72 + 0.4 * normal.dot(LIGHT.normalize()).abs();
+        let side = across as f32;
         for slice in 0..SLICES {
             let z = (slice as f32 / (SLICES - 1) as f32 - 0.5) * THICK;
             let face = slice == 0 || slice == SLICES - 1;
@@ -298,8 +318,8 @@ impl Canvas {
             let corner = |x: f32, y: f32| place(at.transform_point3(Vec3::new(x - 0.5, 0.5 - y, z)));
             let art = |u: f32, v: f32| {
                 let (x, y) = ((u * side) as usize, (v * side) as usize);
-                let i = (y.min(held.side as usize - 1) * held.side as usize + x.min(held.side as usize - 1)) * 4;
-                let p = &held.pixels[i..i + 4];
+                let i = (y.min(across as usize - 1) * across as usize + x.min(across as usize - 1)) * 4;
+                let p = &pixels[i..i + 4];
                 (p[3] > 100).then(|| [lit(p[0] as f32, shade), lit(p[1] as f32, shade), lit(p[2] as f32, shade), 255])
             };
             let (tl, tr, bl, br) = (corner(0.0, 0.0), corner(1.0, 0.0), corner(0.0, 1.0), corner(1.0, 1.0));

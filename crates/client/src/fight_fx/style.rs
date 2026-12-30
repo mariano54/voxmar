@@ -51,6 +51,42 @@ pub struct HitLook {
     pub weigh: Weigh,
     pub sparks: Burst,
     pub tufts: Burst,
+    #[serde(default)]
+    pub mark: MarkStyle,
+}
+
+/// The glint over a creature as it winds up its blow: how long it shows, how big (blocks,
+/// over a creature a block tall), and its colour (linear, past 1 glowing), its own for a
+/// blow no guard stops.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GlintLook {
+    pub life: f32,
+    pub size: f32,
+    pub colour: (f32, f32, f32),
+    pub heavy: (f32, f32, f32),
+}
+
+/// The mark a blow leaves where it lands (`render::marks`): how long it shows, how big
+/// beside its creature's height (and at the least and most, blocks), its colour (linear,
+/// past 1 glowing), and a flourish's, counter's or killing blow's own, so many times bigger.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarkStyle {
+    pub life: f32,
+    pub size: f32,
+    pub least: f32,
+    pub most: f32,
+    pub colour: (f32, f32, f32),
+    pub strong: (f32, f32, f32),
+    pub big: f32,
+}
+
+impl Default for MarkStyle {
+    /// A hit given without one leaves a plain white mark.
+    fn default() -> Self {
+        MarkStyle { life: 0.13, size: 0.6, least: 0.4, most: 1.1, colour: (1.5, 1.5, 1.5), strong: (3.0, 1.9, 0.6), big: 1.35 }
+    }
 }
 
 /// How a flinch is sized: a creature `mass` cubic blocks big (its width squared by its
@@ -198,8 +234,8 @@ pub struct MarkerLook {
 
 /// A shot from a sling or a bow, flying from the hand to what it was loosed at: how fast
 /// (blocks a second), how high it arcs over the way (blocks at the middle of a flight 10
-/// blocks long, more for longer), the missile drawn (`length` along its flight by `width`
-/// across, in `colour`), the trail it leaves, how far the hand kicks back as it is loosed,
+/// blocks long, more for longer), the trail it leaves, how far the hand kicks back as it is
+/// loosed,
 /// the puff where it lands (unset colour: the coat of the creature it struck, else dust), and
 /// the sounds it lands with on a creature (`hit`) or anything else (`land`).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -207,9 +243,6 @@ pub struct MarkerLook {
 pub struct ShotLook {
     pub speed: f32,
     pub arc: f32,
-    pub length: f32,
-    pub width: f32,
-    pub colour: Rgb,
     pub trail: TrailLook,
     pub kick: f32,
     pub puff: Burst,
@@ -242,6 +275,8 @@ pub struct CameraLook {
     pub block_jolt: f32,
     pub recoil: f32,
     pub punch_seconds: f32,
+    /// Degrees the view is carried along with a blow that lands.
+    pub push: f32,
     pub perfect_sparks: Burst,
     /// Degrees the view leans into a dodge, and the seconds it takes.
     pub dodge_lean: f32,
@@ -272,6 +307,7 @@ struct FxFile {
     strikes: BTreeMap<String, StrikeLook>,
     stagger: Option<StaggerLook>,
     camera: Option<CameraLook>,
+    glint: Option<GlintLook>,
     sounds: BTreeMap<String, SoundDef>,
     struck: BTreeMap<String, Vec<String>>,
     tells: BTreeMap<String, TellLook>,
@@ -287,6 +323,7 @@ pub struct FightLook {
     pub strikes: BTreeMap<String, StrikeLook>,
     pub stagger: StaggerLook,
     pub camera: CameraLook,
+    pub glint: GlintLook,
     pub sounds: BTreeMap<String, SoundDef>,
     /// What each creature is made of where it is struck (`shell`, `wood`, `spirit`), by its
     /// name, for the sound over a hit (`hit.shell`): flesh, if it is not here.
@@ -359,6 +396,7 @@ impl FightLook {
             all.death = given.death.or(all.death);
             all.stagger = given.stagger.or(all.stagger);
             all.camera = given.camera.or(all.camera);
+            all.glint = given.glint.or(all.glint);
             all.blows.extend(given.blows);
             all.strikes.extend(given.strikes);
             all.sounds.extend(given.sounds);
@@ -373,6 +411,7 @@ impl FightLook {
             strikes: all.strikes,
             stagger: all.stagger.ok_or(format!("no package's {FILE} gives the stagger"))?,
             camera: all.camera.ok_or(format!("no package's {FILE} gives the camera"))?,
+            glint: all.glint.ok_or(format!("no package's {FILE} gives the glint"))?,
             sounds: all.sounds,
             struck: all.struck.into_iter().flat_map(|(body, names)| names.into_iter().map(move |name| (name, body.clone()))).collect(),
             tells: all.tells,
@@ -414,6 +453,7 @@ impl FightLook {
             ("camera.block_jolt", camera.block_jolt),
             ("camera.recoil", camera.recoil),
             ("camera.punch_seconds", camera.punch_seconds),
+            ("camera.push", camera.push),
             ("camera.dodge_lean", camera.dodge_lean),
             ("camera.dodge_seconds", camera.dodge_seconds),
         ];
@@ -436,6 +476,13 @@ impl FightLook {
                 "{FILE}: hit.weigh has a mass above 0, heavy 0.1 to 1, light 1 to 4, glancing 0.1 to 1 and telling 1 to 3 (mass {}, heavy {}, light {}, glancing {}, telling {})",
                 weigh.mass, weigh.heavy, weigh.light, weigh.glancing, weigh.telling
             ));
+        }
+        if !(0.05..=1.0).contains(&self.glint.life) || !(0.0..=2.0).contains(&self.glint.size) {
+            return Err(format!("{FILE}: the glint shows 0.05 to 1 s and is at most 2 blocks across"));
+        }
+        let mark = hit.mark;
+        if !(0.02..=1.0).contains(&mark.life) || !(0.0..=4.0).contains(&mark.size) || !(0.05..=mark.most).contains(&mark.least) || mark.most > 6.0 || !(0.5..=3.0).contains(&mark.big) {
+            return Err(format!("{FILE}: hit.mark shows 0.02 to 1 s, 0 to 4 of a creature's height, 0.05 to 6 blocks at least and most, and is 0.5 to 3 times as big for a strong blow"));
         }
         if hit.stop_most > 0.25 || death.stop > 0.25 {
             return Err(format!("{FILE}: a freeze longer than 0.25 s reads as a stall (hit.stop_most {}, death.stop {})", hit.stop_most, death.stop));
@@ -493,15 +540,13 @@ impl FightLook {
             let trail = &shot.trail;
             let fine = (5.0..=120.0).contains(&shot.speed)
                 && (0.0..=3.0).contains(&shot.arc)
-                && (0.02..=2.0).contains(&shot.length)
-                && (0.01..=0.5).contains(&shot.width)
                 && (0.0..=0.3).contains(&shot.kick)
                 && (0.05..=4.0).contains(&trail.every)
                 && (0.005..=0.5).contains(&trail.size)
                 && (0.02..=2.0).contains(&trail.life)
                 && (0.0..=1.0).contains(&trail.alpha);
             if !fine {
-                return Err(format!("{FILE}: the {name} shot flies 5 to 120 blocks a second, arcs 0 to 3 blocks, is 0.02 to 2 long and 0.01 to 0.5 wide, kicks 0 to 0.3, and leaves a speck every 0.05 to 4 blocks 0.005 to 0.5 wide for 0.02 to 2 s at 0 to 1 opaque"));
+                return Err(format!("{FILE}: the {name} shot flies 5 to 120 blocks a second, arcs 0 to 3 blocks, kicks 0 to 0.3, and leaves a speck every 0.05 to 4 blocks 0.005 to 0.5 wide for 0.02 to 2 s at 0 to 1 opaque"));
             }
             let puff = shot.puff;
             if puff.count > 64 || !(puff.life > 0.0 && puff.life <= 4.0) || !(puff.size > 0.0 && puff.size <= 2.0) || !(puff.speed >= 0.0 && puff.speed <= 30.0) {
@@ -615,6 +660,9 @@ mod tests {
         for weigh in ["(mass: 0, light: 1.8, heavy: 0.4, glancing: 0.7, telling: 1.5)", "(mass: 0.5, light: 0.5, heavy: 0.4, glancing: 0.7, telling: 1.5)", "(mass: 0.5, light: 1.8, heavy: 2, glancing: 0.7, telling: 1.5)", "(mass: 0.5, light: 1.8, heavy: 0.4, glancing: 0, telling: 1.5)", "(mass: 0.5, light: 1.8, heavy: 0.4, glancing: 0.7, telling: 9)"] {
             assert!(with(&weighed(weigh)).unwrap_err().contains("hit.weigh"), "{weigh} let through");
         }
+        assert!(with("(glint: (life: 9, size: 0.4, colour: (1, 1, 1), heavy: (1, 0, 0)))").unwrap_err().contains("glint"));
+        let marked = weighed("()").replace(", weigh: ()", ", mark: (life: 0.1, size: 1, least: 2, most: 1, colour: (1, 1, 1), strong: (1, 1, 1), big: 1)");
+        assert!(with(&marked).unwrap_err().contains("hit.mark"));
         let stagger = |sway: f32, rate: f32, ease: f32, rear: f32| {
             format!(
                 "(stagger: (stance: (nod: 0.5, crouch: 0.1, rear: {rear}, lean: -0.1, paw: 0), sway: {sway}, sway_rate: {rate}, ease: {ease}, sparks: (count: 6, speed: 0.8, life: 0.7, size: 0.06)))"

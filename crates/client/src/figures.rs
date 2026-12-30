@@ -7,6 +7,7 @@
 //! struck as it lands, the guard held behind a shield or the weapon, a bow drawn and loosed.
 
 use bevy::camera::visibility::NoFrustumCulling;
+use bevy::math::Affine3A;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
 use rustc_hash::FxHashMap;
@@ -22,10 +23,13 @@ use crate::breaking::sky_light;
 use crate::creature_anim::{Animator, Blow, Frame};
 use crate::creature_rig::BodyLight;
 use crate::drops::block_light;
+use crate::held::Catalog;
+use crate::held::book::Grip;
 use crate::menu::Screen;
 use crate::net::RemotePlayers;
 use crate::people::{Dressed, PersonMaterial, Wardrobe};
 use crate::render::items::{ItemModel, ItemModels, Shape};
+use crate::render::models::{ModelBank, ModelInstance, ModelInstances, Place};
 use crate::session::Launch;
 use crate::world::ClientWorld;
 
@@ -34,6 +38,9 @@ pub const FILE: &str = "player_look.ron";
 /// Further than this from where the server says they are, a player is shown there at once
 /// (a teleport) rather than eased toward it.
 const SNAP: f32 = 8.0;
+
+/// How much larger than in a player's own view a modelled thing is in another's hand.
+const HELD_SCALE: f32 = 1.1;
 
 /// How other players are shown moving (`player_look.ron`); how they look is `people.ron`'s.
 #[derive(Resource, Clone, Debug, Deserialize)]
@@ -335,6 +342,29 @@ impl Plugin for FiguresPlugin {
     }
 }
 
+/// The things that have models of their own, as people hold them.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct Things<'w> {
+    catalog: Res<'w, Catalog>,
+    pub bank: Res<'w, ModelBank>,
+    launch: Res<'w, Launch>,
+}
+
+impl Things<'_> {
+    /// How `item` is drawn in a hand closed at some place (by `grip`), its holder so large,
+    /// if it has a model; and whether it is a bow, which the left hand holds.
+    pub fn held(&self, item: BlockId) -> Option<(impl Fn(Local, f32) -> ModelInstance + use<>, bool)> {
+        let (model, palette) = self.catalog.of(item)?;
+        let bow = class_of(&self.launch.content.combat, Some(item)) == "bow";
+        // Its tip away along the haft and its edge down, or a bow's upper limb up and its
+        // arrow away.
+        let gripped = if bow { Grip { at: [0.0; 3], tip: [0.0, 1.0, 0.0], edge: [0.0, 0.0, 1.0] } } else { Grip { at: [0.0; 3], tip: [0.0, 0.0, 1.0], edge: [0.0, -1.0, 0.0] } };
+        let turn = gripped.frame().turn;
+        let place = move |at: Local, size: f32| Place::World(Affine3A::from_scale_rotation_translation(Vec3::splat(HELD_SCALE * size), at.turn * turn, at.place));
+        Some((move |at, size| ModelInstance { model, palette, place: place(at, size), poses: (0, 1), blend: 0.0, light: [15, 0], flash: 0.0 }, bow))
+    }
+}
+
 /// What figures are made of.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Made<'w> {
@@ -416,7 +446,7 @@ pub(crate) fn show(
     atmosphere: Res<crate::render::atmosphere::SharedAtmosphere>,
     mut wardrobe: ResMut<Wardrobe>,
     mut figures: ResMut<Figures>,
-    mut models: ResMut<ItemModels>,
+    (mut models, mut modelled, things): (ResMut<ItemModels>, ResMut<ModelInstances>, Things),
     mut made: Made,
     mut transforms: Query<&mut Transform>,
 ) {
@@ -524,8 +554,14 @@ pub(crate) fn show(
         // drawn).
         figure.held_at = None;
         let Some(item) = view.held else { continue };
-        let side = if class_of(combat, view.held) == "bow" { "grip_l" } else { "grip_r" };
-        let Some(grip) = grip(figure, side) else { continue };
+        let thing = things.held(item);
+        let Some(grip) = grip(figure, if thing.as_ref().is_some_and(|(_, bow)| *bow) { "grip_l" } else { "grip_r" }) else { continue };
+        if let Some((instance, _)) = thing {
+            let at = Local { turn: root.rotation * grip.turn, place: root.transform_point(grip.place), size: 1.0 };
+            figure.held_at = Some(at.place);
+            modelled.0.push(ModelInstance { blend: figure.fight.drawing, light: [sky, block], ..instance(at, figure.made.size) });
+            continue;
+        }
         let looks = crate::drops::look_of(&world, pieces.as_deref(), item, figure.position.floor().as_ivec3());
         let flat = looks.shape == Shape::Sprite;
         let size = if flat { look.flat } else { look.block };
