@@ -23,13 +23,16 @@ use crate::world::ClientWorld;
 const SEED: u64 = 0x5eed;
 /// Radius, in columns, of real terrain around the camera; distant terrain does the rest.
 const RADIUS: i32 = 6;
-/// Height of the camera above the highest ground near it.
-const ALTITUDE: f32 = 28.0;
-const PITCH: f32 = -0.18;
+/// Height of the camera above the highest ground near it: among the treetops, so the wood
+/// slides past close by and the hills beyond stand up against the sky.
+const ALTITUDE: f32 = 13.0;
+const PITCH: f32 = -0.06;
+/// Which way the first view looks, in radians: over the river to the autumn wood.
+const FACING: f32 = -4.75;
 /// Seconds for one full turn.
 const TURN_SECONDS: f32 = 300.0;
-/// Morning, with long soft shadows.
-const START_TICKS: f64 = 1500.0;
+/// Early morning, the sun low and warm and the shadows long.
+const START_TICKS: f64 = 700.0;
 
 pub struct BackgroundPlugin;
 
@@ -122,5 +125,5 @@ fn move_camera(time: Res<Time>, backdrop: Res<Backdrop>, mut camera: Query<&mut 
     let angle = t / TURN_SECONDS * TAU;
     let drift = Vec3::new((angle * 3.0).cos() * 6.0, (t * 0.25).sin() * 0.8, (angle * 3.0).sin() * 6.0);
     transform.translation = backdrop.eye + drift;
-    transform.rotation = Quat::from_euler(EulerRot::YXZ, -angle, PITCH, 0.0);
+    transform.rotation = Quat::from_euler(EulerRot::YXZ, FACING - angle, PITCH, 0.0);
 }

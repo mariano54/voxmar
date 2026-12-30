@@ -57,7 +57,8 @@ the view that far (0..1, cracks and chips showing; 1 breaks it just before the s
 `--clip SECONDS` saves every frame of that much game time at 30 fps instead; `--clip-join` starts
 it the moment the player joins (to see what joining shows) rather than once the world settled, and
 `--clip-command LINE` runs a console line as it starts (`--clip-command "/weather clear"` to watch
-the weather change). Still shots also wait for the weather and the place's air to show.
+the weather change); `--clip-open SCREEN` (`inventory`, `character`, `journal`, `quests` or
+`menu`) opens a screen a third of the way through and closes it two thirds through. Still shots also wait for the weather and the place's air to show.
 `--flicker` measures shimmer: with the clock stopped it also takes `OUT-moved.png` after
 stepping the camera 4 cm sideways, logs the share of pixels that changed by more than 60
 levels, and marks them in red in `OUT-flicker.png`.
@@ -83,8 +84,9 @@ that can cost frame time, `tools/bench` compares frame times with main's on a qu
 machine. All are described in docs/quality.md.
 
 The title screen, over a slowly turning view of a demo world, leads to Singleplayer (saved
-worlds, most recently played first, to play, create or delete), Multiplayer (join by address;
-the last few servers are remembered) and Settings. A new world takes a name, an optional seed
+worlds, most recently played first, to play, create or delete; one whose `world.ron` cannot
+be read is listed as damaged, with what can be done), Multiplayer (join by address; the last
+few servers are remembered) and Settings. A new world takes a name, an optional seed
 (a number, or any text, which is hashed; empty means random) and a game mode: Creative allows
 flight, Survival does not. Either way you are the world's admin, who can run commands.
 
@@ -107,6 +109,11 @@ every stack of it); 1-9 over a slot swaps it with that hotbar slot; Q over a slo
 item (Ctrl+Q the stack), and clicking outside the panel throws the held stack (right click:
 one item). Hovering an item names it, coloured by rarity, with what it is good for. Esc or E
 closes it and puts back what you hold, and what is left in the crafting grid.
+
+The player stands beside the pack as others see them, wearing and holding what they do (drag
+to turn them round). Sort (or a middle click on the pack) puts the pack in order, `?` shows
+every mouse and key move, and an item's tooltip compares it with what is in use. How the
+interface looks, moves and is built is in [docs/ui.md](docs/ui.md).
 
 Above the pack is a two-by-two crafting grid: put items in it as in any slot, and click
 what it makes to craft one onto the pointer (Shift-click: as many as fit into the
@@ -138,7 +145,8 @@ pages, clicking an item looks up its recipes (right-click, its uses) and Back re
 steps. Both keys can be changed in Settings, Keys. It reads the same content the game plays
 by, so a package's recipes show up in it on their own.
 
-In survival, the inventory has a recipe search beside it: type part of an item's English
+In survival, what the pack can make is listed beside the inventory, each thing with what it
+takes and what is still short, and over it is a recipe search: type part of an item's English
 or Japanese name, then click it for recipes or right-click it for uses. The quest book
 shows recipes under crafting, cooking and carried-item goals; click any goal, ingredient
 or reward item to look it up, and Back returns to the book. The Nomad quest "Look It Up"

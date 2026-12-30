@@ -32,152 +32,145 @@ pub const fn font_size(scale: u32) -> f32 {
     (EM_PIXELS as u32 * scale) as f32
 }
 
-/// A piece of pixel art the interface is built from.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Piece {
-    Panel,
-    Button,
-    ButtonHover,
-    ButtonDown,
-    ButtonSelected,
-    Primary,
-    PrimaryHover,
-    PrimaryDown,
-    Danger,
-    DangerHover,
-    DangerDown,
-    Well,
-    WellHover,
-    WellFocus,
-    Bar,
-    BarHealth,
-    BarHunger,
-    Meter,
-    Knob,
-    KnobSmall,
-    Tooltip,
-    Frame,
-    Selection,
-    Heart,
-    HeartHalf,
-    HeartEmpty,
+/// A tooltip's rim, for what is not rare.
+pub const PLAIN_RIM: Color = Color::srgb(0.46, 0.55, 0.75);
+
+/// How a piece is stretched over its node.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Slicing {
+    /// Drawn whole, stretched over its node.
+    Whole,
+    /// Nine-sliced, its corners this many texels each way.
+    Corners(f32),
+    /// Nine-sliced, its corners this many texels across and down.
+    Ends(f32, f32),
+}
+
+/// Declares the pieces: each one's texture in the packs, its size in texels and its slicing.
+macro_rules! pieces {
+    ($($(#[$doc:meta])* $piece:ident => $name:literal, $size:expr, $slicing:expr;)*) => {
+        /// A piece of pixel art the interface is built from (docs/ui.md).
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub enum Piece {
+            $($(#[$doc])* $piece,)*
+        }
+
+        impl Piece {
+            const ALL: &[Piece] = &[$(Piece::$piece,)*];
+
+            /// The texture's name in the packs, its size in texels and its slicing.
+            fn spec(self) -> (&'static str, (u32, u32), Slicing) {
+                match self {
+                    $(Piece::$piece => ($name, $size, $slicing),)*
+                }
+            }
+        }
+    };
+}
+
+pieces! {
+    /// A window's frame, over the gradient `widgets::panel` lays under it.
+    Panel => "ui/panel", (26, 26), Slicing::Corners(10.0);
+    /// A window's nameplate, astride its top edge.
+    Plate => "ui/plate", (24, 15), Slicing::Ends(10.0, 7.0);
+    /// A recessed section of a window.
+    Tray => "ui/tray", (12, 12), Slicing::Corners(4.0);
+    /// A leaf of parchment, for what is written down.
+    Page => "ui/page", (20, 20), Slicing::Corners(6.0);
+    Button => "ui/button", (14, 14), Slicing::Corners(4.0);
+    ButtonHover => "ui/button_hover", (14, 14), Slicing::Corners(4.0);
+    ButtonDown => "ui/button_down", (14, 14), Slicing::Corners(4.0);
+    ButtonSelected => "ui/button_selected", (14, 14), Slicing::Corners(4.0);
+    Primary => "ui/primary", (14, 14), Slicing::Corners(4.0);
+    PrimaryHover => "ui/primary_hover", (14, 14), Slicing::Corners(4.0);
+    PrimaryDown => "ui/primary_down", (14, 14), Slicing::Corners(4.0);
+    Danger => "ui/danger", (14, 14), Slicing::Corners(4.0);
+    DangerHover => "ui/danger_hover", (14, 14), Slicing::Corners(4.0);
+    DangerDown => "ui/danger_down", (14, 14), Slicing::Corners(4.0);
+    /// A key on a keyboard, beside what it does.
+    KeyCap => "ui/keycap", (10, 10), Slicing::Corners(3.0);
+    Tab => "ui/tab", (12, 12), Slicing::Corners(3.0);
+    TabHover => "ui/tab_hover", (12, 12), Slicing::Corners(3.0);
+    TabOn => "ui/tab_on", (12, 12), Slicing::Corners(3.0);
+    /// An item slot, at rest, under the pointer, chosen, and holding something ready to make.
+    Slot => "ui/slot", (12, 12), Slicing::Corners(3.0);
+    SlotHover => "ui/slot_hover", (12, 12), Slicing::Corners(3.0);
+    SlotFocus => "ui/slot_focus", (12, 12), Slicing::Corners(3.0);
+    SlotReady => "ui/slot_ready", (12, 12), Slicing::Corners(3.0);
+    /// A text field or a track.
+    Well => "ui/well", (8, 8), Slicing::Corners(3.0);
+    WellHover => "ui/well_hover", (8, 8), Slicing::Corners(3.0);
+    WellFocus => "ui/well_focus", (8, 8), Slicing::Corners(3.0);
+    Bar => "ui/bar", (4, 6), Slicing::Corners(1.0);
+    BarHealth => "ui/bar_health", (4, 6), Slicing::Corners(1.0);
+    BarHunger => "ui/bar_hunger", (4, 6), Slicing::Corners(1.0);
+    BarGold => "ui/bar_gold", (4, 6), Slicing::Corners(1.0);
+    BarMagic => "ui/bar_magic", (4, 6), Slicing::Corners(1.0);
+    Meter => "ui/meter", (10, 10), Slicing::Corners(3.0);
+    Knob => "ui/knob", (8, 10), Slicing::Whole;
+    KnobSmall => "ui/knob_small", (6, 6), Slicing::Whole;
+    /// Dark glass in a pale rim, which whoever draws it may tint.
+    Tooltip => "ui/tooltip", (12, 12), Slicing::Corners(4.0);
+    Frame => "ui/frame", (12, 12), Slicing::Corners(4.0);
+    Selection => "ui/selection", (12, 12), Slicing::Corners(4.0);
+    Heart => "ui/heart", (9, 9), Slicing::Whole;
+    HeartHalf => "ui/heart_half", (9, 9), Slicing::Whole;
+    HeartEmpty => "ui/heart_empty", (9, 9), Slicing::Whole;
     /// What each worn slot takes, faint in it while it is empty.
-    WornHead,
-    WornBody,
-    WornLegs,
-    WornHands,
-    WornFeet,
-    WornShield,
-    WornCharm,
+    WornHead => "ui/slot/helm", (16, 16), Slicing::Whole;
+    WornBody => "ui/slot/chest", (16, 16), Slicing::Whole;
+    WornLegs => "ui/slot/legs", (16, 16), Slicing::Whole;
+    WornHands => "ui/slot/gloves", (16, 16), Slicing::Whole;
+    WornFeet => "ui/slot/boots", (16, 16), Slicing::Whole;
+    WornShield => "ui/slot/shield", (16, 16), Slicing::Whole;
+    WornCharm => "ui/slot/charm", (16, 16), Slicing::Whole;
+    /// What a crafting grid makes, this way.
+    Arrow => "ui/arrow", (12, 9), Slicing::Whole;
+    StatArmour => "ui/stat/armour", (9, 9), Slicing::Whole;
+    StatCombat => "ui/stat/combat", (9, 9), Slicing::Whole;
+    /// A goal still to reach, and one reached.
+    Check => "ui/check", (9, 9), Slicing::Whole;
+    CheckOn => "ui/check_on", (9, 9), Slicing::Whole;
+    /// Where a blow came from: an arc, pale to be tinted.
+    Hurt => "ui/hurt", (48, 14), Slicing::Whole;
+    /// Something that turned up in ordinary work.
+    Find => "ui/find", (16, 16), Slicing::Whole;
+    /// The game's name (tools/ui/logo.py).
+    Logo => "ui/logo", (383, 78), Slicing::Whole;
+    /// Rays behind what a banner marks, pale to be tinted.
+    Rays => "ui/rays", (64, 64), Slicing::Whole;
     /// The quest book's marks on a quest: done, with rewards waiting, and waiting on
     /// those before it.
-    QuestDone,
-    QuestReady,
-    QuestLocked,
+    QuestDone => "ui/quest/done", (9, 9), Slicing::Whole;
+    QuestReady => "ui/quest/ready", (9, 9), Slicing::Whole;
+    QuestLocked => "ui/quest/locked", (9, 9), Slicing::Whole;
 }
 
 impl Piece {
-    const ALL: [Piece; 36] = [
-        Piece::Panel,
-        Piece::Button,
-        Piece::ButtonHover,
-        Piece::ButtonDown,
-        Piece::ButtonSelected,
-        Piece::Primary,
-        Piece::PrimaryHover,
-        Piece::PrimaryDown,
-        Piece::Danger,
-        Piece::DangerHover,
-        Piece::DangerDown,
-        Piece::Well,
-        Piece::WellHover,
-        Piece::WellFocus,
-        Piece::Bar,
-        Piece::BarHealth,
-        Piece::BarHunger,
-        Piece::Meter,
-        Piece::Knob,
-        Piece::KnobSmall,
-        Piece::Tooltip,
-        Piece::Frame,
-        Piece::Selection,
-        Piece::Heart,
-        Piece::HeartHalf,
-        Piece::HeartEmpty,
-        Piece::WornHead,
-        Piece::WornBody,
-        Piece::WornLegs,
-        Piece::WornHands,
-        Piece::WornFeet,
-        Piece::WornShield,
-        Piece::QuestDone,
-        Piece::QuestReady,
-        Piece::QuestLocked,
-        Piece::WornCharm,
-    ];
-
-    /// The texture's name in the packs, and its size and slicing inset in texels (none
-    /// for pieces drawn whole).
-    fn spec(self) -> (&'static str, (u32, u32), Option<f32>) {
-        match self {
-            Piece::Panel => ("ui/panel", (16, 16), Some(4.0)),
-            Piece::Button => ("ui/button", (10, 10), Some(3.0)),
-            Piece::ButtonHover => ("ui/button_hover", (10, 10), Some(3.0)),
-            Piece::ButtonDown => ("ui/button_down", (10, 10), Some(3.0)),
-            Piece::ButtonSelected => ("ui/button_selected", (10, 10), Some(3.0)),
-            Piece::Primary => ("ui/primary", (10, 10), Some(3.0)),
-            Piece::PrimaryHover => ("ui/primary_hover", (10, 10), Some(3.0)),
-            Piece::PrimaryDown => ("ui/primary_down", (10, 10), Some(3.0)),
-            Piece::Danger => ("ui/danger", (10, 10), Some(3.0)),
-            Piece::DangerHover => ("ui/danger_hover", (10, 10), Some(3.0)),
-            Piece::DangerDown => ("ui/danger_down", (10, 10), Some(3.0)),
-            Piece::Well => ("ui/well", (6, 6), Some(2.0)),
-            Piece::WellHover => ("ui/well_hover", (6, 6), Some(2.0)),
-            Piece::WellFocus => ("ui/well_focus", (6, 6), Some(2.0)),
-            Piece::Bar => ("ui/bar", (4, 4), Some(1.0)),
-            Piece::BarHealth => ("ui/bar_health", (4, 4), Some(1.0)),
-            Piece::BarHunger => ("ui/bar_hunger", (4, 4), Some(1.0)),
-            Piece::Meter => ("ui/meter", (8, 8), Some(3.0)),
-            Piece::Knob => ("ui/knob", (6, 9), None),
-            Piece::KnobSmall => ("ui/knob_small", (6, 6), None),
-            Piece::Tooltip => ("ui/tooltip", (8, 8), Some(3.0)),
-            Piece::Frame => ("ui/frame", (8, 8), Some(3.0)),
-            Piece::Selection => ("ui/selection", (10, 10), Some(3.0)),
-            Piece::Heart => ("ui/heart", (9, 9), None),
-            Piece::HeartHalf => ("ui/heart_half", (9, 9), None),
-            Piece::HeartEmpty => ("ui/heart_empty", (9, 9), None),
-            Piece::WornHead => ("ui/slot/helm", (16, 16), None),
-            Piece::WornBody => ("ui/slot/chest", (16, 16), None),
-            Piece::WornLegs => ("ui/slot/legs", (16, 16), None),
-            Piece::WornHands => ("ui/slot/gloves", (16, 16), None),
-            Piece::WornFeet => ("ui/slot/boots", (16, 16), None),
-            Piece::WornShield => ("ui/slot/shield", (16, 16), None),
-            Piece::QuestDone => ("ui/quest/done", (9, 9), None),
-            Piece::QuestReady => ("ui/quest/ready", (9, 9), None),
-            Piece::QuestLocked => ("ui/quest/locked", (9, 9), None),
-            Piece::WornCharm => ("ui/slot/charm", (16, 16), None),
-        }
-    }
-
     pub fn handle(self) -> Handle<Image> {
-        let index = Piece::ALL.iter().position(|&p| p == self).expect("every piece is listed") as u128;
-        Handle::Uuid(Uuid::from_u128(0x766f_786d_6172_5f75_695f_7069_6563_0000 + index), std::marker::PhantomData)
+        Handle::Uuid(Uuid::from_u128(0x766f_786d_6172_5f75_695f_7069_6563_0000 + self as u128), std::marker::PhantomData)
     }
 
     /// The piece as a node's image: nine-sliced at its inset, each texel `PX` screen
     /// pixels, or stretched over the node when drawn whole.
     pub fn image(self) -> ImageNode {
-        let (_, _, inset) = self.spec();
-        let mode = match inset {
-            Some(inset) => NodeImageMode::Sliced(TextureSlicer {
-                border: BorderRect::all(inset),
+        let (_, _, slicing) = self.spec();
+        let sliced = |border| {
+            NodeImageMode::Sliced(TextureSlicer {
+                border,
                 center_scale_mode: SliceScaleMode::Stretch,
                 sides_scale_mode: SliceScaleMode::Stretch,
                 max_corner_scale: PX,
-            }),
-            None => NodeImageMode::Stretch,
+            })
         };
-        ImageNode { image: self.handle(), image_mode: mode, visual_box: VisualBox::BorderBox, ..default() }
+        let mode = match slicing {
+            Slicing::Corners(inset) => sliced(BorderRect::all(inset)),
+            Slicing::Ends(across, down) => sliced(BorderRect::axes(across, down)),
+            Slicing::Whole => NodeImageMode::Stretch,
+        };
+        // The tooltip's art is pale, to take any rim; plain, it is steel.
+        let color = if self == Piece::Tooltip { PLAIN_RIM } else { Color::WHITE };
+        ImageNode { image: self.handle(), image_mode: mode, visual_box: VisualBox::BorderBox, color, ..default() }
     }
 
     /// The piece's size on screen when drawn whole.
@@ -316,7 +309,7 @@ pub fn smooth_fallbacks(dir: &std::path::Path) -> Vec<Vec<u8>> {
 /// Reads every piece from the texture packs into its fixed handle. A piece no pack draws
 /// is a flat grey stand-in.
 pub fn load(source: &mut Source, images: &mut Assets<Image>) {
-    for piece in Piece::ALL {
+    for &piece in Piece::ALL {
         let (name, (w, h), _) = piece.spec();
         let art = source.read(name).unwrap_or_else(|| {
             warn!("no texture pack draws {name}");

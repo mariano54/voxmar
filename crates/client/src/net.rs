@@ -339,6 +339,7 @@ pub(crate) fn receive(
     (mut broken, mut catches, mut done, mut changed): (MessageWriter<BlockBroken>, MessageWriter<crate::sfx::Catches>, MessageWriter<crate::sfx::Done>, MessageWriter<crate::sfx::Changed>),
     mut fighting: ResMut<crate::fight::Fighting>,
     (mut stations, mut wore): (ResMut<crate::hud::target::StationSeen>, MessageWriter<crate::breaking::ToolWore>),
+    (mut timbers, pieces): (ResMut<crate::timber::Timbers>, Option<Res<crate::render::particles::TexturePieces>>),
 ) {
     let menu = if net.is_remote() { Screen::Join } else { Screen::Title };
     // Counted before reading: a tick's messages are all sent before it counts, so this many
@@ -424,6 +425,12 @@ pub(crate) fn receive(
                         changed.write(crate::sfx::Changed { at: pos, old, new: block });
                     }
                     world.set_block(pos, block);
+                }
+            }
+            ServerMessage::Timber { fall, blocks } => {
+                timbers.fell(fall, &blocks, &world, pieces.as_deref(), time.elapsed_secs());
+                for (pos, _) in blocks {
+                    world.set_block(pos, BlockId::AIR);
                 }
             }
             ServerMessage::Blocks { changes } => {

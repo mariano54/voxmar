@@ -1,7 +1,8 @@
-//! The character screen (C): how you are on the left (health, how warm you feel
-//! and the effects on you, also shown in the inventory), every skill on the right with its level and how far to the next.
-//! Clicking a skill opens its guide: what it opens up at each level, from the skill's own
-//! guide in skills.ron and every crop that needs it, marked as reached or not.
+//! The character screen (C): the player on the left with their health and how warm they
+//! feel; on the right every skill with its level and how far to the next, over the effects
+//! on them. Clicking a skill opens its guide, a page of parchment over the skills: what it
+//! opens up at each level, from the skill's own guide in skills.ron and every crop that
+//! needs it, marked as reached or not.
 
 use bevy::prelude::*;
 use voxmar_engine::block::BlockId;
@@ -14,9 +15,10 @@ use crate::menu::Screen;
 use crate::player::{LocalPlayer, UiState};
 use crate::session::Launch;
 use crate::ui::skin::{PX, Piece};
+use crate::ui::presence::{Presence, Wanted};
 use crate::ui::widgets::{
-    ACCENT, BODY, ButtonStyle, GOLD, MUTED, Meter, SCRIM, SOFT, ScrollList, TEXT, UiFont, panel, screen, set_meter, shadowed,
-    space, spawn_button, spawn_heading, spawn_meter, spawn_rule, spawn_scroll_more, text,
+    ACCENT, BODY, ButtonStyle, GOLD, HoverShade, LARGE, MUTED, Meter, SCRIM, SOFT, ScrollList, TEXT, UiFont, ink, panel, screen, set_meter, shadowed,
+    space, spawn_button, spawn_heading, spawn_meter, spawn_rule, spawn_scroll_more, spawn_section, text,
 };
 
 pub struct CharacterPlugin;
@@ -28,7 +30,7 @@ impl Plugin for CharacterPlugin {
             .add_systems(PostStartup, (spawn, open_start_guide))
             .add_systems(
                 Update,
-                ((show, pick_skill, draw_skills, draw_guide).chain().after(crate::ui::prune::PruneWakeSystems), draw_condition, draw_combat).run_if(in_state(Screen::InGame)),
+                ((leave_guide, pick_skill, draw_skills, draw_guide).chain(), draw_condition, draw_combat).after(crate::ui::presence::PresenceSystems).run_if(in_state(Screen::InGame)),
             )
             .add_systems(OnExit(Screen::InGame), |mut guide: ResMut<Guide>, mut view: ResMut<GuideView>| {
                 guide.0 = None;
@@ -118,54 +120,75 @@ struct BackToSkills;
 #[derive(Component)]
 struct HealthMeter;
 
-const WIDTH: f32 = 540.0 * PX;
-const LEFT: f32 = 160.0 * PX;
+const WIDTH: f32 = 560.0 * PX;
+const LEFT: f32 = 128.0 * PX;
 /// Skill tiles across: three, so fifteen skills stand in five rows with no scrolling.
 const COLUMNS: u16 = 3;
-/// The line at the foot of the panel, saying what can be done next.
+/// The line at the foot of the panel: what can be done next, or the skill pointed at.
 #[derive(Component)]
 struct CharacterHint;
-/// The player's combat level, at the foot of the condition section.
+/// The player's combat level, under their figure.
 #[derive(Component)]
 struct CombatLine;
-/// The condition section, put away while a guide takes the whole panel.
+/// Every skill's levels together, at the head of the skills.
+#[derive(Component)]
+struct TotalLine;
+/// The player and how they are, put away while a guide takes the whole panel.
 #[derive(Component)]
 struct ConditionColumn;
 
-fn spawn(mut commands: Commands, font: Res<UiFont>) {
+fn spawn(mut commands: Commands, font: Res<UiFont>, launch: Res<Launch>) {
     let font = &font.0;
-    commands.spawn((CharacterScreen, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Character), screen(SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
+    commands.spawn((CharacterScreen, Presence::new(Wanted::Character), screen(SCRIM), GlobalZIndex(1))).with_children(|root| {
         root.spawn(panel(WIDTH)).with_children(|card| {
             spawn_heading(card, font, "screen.character");
             card.spawn(Node { column_gap: Val::Px(space::SECTION), ..default() }).with_children(|columns| {
-                // How you are, in a recessed section of its own.
-                let left = Node {
-                    width: Val::Px(LEFT),
-                    flex_shrink: 0.0,
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(space::INNER),
-                    padding: UiRect::all(Val::Px(space::GAP)),
-                    ..default()
-                };
-                columns.spawn((left, Piece::Well.image(), ConditionColumn)).with_children(|left| {
+                let left = Node { width: Val::Px(LEFT), flex_shrink: 0.0, flex_direction: FlexDirection::Column, row_gap: Val::Px(space::INNER), ..default() };
+                columns.spawn((left, ConditionColumn)).with_children(|left| {
+                    // The player, as others see them, over their name and combat level.
+                    let pane = Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, padding: UiRect::all(Val::Px(space::HAIR + PX)), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, ..default() };
+                    left.spawn((pane, Piece::Tray.image())).with_children(|pane| {
+                        pane.spawn(Node { flex_grow: 1.0, width: Val::Percent(100.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }).with_children(super::doll::spawn);
+                        pane.spawn(shadowed(font, launch.name.clone(), BODY, TEXT));
+                        pane.spawn((shadowed(font, "", BODY, GOLD), CombatLine));
+                    });
                     spawn_condition(left, font);
-                    // Pushed to the bottom of the section.
-                    left.spawn((Node { margin: UiRect::top(Val::Auto), ..default() }, CombatLine, shadowed(font, "", BODY, GOLD)));
                     super::prayers::spawn_open_button(left, font);
                 });
-                // Skills, or one skill's guide laid over them: the tiles set the height, so
-                // the panel keeps its size whichever shows, in either language.
+                // Skills and effects, or one skill's guide laid over them: they set the
+                // height, so the panel keeps its size whichever shows, in either language.
                 let right = Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, min_width: Val::ZERO, ..default() };
                 columns.spawn(right).with_children(|right| {
-                    let list = Node {
-                        display: Display::Grid,
-                        grid_template_columns: RepeatedGridTrack::flex(COLUMNS, 1.0),
-                        row_gap: Val::Px(space::GAP),
-                        column_gap: Val::Px(space::GAP),
-                        align_content: AlignContent::Start,
-                        ..default()
-                    };
-                    right.spawn((SkillList, list));
+                    let under = Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::INNER), ..default() };
+                    right.spawn((under, SkillPage)).with_children(|under| {
+                        under.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), ..default() }).with_children(|head| {
+                            head.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, ..default() }).with_children(|line| spawn_section(line, font, "character.skills"));
+                            head.spawn((shadowed(font, "", BODY, SOFT), crate::lang::TightLine, TotalLine));
+                        });
+                        let list = Node {
+                            display: Display::Grid,
+                            grid_template_columns: RepeatedGridTrack::flex(COLUMNS, 1.0),
+                            row_gap: Val::Px(space::HAIR),
+                            column_gap: Val::Px(space::HAIR),
+                            align_content: AlignContent::Start,
+                            margin: UiRect::bottom(Val::Px(space::INNER)),
+                            ..default()
+                        };
+                        under.spawn((SkillList, list));
+                        spawn_section(under, font, "character.effects");
+                        let effects = Node {
+                            display: Display::Grid,
+                            grid_template_columns: RepeatedGridTrack::flex(2, 1.0),
+                            column_gap: Val::Px(space::GAP),
+                            row_gap: Val::Px(space::INNER),
+                            height: Val::Px(34.0 * PX),
+                            align_content: AlignContent::Start,
+                            overflow: Overflow::scroll_y(),
+                            ..default()
+                        };
+                        let effects = under.spawn((EffectList, ScrollList, effects)).id();
+                        spawn_scroll_more(under, font, effects);
+                    });
                     let page = Node {
                         position_type: PositionType::Absolute,
                         top: Val::ZERO,
@@ -175,12 +198,12 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
                         width: Val::Percent(100.0),
                         flex_direction: FlexDirection::Column,
                         row_gap: Val::Px(space::INNER),
-                        padding: UiRect::all(Val::Px(space::GAP)),
+                        padding: UiRect::axes(Val::Px(space::OUTER), Val::Px(space::SECTION)),
                         overflow: Overflow::scroll_y(),
                         display: Display::None,
                         ..default()
                     };
-                    let page = right.spawn((GuidePage, ScrollList, page, Piece::Well.image())).id();
+                    let page = right.spawn((GuidePage, ScrollList, page, Piece::Page.image())).id();
                     spawn_scroll_more(right, font, page);
                 });
             });
@@ -191,15 +214,16 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
     });
 }
 
-fn show(ui: Res<UiState>, book: Res<super::prayers::PrayerBook>, mut root: Query<&mut Visibility, (With<CharacterScreen>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>, mut guide: ResMut<Guide>, mut was_open: Local<bool>) {
+/// The skills and effects, shown while no guide is open.
+#[derive(Component)]
+struct SkillPage;
+
+/// Closing the screen closes the guide on it.
+fn leave_guide(ui: Res<UiState>, mut guide: ResMut<Guide>, mut was_open: Local<bool>) {
     if *was_open && !ui.character_open {
         guide.0 = None;
     }
     *was_open = ui.character_open;
-    if let Ok(mut visibility) = root.single_mut() {
-        // The recipe viewer takes the screen while it is open.
-        visibility.set_if_neq(if ui.character_open && !ui.recipes_open && !book.0 { Visibility::Inherited } else { Visibility::Hidden });
-    }
 }
 
 fn pick_skill(
@@ -259,12 +283,14 @@ fn draw_skills(
     font: Res<UiFont>,
     images: Res<super::HudImages>,
     locale: Res<Locale>,
-    mut list: Query<(Entity, &mut Visibility, Option<&Children>), With<SkillList>>,
+    mut page: Query<&mut Visibility, With<SkillPage>>,
+    list: Query<(Entity, Option<&Children>), With<SkillList>>,
     mut progress: Query<(&SkillProgress, &mut Node), Without<SkillList>>,
-    mut hint: Query<&mut Text, With<CharacterHint>>,
+    mut hint: Query<&mut Text, (With<CharacterHint>, Without<TotalLine>)>,
+    (mut total, tiles): (Query<&mut Text, (With<TotalLine>, Without<CharacterHint>)>, Query<(&SkillRow, &Interaction)>),
     mut condition: Query<&mut Node, (With<ConditionColumn>, Without<SkillProgress>)>,
 ) {
-    let Ok((entity, mut visibility, rows)) = list.single_mut() else { return };
+    let Ok((entity, rows)) = list.single() else { return };
     if locale.is_changed()
         && let Some(rows) = rows
     {
@@ -276,7 +302,9 @@ fn draw_skills(
     }
     // Hidden under an open guide, but still there: its tiles give the guide its height.
     let shown = ui.character_open;
-    visibility.set_if_neq(if guide.0.is_none() { Visibility::Inherited } else { Visibility::Hidden });
+    if let Ok(mut visibility) = page.single_mut() {
+        visibility.set_if_neq(if guide.0.is_none() { Visibility::Inherited } else { Visibility::Hidden });
+    }
     // A guide takes the whole panel; the list shares it with how you are.
     if let Ok(mut node) = condition.single_mut() {
         let display = if guide.0.is_some() { Display::None } else { Display::Flex };
@@ -284,42 +312,48 @@ fn draw_skills(
             node.display = display;
         }
     }
-    let words = locale.get(if guide.0.is_some() { "character.guide_hint" } else { "character.hint" });
-    if let Ok(mut text) = hint.single_mut()
-        && text.0 != words
-    {
-        words.clone_into(&mut text.0);
-    }
     if !shown {
         return;
     }
     let skills = &launch.content.skills;
+    // The skill pointed at says how far it has come; else what to do here.
+    let pointed = tiles.iter().find(|(_, i)| **i != Interaction::None).map(|(row, _)| row.0).filter(|_| guide.0.is_none());
+    let words = match pointed {
+        Some(id) => format!("{}{}{}", locale.skill(skills.get(id)), locale.get("language.dot"), standing(&locale, skills, player.skills.xp(id)).2),
+        None => locale.get(if guide.0.is_some() { "character.guide_hint" } else { "character.hint" }).to_owned(),
+    };
+    if let Ok(mut text) = hint.single_mut()
+        && text.0 != words
+    {
+        text.0 = words;
+    }
+    let levels: u32 = skills.ids().map(|id| skills.level(player.skills.xp(id)) as u32).sum();
+    let words = locale.format("character.total", &[("level", &levels)]);
+    if let Ok(mut text) = total.single_mut()
+        && text.0 != words
+    {
+        text.0 = words;
+    }
     if rows.is_none_or(|rows| rows.is_empty()) {
-        // A tile per skill: its icon, name and level, and a thin line of progress.
+        // A tile per skill: its icon, its name over a line of progress, and its level large.
         commands.entity(entity).with_children(|list| {
             for id in skills.ids() {
-                let tile = Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(space::INNER),
-                    padding: UiRect::all(Val::Px(space::GAP)),
-                    ..default()
-                };
+                let tile = Node { align_items: AlignItems::Center, column_gap: Val::Px(space::INNER), padding: UiRect::new(Val::Px(space::HAIR), Val::Px(space::INNER), Val::Px(space::HAIR), Val::Px(space::INNER)), min_width: Val::ZERO, ..default() };
                 let button = spawn_button(list, &font.0, "", ButtonStyle::Secondary, SkillRow(id));
                 list.commands().entity(button).insert(tile).despawn_children().with_children(|tile| {
-                    tile.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), ..default() }).with_children(|line| {
-                        let icon = images.skills.get(id.0 as usize).cloned().unwrap_or_default();
-                        line.spawn((Node { width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), flex_shrink: 0.0, ..default() }, ImageNode::new(icon)));
-                        line.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), ..default() }).with_children(|words| {
-                            words.spawn(shadowed(&font.0, locale.skill(skills.get(id)), BODY, TEXT));
-                            words.spawn((text(&font.0, "", BODY, GOLD), SkillLevel(id)));
-                        });
+                    let icon = images.skills.get(id.0 as usize).cloned().unwrap_or_default();
+                    let slot = Node { width: Val::Px(super::SLOT), height: Val::Px(super::SLOT), justify_content: JustifyContent::Center, align_items: AlignItems::Center, flex_shrink: 0.0, ..default() };
+                    tile.spawn((slot, Piece::Slot.image())).with_child((Node { width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), ..default() }, ImageNode::new(icon)));
+                    tile.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, ..default() }).with_children(|words| {
+                        words.spawn((shadowed(&font.0, locale.skill(skills.get(id)), BODY, TEXT), crate::lang::TightLine));
+                        let track = Node { height: Val::Px(5.0 * PX), padding: UiRect::all(Val::Px(PX)), ..default() };
+                        words.spawn((track, Piece::Well.image())).with_child((
+                            Node { width: Val::Percent(0.0), height: Val::Percent(100.0), ..default() },
+                            Piece::BarGold.image(),
+                            SkillProgress(id),
+                        ));
                     });
-                    let track = Node { height: Val::Px(3.0 * PX), padding: UiRect::all(Val::Px(PX)), ..default() };
-                    tile.spawn((track, Piece::Well.image())).with_child((
-                        Node { width: Val::Percent(0.0), height: Val::Percent(100.0), ..default() },
-                        Piece::Bar.image(),
-                        SkillProgress(id),
-                    ));
+                    tile.spawn((Node { min_width: Val::Px(18.0 * PX), justify_content: JustifyContent::FlexEnd, ..default() },)).with_child((shadowed(&font.0, "", LARGE, GOLD), crate::lang::TightLine, SkillLevel(id)));
                 });
             }
         });
@@ -342,10 +376,10 @@ struct SkillProgress(SkillId);
 #[derive(Component)]
 struct SkillLevel(SkillId);
 
-/// Writes each skill row's level ("Lv 12").
-fn draw_levels(locale: &Locale, launch: &Launch, player: &LocalPlayer, levels: &mut Query<(&SkillLevel, &mut Text)>) {
+/// Writes each skill's level on its tile.
+fn draw_levels(launch: &Launch, player: &LocalPlayer, levels: &mut Query<(&SkillLevel, &mut Text)>) {
     for (level, mut text) in levels.iter_mut() {
-        let value = locale.format("character.level", &[("level", &launch.content.skills.level(player.skills.xp(level.0)))]);
+        let value = launch.content.skills.level(player.skills.xp(level.0)).to_string();
         if text.0 != value {
             text.0 = value;
         }
@@ -367,7 +401,7 @@ fn draw_guide(
     mut drawn: Local<Option<(SkillId, GuideView, u8)>>,
     images: Res<super::HudImages>,
 ) {
-    draw_levels(&locale, &launch, &player, &mut levels);
+    draw_levels(&launch, &player, &mut levels);
     let Ok((entity, mut node, mut scroll)) = page.single_mut() else { return };
     let display = if guide.0.is_some() { Display::Flex } else { Display::None };
     if node.display != display {
@@ -384,49 +418,54 @@ fn draw_guide(
     let Some(id) = guide.0 else { return };
     let skills = &launch.content.skills;
     let def = skills.get(id);
-    let (level, _, progress) = standing(&locale, skills, player.skills.xp(id));
+    let (level, share, progress) = standing(&locale, skills, player.skills.xp(id));
     let entries = super::guide::entries(&locale, &launch, id);
     let font = &font.0;
     let fallback = images.skills.get(id.0 as usize).cloned().unwrap_or_default();
     let icon_of = |item: Option<BlockId>| item.and_then(|item| images.icons.get(item.0 as usize).cloned()).unwrap_or_else(|| fallback.clone());
-    // A guide line: its mark, the level it opens at and its words, dim until reached.
+    // A guide line: its mark, the level it opens at and its words, faint until reached.
     let spawn_line = |list: &mut ChildSpawnerCommands, i: usize| {
         let entry = &entries[i];
         let reached = level >= entry.level;
         // A grid, so the line's words wrap to exactly the width their column gets.
         let row = Node {
             display: Display::Grid,
-            grid_template_columns: vec![GridTrack::px(16.0 * PX), GridTrack::px(22.0 * PX), GridTrack::flex(1.0)],
+            grid_template_columns: vec![GridTrack::px(16.0 * PX), GridTrack::px(18.0 * PX), GridTrack::flex(1.0)],
             column_gap: Val::Px(space::GAP),
             align_items: AlignItems::Start,
-            padding: UiRect::all(Val::Px(space::HAIR)),
+            padding: UiRect::axes(Val::Px(space::HAIR), Val::Px(PX)),
             flex_shrink: 0.0,
+            border: UiRect::bottom(Val::Px(PX)),
             ..default()
         };
-        list.spawn((Button, crate::ui::widgets::HoverLight, EntryButton(i), row)).with_children(|row| {
+        list.spawn((Button, EntryButton(i), HoverShade(ink::SHADE), row, BorderColor::all(ink::MUTED.with_alpha(0.22)))).with_children(|row| {
             let tint = if reached { Color::WHITE } else { Color::srgba(1.0, 1.0, 1.0, 0.45) };
             row.spawn((Node { width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), ..default() }, ImageNode::new(icon_of(entry.icon)).with_color(tint)));
-            row.spawn(text(font, format!("{}", entry.level), BODY, if reached { GOLD } else { MUTED }));
-            row.spawn((Node { min_width: Val::ZERO, ..default() }, text(font, entry.words.clone(), BODY, if reached { TEXT } else { MUTED })));
+            // One line's words stand level with the middle of the picture.
+            let down = UiRect::top(Val::Px(4.0 * PX));
+            row.spawn((Node { margin: down, ..default() }, text(font, format!("{}", entry.level), BODY, if reached { ink::GOOD } else { ink::BAD })));
+            row.spawn((Node { min_width: Val::ZERO, margin: down, ..default() }, text(font, entry.words.clone(), BODY, if reached { ink::TEXT } else { ink::MUTED })));
         });
     };
     commands.entity(entity).with_children(|page| {
         let open = view.entry.filter(|&i| i < entries.len());
         let top = Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), flex_shrink: 0.0, ..default() };
         page.spawn(top).with_children(|top| {
-            match open {
-                // A line's page is headed by the line itself.
-                Some(i) => {
-                    top.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::INNER), flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, ..default() }).with_children(|title| {
-                        title.spawn((Node { width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), flex_shrink: 0.0, ..default() }, ImageNode::new(icon_of(entries[i].icon))));
-                        title.spawn((Node { flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, ..default() }, shadowed(font, entries[i].words.clone(), BODY, GOLD)));
-                    });
-                }
-                None => {
-                    let level = locale.format("character.level", &[("level", &level)]);
-                    top.spawn(shadowed(font, format!("{}  {level}", locale.skill(def)), BODY, GOLD));
-                }
-            }
+            let title = Node { align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, ..default() };
+            top.spawn(title).with_children(|title| {
+                // A line's page is headed by the line itself, the guide by its skill.
+                let (icon, side, words, size) = match open {
+                    Some(i) => (icon_of(entries[i].icon), 16.0, entries[i].words.clone(), BODY),
+                    None => (fallback.clone(), 32.0, locale.skill(def), LARGE),
+                };
+                title.spawn((Node { width: Val::Px(side * PX), height: Val::Px(side * PX), flex_shrink: 0.0, ..default() }, ImageNode::new(icon)));
+                title.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, ..default() }).with_children(|lines| {
+                    lines.spawn(text(font, words, size, ink::HEAD));
+                    if open.is_none() {
+                        lines.spawn(text(font, locale.skill_description(def), BODY, ink::SOFT));
+                    }
+                });
+            });
             top.spawn(Node { width: Val::Px(40.0 * PX), flex_shrink: 0.0, ..default() }).with_children(|cell| {
                 spawn_button(cell, font, "character.back", ButtonStyle::Secondary, BackToSkills);
             });
@@ -436,10 +475,10 @@ fn draw_guide(
             for part in parts {
                 match part {
                     super::guide::Part::Heading(words) => {
-                        page.spawn((Node { flex_shrink: 0.0, margin: UiRect::top(Val::Px(space::INNER)), ..default() }, shadowed(font, words, BODY, ACCENT)));
+                        page.spawn((Node { flex_shrink: 0.0, margin: UiRect::top(Val::Px(space::INNER)), ..default() }, text(font, words, BODY, ink::HEAD)));
                     }
                     super::guide::Part::Line(words) => {
-                        page.spawn((Node { flex_shrink: 0.0, ..default() }, text(font, words, BODY, SOFT)));
+                        page.spawn((Node { flex_shrink: 0.0, ..default() }, text(font, words, BODY, ink::TEXT)));
                     }
                     super::guide::Part::Items(items) => {
                         let row = Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(space::GAP), row_gap: Val::Px(space::HAIR), flex_shrink: 0.0, ..default() };
@@ -447,7 +486,7 @@ fn draw_guide(
                             for item in items {
                                 row.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::INNER), ..default() }).with_children(|chip| {
                                     chip.spawn((Node { width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), flex_shrink: 0.0, ..default() }, ImageNode::new(icon_of(Some(item)))));
-                                    chip.spawn(text(font, locale.block(launch.content.blocks.def(item)), BODY, TEXT));
+                                    chip.spawn(text(font, locale.block(launch.content.blocks.def(item)), BODY, ink::TEXT));
                                 });
                             }
                         });
@@ -455,17 +494,23 @@ fn draw_guide(
                 }
             }
             if !near.is_empty() {
-                page.spawn((Node { flex_shrink: 0.0, margin: UiRect::top(Val::Px(space::INNER)), ..default() }, Localized("guide.related"), shadowed(font, "", BODY, ACCENT)));
+                page.spawn((Node { flex_shrink: 0.0, margin: UiRect::top(Val::Px(space::INNER)), ..default() }, Localized("guide.related"), text(font, "", BODY, ink::HEAD)));
                 for i in near {
                     spawn_line(page, i);
                 }
             }
             return;
         }
-        page.spawn((Node { flex_shrink: 0.0, ..default() }, text(font, locale.skill_description(def), BODY, SOFT)));
-        page.spawn((Node { flex_shrink: 0.0, margin: UiRect::bottom(Val::Px(space::INNER)), ..default() }, text(font, progress, BODY, MUTED)));
+        // How far the skill has come: its level, and the way to the next.
+        let way = Node { align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), margin: UiRect::bottom(Val::Px(space::HAIR)), flex_shrink: 0.0, ..default() };
+        page.spawn(way).with_children(|way| {
+            way.spawn((text(font, locale.format("character.level", &[("level", &level)]), BODY, ink::HEAD), crate::lang::TightLine));
+            let track = Node { height: Val::Px(8.0 * PX), flex_grow: 1.0, padding: UiRect::all(Val::Px(2.0 * PX)), ..default() };
+            way.spawn((track, Piece::Meter.image())).with_child((Node { width: Val::Percent(share * 100.0), height: Val::Percent(100.0), ..default() }, Piece::BarGold.image()));
+            way.spawn((text(font, progress, BODY, ink::SOFT), crate::lang::TightLine));
+        });
         if entries.is_empty() {
-            page.spawn((Node { flex_shrink: 0.0, ..default() }, Localized("character.untrained"), text(font, "", BODY, MUTED)));
+            page.spawn((Node { flex_shrink: 0.0, ..default() }, Localized("character.untrained"), text(font, "", BODY, ink::MUTED)));
         }
         let categories = super::guide::categories(&entries);
         let shown: Vec<usize> = (0..entries.len()).filter(|&i| view.category.as_ref().is_none_or(|c| &entries[i].category == c)).collect();
@@ -492,7 +537,7 @@ fn draw_guide(
                     }
                 });
             }
-            split.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), flex_grow: 1.0, min_width: Val::ZERO, ..default() }).with_children(|list| {
+            split.spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, min_width: Val::ZERO, ..default() }).with_children(|list| {
                 for i in shown {
                     spawn_line(list, i);
                 }
@@ -505,11 +550,10 @@ fn draw_guide(
 const CATEGORIES: f32 = 56.0 * PX;
 const BUTTON_SMALL: f32 = 16.0 * PX;
 
-/// How you are, as the character and inventory screens show it: health
-/// meters, how warm you feel, and every effect on you with what it does.
+/// How you are, under your figure: your health and how warm you feel.
 #[derive(Component)]
 pub struct Condition;
-/// The list of effects in a condition panel.
+/// Every effect on you with what it does, under the skills.
 #[derive(Component)]
 struct EffectList;
 #[derive(Component)]
@@ -528,7 +572,6 @@ pub fn spawn_condition(parent: &mut ChildSpawnerCommands, font: &Handle<Font>) {
             spawn_meter(row, font, Piece::BarHealth, Val::Percent(100.0), HealthMeter);
         });
         panel.spawn((FeltLine, text(font, "", BODY, SOFT)));
-        panel.spawn((EffectList, Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), margin: UiRect::top(Val::Px(space::HAIR)), ..default() }));
     });
 }
 

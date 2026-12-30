@@ -9,6 +9,7 @@ use crossbeam_channel::{Receiver, bounded};
 use voxmar_protocol::{ClientConnection, DEFAULT_PORT, tcp};
 
 use crate::lang::Locale;
+use crate::ui::motion::Arrive;
 use crate::ui::skin::{PX, Piece};
 use crate::ui::widgets::{
     BODY, ButtonStyle, Disabled, ERROR, MUTED, Pressed, SCRIM, SOFT, TextField, UiFont, button_row, spawn_heading,
@@ -104,7 +105,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, connecting: Option<Res<Conne
     let recent = load_recent();
     let address = connecting.map(|c| c.address.clone()).or_else(|| recent.first().cloned()).unwrap_or_default();
     commands.spawn((DespawnOnExit(Screen::Join), screen(SCRIM))).with_children(|root| {
-        root.spawn(panel(260.0 * PX)).with_children(|panel| {
+        root.spawn((panel(260.0 * PX), Arrive::rise())).with_children(|panel| {
             spawn_heading(panel, font, "menu.multiplayer");
             panel.spawn(label(font, "join.address"));
             spawn_text_field(panel, font, &address, "join.address.placeholder", 80, 0, true, AddressField);
