@@ -240,6 +240,13 @@ def _(i, dice):
     return drive(out, 1.0)
 
 
+@clip(C + "unaware", 4, end=0.2, like=HEAVY_BLOW)
+def _(i, dice):
+    # One caught unaware: no clash, all of the blow's weight let in, and a low ring under it.
+    bowl = decay(pitched(whole(fs(271370), 0.02, 0.9), 0.5), 0.05, 0.6)
+    return drive(layers((body(i, dice, 0.8, 0.34), 0), (crack(i, dice, 0.85), -9), (bowl, -9, 0.01), (thump(40, 125, 0.26), 0)), 1.3)
+
+
 @clip(C + "kill", 5, end=0.25, like=HEAVY_BLOW)
 def _(i, dice):
     boom = whole(fs(879261), 0, 0.8)

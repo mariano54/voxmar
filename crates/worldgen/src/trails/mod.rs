@@ -792,8 +792,8 @@ mod sights {
             let ground = world.geo(at.x as i32, at.y as i32).height as f32;
             let camera = at + back * 14.0;
             let height = ground + 9.0;
-            let yaw = (-(at - camera).x).atan2(-(at - camera).y).to_degrees();
-            let pitch = -((height - ground) / 14.0).atan().to_degrees();
+            let yaw = crate::same::Same::same_atan2(-(at - camera).x, -(at - camera).y).to_degrees();
+            let pitch = -crate::same::Same::same_atan((height - ground) / 14.0).to_degrees();
             format!("{:.0},{:.0},{:.0},{yaw:.0},{pitch:.0}", camera.x - eye.x, height - eye.y, camera.y - eye.z)
         };
         let mut shown = [0; 3];

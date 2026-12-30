@@ -66,7 +66,7 @@ little higher as the block nears giving; the break answers them.
 | `whiff`, `miss` | a swing at the air; a blow that missed, from its side |
 | `hit`, `hit.<style>` | a blow lands: `stab`, `slash`, `crush`, `ranged`, `magic` |
 | `hit.<body>` | over it, what was struck (`struck`): `flesh`, `hide`, `shell`, `wood`, `plant`, `stone`, `spirit`, `slime`, `bone` |
-| `beat`, `flourish`, `counter`, `kill`, `bleed` | over it, what kind of blow it was |
+| `beat`, `flourish`, `counter`, `unaware`, `kill`, `bleed` | over it, what kind of blow it was |
 | `hurt`, `guard`, `blocked`, `perfect`, `dodge`, `stagger` | the player's side of it, and a creature reeling |
 | `tell.<name>` | a wind-up, loudest `peak` seconds in, as the blow lands; from where the creature is |
 | `shot.thud`, `.clatter`, `.thock`, `.stick` | a stone or an arrow arriving, in a body or the ground |

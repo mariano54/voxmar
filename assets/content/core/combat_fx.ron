@@ -33,6 +33,8 @@
         "flourish": (stop: 2.0, sparks: 3.0, punch: 1.1),
         "counter": (stop: 1.8, sparks: 2.6, punch: 0.9),
         "bleed": (stop: 0.0, sparks: 0.0, punch: 0.0),
+        // Caught unaware (asleep, looking away, stalked): it lands hard, as a counter does.
+        "unaware": (stop: 1.8, sparks: 2.4, punch: 0.9),
     },
     // A killing blow: a longer freeze and a heavier dip, then the body tips over and lies
     // there a beat (each creature's `death` says how long), and over the last `shrink` of its
@@ -148,6 +150,8 @@
         "beat": (gain: 0.39, takes: ["sounds/combat/beat_1.ogg", "sounds/combat/beat_2.ogg", "sounds/combat/beat_3.ogg"]),
         "flourish": (gain: 0.95, takes: ["sounds/combat/flourish_1.ogg", "sounds/combat/flourish_2.ogg", "sounds/combat/flourish_3.ogg", "sounds/combat/flourish_4.ogg"]),
         "counter": (gain: 0.81, takes: ["sounds/combat/counter_1.ogg", "sounds/combat/counter_2.ogg", "sounds/combat/counter_3.ogg", "sounds/combat/counter_4.ogg"]),
+        // One caught unaware: a dull heavy blow, and a low ring under it.
+        "unaware": (gain: 0.86, takes: ["sounds/combat/unaware_1.ogg", "sounds/combat/unaware_2.ogg", "sounds/combat/unaware_3.ogg", "sounds/combat/unaware_4.ogg"]),
         "kill": (gain: 1.0, takes: ["sounds/combat/kill_1.ogg", "sounds/combat/kill_2.ogg", "sounds/combat/kill_3.ogg", "sounds/combat/kill_4.ogg", "sounds/combat/kill_5.ogg"]),
         "bleed": (gain: 0.39, takes: ["sounds/combat/bleed_1.ogg", "sounds/combat/bleed_2.ogg", "sounds/combat/bleed_3.ogg"]),
         // The player hurt, in their own bones; a guard raised, a blow it took on wood and leather,

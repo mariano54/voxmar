@@ -28,6 +28,7 @@
 use fastnoise_lite::{FastNoiseLite, FractalType};
 use voxmar_engine::block::{BlockId, BlockRegistry};
 
+use crate::same::Same;
 use crate::biome::BiomeId;
 use crate::content::{BiomeDef, Comfort, Habitat, PlantDef, Select, Spread, TreeDef, WorldContent};
 use crate::hue;
@@ -525,7 +526,7 @@ impl Ecology {
                 (total + chance, if best.is_some_and(|(_, b)| b >= chance) { best } else { Some((tree, chance)) })
             });
             // A crown covers about six candidate cells' worth of ground; crowns overlap at random.
-            dominant.map(|(tree, _)| (tree, 1.0 - (-1.5 * total).exp()))
+            dominant.map(|(tree, _)| (tree, 1.0 - (-1.5 * total).same_exp()))
         })
     }
 
@@ -634,7 +635,7 @@ impl Ecology {
                 let lush = (meadow + 0.3 * site.clearing).min(1.0);
                 // The biome's cover, eased so the lushest meadows keep theirs while
                 // ordinary ground is a little thinner.
-                if take(kept(&grown, &flora.carpet, total) * flora.cover.powf(COVER_EASE) * site.vegetation * lush * thriving * fertile) {
+                if take(kept(&grown, &flora.carpet, total) * flora.cover.same_powf(COVER_EASE) * site.vegetation * lush * thriving * fertile) {
                     return Some(self.place(choose_thinned(&grown, &flora.carpet, total, second), third, snow));
                 }
             }

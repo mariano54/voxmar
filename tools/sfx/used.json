@@ -469,6 +469,26 @@
 "base/sounds/ambience/hen_5.ogg": [
 "fs:316920"
 ],
+"base/sounds/ambience/herbs_1.ogg": [
+"fs:17125",
+"fs:874461"
+],
+"base/sounds/ambience/herbs_2.ogg": [
+"fs:17125",
+"fs:874461"
+],
+"base/sounds/ambience/herbs_3.ogg": [
+"fs:17125",
+"fs:874461"
+],
+"base/sounds/ambience/herbs_4.ogg": [
+"fs:17125",
+"fs:874461"
+],
+"base/sounds/ambience/herbs_5.ogg": [
+"fs:17125",
+"fs:874461"
+],
 "base/sounds/ambience/hull_1.ogg": [
 "fs:145721"
 ],
@@ -5423,6 +5443,26 @@
 "fs:348243",
 "fs:574752",
 "ours:base/sounds/creatures/fox/alert_3.ogg"
+],
+"core/sounds/combat/unaware_1.ogg": [
+"fs:271370",
+"fs:348241",
+"fs:574752"
+],
+"core/sounds/combat/unaware_2.ogg": [
+"fs:271370",
+"fs:348244",
+"fs:574752"
+],
+"core/sounds/combat/unaware_3.ogg": [
+"fs:271370",
+"fs:348243",
+"fs:574752"
+],
+"core/sounds/combat/unaware_4.ogg": [
+"fs:271370",
+"fs:348242",
+"fs:574752"
 ],
 "core/sounds/combat/whiff_1.ogg": [
 "fs:59999"

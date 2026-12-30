@@ -202,6 +202,14 @@ calls("settle", 5, [363091, 362976, 363093], 1.2, low=150, high=9000)
 calls("cooling", 6, [539514], 0.5, low=700, speed=0.9, end=0.1)
 
 
+@clip(A + "herbs", 5, end=0.4)
+def _(i, dice):
+    # Dry leaves and stalks stirred by warm air: a whisper, no footstep's crunch in it.
+    dry = swell_to(highpass(whole(fs(17125), i * 0.6, 1.9), 900), 0.5, 1.3)
+    stir = swell_to(highpass(whole(fs(874461), i * 1.7, 1.9), 1500), 0.45, 1.3)
+    return pitched(layers((stir, 0), (dry, -7, 0.05)), dice.uniform(0.95, 1.08))
+
+
 @clip(A + "gust", 5, end=0.8, like=(-10, -4, -5, -11, -20))
 def _(i, dice):
     wind = whole(fs([146932, 344887, 112296, 97397, 344887][i]), [1.0, 2.0, 5.0, 12.0, 11.0][i], 4.4)
