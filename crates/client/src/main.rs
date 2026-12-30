@@ -566,7 +566,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // seed, so every run casts alike.
         let draw_key = options.gate.as_ref().map(|_| gate::DRAW_KEY);
         let config = ServerConfig { seed: options.seed, world, lag, draw_key, ..ServerConfig::default() };
-        app.insert_resource(launch.singleplayer(config)?);
+        app.insert_resource(launch.singleplayer(config).map_err(|e| e.words(&launch.content.english))?);
         Screen::InGame
     } else {
         Screen::Title

@@ -1201,6 +1201,25 @@ pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
     Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} has been set aside too often", path.display())))
 }
 
+/// Another game or server has the world open: what `lock` fails with, inside its error.
+#[derive(Debug)]
+pub struct AlreadyPlayed;
+
+impl std::fmt::Display for AlreadyPlayed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("it is being played already, in another window or by a server")
+    }
+}
+
+impl std::error::Error for AlreadyPlayed {}
+
+impl AlreadyPlayed {
+    /// Whether that is what `error` says.
+    pub fn is(error: &io::Error) -> bool {
+        error.get_ref().is_some_and(|inner| inner.is::<AlreadyPlayed>())
+    }
+}
+
 /// Takes the world in `dir` for this server alone, for as long as the file returned is kept:
 /// two games playing one world would each save over what the other did. An error if another
 /// has it. (A file system that has no such locks is only warned about.)
@@ -1209,30 +1228,57 @@ pub fn lock(dir: &Path) -> io::Result<std::fs::File> {
     let file = std::fs::File::options().create(true).truncate(false).write(true).open(dir.join(LOCK_FILE))?;
     match file.try_lock() {
         Ok(()) => {}
-        Err(std::fs::TryLockError::WouldBlock) => return Err(io::Error::new(io::ErrorKind::ResourceBusy, "it is being played already, in another window or by a server")),
+        Err(std::fs::TryLockError::WouldBlock) => return Err(io::Error::new(io::ErrorKind::ResourceBusy, AlreadyPlayed)),
         Err(std::fs::TryLockError::Error(e)) => tracing::warn!("could not lock {}: {e}", dir.display()),
     }
     Ok(file)
 }
 
-/// Every world in `root`, most recently played first. Directories without a readable
-/// `world.ron` are skipped.
-pub fn list_worlds(root: &Path) -> Vec<(WorldSave, WorldMeta)> {
-    let mut worlds: Vec<(WorldSave, WorldMeta)> = std::fs::read_dir(root)
+/// A world as the list shows it.
+#[derive(Debug)]
+pub struct ListedWorld {
+    pub save: WorldSave,
+    /// What its `world.ron` says, or why it cannot be read.
+    pub meta: io::Result<WorldMeta>,
+    /// When it was last played, in seconds since the Unix epoch; for a damaged one, when it
+    /// was last written.
+    pub played: u64,
+}
+
+impl ListedWorld {
+    /// Its name, or its directory's when that is all there is to call it by.
+    pub fn name(&self) -> String {
+        match &self.meta {
+            Ok(meta) => meta.name.clone(),
+            Err(_) => self.save.dir().file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
+        }
+    }
+}
+
+/// Every world in `root`, most recently played first. One whose `world.ron` is gone or
+/// cannot be read is listed with why, never left out: its land may be whole.
+pub fn list_worlds(root: &Path) -> Vec<ListedWorld> {
+    let mut worlds: Vec<ListedWorld> = std::fs::read_dir(root)
         .into_iter()
         .flatten()
         .flatten()
         .map(|entry| WorldSave::new(entry.path()))
-        .filter(WorldSave::exists)
-        .filter_map(|save| match save.read_meta() {
-            Ok(meta) => Some((save, meta)),
-            Err(e) => {
-                tracing::warn!("skipping world in {}: {e}", save.dir().display());
-                None
-            }
+        .filter(|save| save.dir().join(META_FILE).exists() || save.dir().join("columns").is_dir())
+        .map(|save| {
+            let meta = save.read_meta();
+            let played = match &meta {
+                Ok(meta) => meta.last_played,
+                Err(e) => {
+                    tracing::warn!("the world in {} cannot be opened: {e}", save.dir().display());
+                    let written = |path: &Path| std::fs::metadata(path)?.modified();
+                    let at = written(&save.dir().join(META_FILE)).or_else(|_| written(save.dir()));
+                    at.ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |since| since.as_secs())
+                }
+            };
+            ListedWorld { save, meta, played }
         })
         .collect();
-    worlds.sort_by(|a, b| b.1.last_played.cmp(&a.1.last_played).then_with(|| a.1.name.cmp(&b.1.name)));
+    worlds.sort_by_cached_key(|world| (std::cmp::Reverse(world.played), world.name()));
     worlds
 }
 
@@ -1346,7 +1392,7 @@ mod tests {
     fn a_world_being_played_is_not_opened_again() {
         let dir = temp_dir("locked");
         let held = lock(&dir).unwrap();
-        assert_eq!(lock(&dir).unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+        assert!(AlreadyPlayed::is(&lock(&dir).unwrap_err()));
         drop(held);
         drop(lock(&dir).expect("free once the first has gone"));
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1834,8 +1880,20 @@ mod tests {
             WorldSave::new(root.join(name)).create(&meta).unwrap();
         }
         std::fs::create_dir_all(root.join("not a world")).unwrap();
-        let names: Vec<String> = list_worlds(&root).into_iter().map(|(_, meta)| meta.name).collect();
-        assert_eq!(names, ["new", "middle", "old"]);
+        let names = || list_worlds(&root).iter().map(ListedWorld::name).collect::<Vec<_>>();
+        assert_eq!(names(), ["new", "middle", "old"]);
+
+        // One cut short and one whose `world.ron` is gone are still there, first as the last
+        // written, and say they are damaged.
+        std::fs::write(root.join("new").join(META_FILE), "(name: \"new\", se").unwrap();
+        std::fs::remove_file(root.join("old").join(META_FILE)).unwrap();
+        std::fs::create_dir_all(root.join("old/columns")).unwrap();
+        let listed = list_worlds(&root);
+        assert_eq!(listed.len(), 3, "{listed:?}");
+        for world in &listed {
+            assert_eq!(world.meta.is_ok(), world.name() == "middle", "{world:?}");
+        }
+        assert_eq!(names()[2], "middle");
         std::fs::remove_dir_all(&root).unwrap();
     }
 

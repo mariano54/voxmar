@@ -60,7 +60,8 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, locale: Res<Locale>, mut not
         padding: UiRect::left(Val::Px(IN)),
         ..default()
     };
-    let last = worlds_dir().and_then(|dir| list_worlds(&dir).into_iter().next());
+    // The last one that can be opened; the worlds' screen shows any that cannot.
+    let last = worlds_dir().and_then(|dir| list_worlds(&dir).into_iter().find_map(|world| Some((world.save, world.meta.ok()?))));
     commands.spawn((DespawnOnExit(Screen::Title), root, shade)).with_children(|root| {
         let logo = Piece::Logo.size();
         // The letters' outline starts a little in from the art's edge: their face lines up
@@ -118,6 +119,7 @@ fn click(
     keys: Res<ButtonInput<KeyCode>>,
     last: Option<Res<LastWorld>>,
     launch: Res<Launch>,
+    locale: Res<Locale>,
     mut notice: ResMut<Notice>,
     mut next: ResMut<NextState<Screen>>,
     mut exit: MessageWriter<AppExit>,
@@ -132,7 +134,7 @@ fn click(
                     Ok(net) => session::play(&mut commands, &mut next, net),
                     // The worlds' screen says why, beside the others to try.
                     Err(error) => {
-                        notice.0 = Some(error);
+                        notice.0 = Some(error.words(&locale));
                         next.set(Screen::Worlds);
                     }
                 }

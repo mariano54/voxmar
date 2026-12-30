@@ -94,7 +94,7 @@ fn click(
             Action::Create => {
                 let (Ok(name), Ok(seed)) = (name.single(), seed.single()) else { continue };
                 let created = create(&locale, name.value.trim(), parse_seed(&seed.value).unwrap_or_else(random_seed), mode.0)
-                    .and_then(|dir| launch.singleplayer(ServerConfig { world: Some(dir), ..ServerConfig::default() }));
+                    .and_then(|dir| launch.singleplayer(ServerConfig { world: Some(dir), ..ServerConfig::default() }).map_err(|e| e.words(&locale)));
                 match created {
                     Ok(net) => session::play(&mut commands, &mut next, net),
                     Err(error) => {
