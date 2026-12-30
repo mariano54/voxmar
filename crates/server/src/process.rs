@@ -23,6 +23,10 @@ pub(crate) trait Process: Send {
     fn urgent(&self, _server: &Server) -> bool {
         false
     }
+    /// What a slow tick calls it in the log (`laps`).
+    fn part(&self) -> &'static str {
+        std::any::type_name::<Self>()
+    }
 }
 
 pub(crate) fn core_processes() -> Vec<Box<dyn Process>> {
@@ -477,6 +481,7 @@ impl Server {
         for process in &mut processes {
             if process.tier().due(self.tick) || process.urgent(self) {
                 process.run(self);
+                self.laps.mark(process.part());
             }
         }
         self.processes = processes;

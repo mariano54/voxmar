@@ -117,6 +117,59 @@ fn one_who_rejoins_before_a_save_counts_is_as_they_left() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// One who leaves after several others within a second is told of before a save holds them:
+/// the files still have what she had before, and the server says she is not saved yet. Back
+/// before that save, she has her tally as it is, not as the file has it; and the save that
+/// comes a second on holds her as she left.
+#[test]
+fn one_who_leaves_after_many_is_not_saved_yet_when_the_others_are_told() {
+    let (mut server, dir, _) = saved_world("late");
+    let trough = server.content.blocks.expect("base:feed_trough");
+    let cell = (server.spawn + Vec3::new(3.0, 1.0, 0.0)).floor().as_ivec3();
+    let bob = join(&mut server, 1, "bob");
+    let _ada = join(&mut server, 2, "ada");
+    // Set down for a quest, as `core:place` counts it.
+    server.set_block(cell, trough);
+    server.quest_placed.insert(cell, ("ada".into(), "base:feed_trough".into()));
+    server.recount_placed(2);
+    let counted = |server: &Server, id: PlayerId| server.players[&id].tallies.get("placed:base:feed_trough").copied().unwrap_or(0);
+    let saved = |server: &Server| {
+        let save = server.save.as_ref().unwrap();
+        let ada = save.read_player("ada", &server.content.blocks).unwrap().expect("ada's file");
+        let count = ada.tallies.iter().find(|(key, _)| key == "placed:base:feed_trough").map_or(0, |(_, n)| *n);
+        (count, save.read_meta().unwrap().quest_placed.len())
+    };
+    for _ in 0..crate::LEAVING_SAVES {
+        let _client = join(&mut server, 9, "guest");
+        server.leave(9);
+        server.save_leavers();
+    }
+    assert_eq!((counted(&server, 2), saved(&server)), (1, (1, 1)), "saved with the trough standing");
+    server.set_block(cell, BlockId::AIR);
+    assert_eq!(counted(&server, 2), 0, "broken, it comes off");
+    // She leaves within the second: bob is told, and no save holds her.
+    while bob.try_recv().is_ok_and(|m| m.is_some()) {}
+    server.broadcast_players();
+    while bob.try_recv().is_ok_and(|m| m.is_some()) {}
+    server.leave(2);
+    server.save_leavers();
+    server.broadcast_players();
+    let told = std::iter::from_fn(|| bob.try_recv().ok().flatten()).any(|m| matches!(m, ServerMessage::Players { gone, .. } if gone.contains(&2)));
+    assert!(told, "bob was not told she is gone");
+    assert_eq!(saved(&server), (1, 1), "saved at once: this proves nothing");
+    assert_eq!(server.unsaved.load(std::sync::atomic::Ordering::Acquire), 1);
+    // Back before the save, she plays on as she left.
+    let _ada = join(&mut server, 3, "ada");
+    assert_eq!(counted(&server, 3), 0, "a broken trough counted again for one who came back quickly");
+    assert_eq!(server.unsaved.load(std::sync::atomic::Ordering::Acquire), 0, "in play, and saved with the players");
+    server.leave(3);
+    server.tick += crate::LEAVING_SAVE_EVERY;
+    server.save_leavers();
+    assert_eq!(server.unsaved.load(std::sync::atomic::Ordering::Acquire), 0);
+    assert_eq!(saved(&server), (0, 0), "the save that holds her");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// One who left with a chest open comes back without it: the slots they saw were the
 /// chest's, and taking from a copy of them would double what it holds.
 #[test]

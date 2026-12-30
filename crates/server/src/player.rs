@@ -593,6 +593,7 @@ impl Server {
         let name = self.canonical_name(name, saved.is_some());
         // Back in play: they are saved with the players from now on.
         self.leavers.remove(&crate::player_key(&name));
+        self.count_leavers();
         // A new player gets the starting kit, but an address gets only so many in a while
         // (`survival.ron`), so fresh names do not farm it.
         let kit = saved.is_none() && self.players[&id].connection.peer().is_none_or(|address| self.grant_kit(address));

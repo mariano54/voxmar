@@ -71,7 +71,8 @@ captures log the weather and air they show. Every kind: `/weather list`.
 - Lightning: the flash (existing) and the bolt, drawn for now as bright gizmo lines that
   bloom (`draw_bolts` in weather.rs); replace with real geometry, below.
 - Snow lying on the ground: the server turns grass blocks snowy as the snow cover deepens
-  and back as it melts (`snow_cover` in weather.rs; data in `weather.ron`).
+  and back as it melts (`snow_cover` in weather.rs; data in `weather.ron`), in patches, those
+  that whiten under the thinnest cover first, however much is due at once.
 - Cloud cover, heaped and layered cloud, cirrus, storm gloom. The low cloud is a layer in
   the world (graphics thread, volumetric.wgsl): its base comes down from 135 blocks over sea
   level in fair weather to 85 in rain, its clouds float higher or lower by drifts, it heaps up with convection, darkens in storms and is
