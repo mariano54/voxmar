@@ -57,6 +57,7 @@ mod mix;
 mod music;
 mod net;
 mod player;
+mod portraits;
 mod priority;
 mod render;
 mod screenshot;
@@ -155,6 +156,7 @@ struct Options {
     /// `--clip-join`: start the clip on joining; `--clip-command LINE`: run it as the clip
     /// starts.
     clip_join: bool,
+    clip_open: Option<hud::screens::GameScreen>,
     clip_commands: Vec<String>,
     /// `--press left|right`: hold a mouse button at the start of the clip.
     press: Option<MouseButton>,
@@ -223,6 +225,7 @@ fn parse_options() -> Result<Options, String> {
         flicker: None,
         clip: None,
         clip_join: false,
+        clip_open: None,
         clip_commands: Vec::new(),
         press: None,
         claim: false,
@@ -305,6 +308,10 @@ fn parse_options() -> Result<Options, String> {
             "--coat" => options.coat = Some(value()?.parse().map_err(|e| format!("--coat: {e}"))?),
             "--clip" => options.clip = Some(value()?.parse().map_err(|e| format!("--clip: {e}"))?),
             "--clip-join" => options.clip_join = true,
+            "--clip-open" => {
+                let screen = value()?;
+                options.clip_open = Some(hud::screens::GameScreen::from_name(&screen).ok_or_else(|| format!("--clip-open: `{screen}` is no screen"))?);
+            }
             "--clip-command" => options.clip_commands.push(value()?),
             "--press" => {
                 options.press = Some(match value()?.as_str() {
@@ -533,7 +540,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.add_plugins((creatures::CreaturesPlugin, creature_sounds::CreatureSoundsPlugin, butterflies::ButterfliesPlugin));
     app.add_plugins((emitters::EmittersPlugin, fx::FxPlugin));
     app.add_plugins(held::HeldPlugin);
-    app.add_plugins(figures::FiguresPlugin);
+    app.add_plugins((figures::FiguresPlugin, portraits::PortraitsPlugin));
     app.add_plugins(fight_fx::FightFxPlugin);
     // GPU time per render pass (timestamp queries, Vulkan and DX12), which captures print
     // beside their frame statistics.
@@ -578,7 +585,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // seed, so every run casts alike.
         let draw_key = options.gate.as_ref().map(|_| gate::DRAW_KEY);
         let config = ServerConfig { seed: options.seed, world, lag, draw_key, ..ServerConfig::default() };
-        app.insert_resource(launch.singleplayer(config)?);
+        app.insert_resource(launch.singleplayer(config).map_err(|e| e.words(&launch.content.english))?);
         Screen::InGame
     } else {
         Screen::Title
@@ -657,6 +664,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             flicker: options.flicker,
             clip: options.clip,
             clip_join: options.clip_join,
+            clip_open: options.clip_open,
             clip_commands: options.clip_commands,
             press: options.press,
             claim: options.claim,
@@ -991,7 +999,10 @@ fn setup(
                 Rgba { width: cube.width, height: cube.height, pixels: cube.pixels }
             }
         });
-        icons.push(images.add(ui_image(&icon)));
+        // Kept on this side too: the player's figure is dressed and armed from them (`doll`).
+        let mut icon = ui_image(&icon);
+        icon.asset_usage = bevy::asset::RenderAssetUsages::all();
+        icons.push(images.add(icon));
     }
     let crosshair = images.add(ui_image(&source.sprite("crosshair", (15, 15, [255, 255, 255, 0]))));
     // Each skill's icon, `ui/skill/<name>` in the packs, or the unknown skill's.

@@ -4,8 +4,10 @@
 
 use bevy::prelude::*;
 use voxmar_engine::content::Content;
+use voxmar_engine::lang::Lang;
 use voxmar_protocol::{ClientConnection, DEFAULT_PORT, local_pair, tcp};
 use voxmar_server::ServerConfig;
+use voxmar_server::save::AlreadyPlayed;
 
 use crate::interact::Target;
 use crate::menu::Screen;
@@ -24,6 +26,33 @@ impl Plugin for SessionPlugin {
     }
 }
 
+/// Why a world could not be opened.
+#[derive(Debug)]
+pub enum OpenError {
+    /// Another game or server is playing it.
+    Played,
+    Failed(std::io::Error),
+    /// Its server went before the player joined.
+    Stopped,
+}
+
+impl OpenError {
+    /// Said to the player.
+    pub fn words(&self, lang: &Lang) -> String {
+        match self {
+            OpenError::Played => lang.get("worlds.open_played").into(),
+            OpenError::Failed(error) => lang.format("worlds.open_failed", &[("error", error)]),
+            OpenError::Stopped => lang.get("worlds.open_stopped").into(),
+        }
+    }
+}
+
+impl From<std::io::Error> for OpenError {
+    fn from(error: std::io::Error) -> Self {
+        if AlreadyPlayed::is(&error) { OpenError::Played } else { OpenError::Failed(error) }
+    }
+}
+
 /// Who the player is and what starting or joining a game takes.
 #[derive(Resource, Clone)]
 pub struct Launch {
@@ -35,8 +64,8 @@ pub struct Launch {
 
 impl Launch {
     /// Starts an integrated server for the world `config` describes and joins it.
-    pub fn singleplayer(&self, config: ServerConfig) -> Result<Net, String> {
-        let server = voxmar_server::spawn(config, self.content.clone()).map_err(|e| format!("Could not open the world: {e}"))?;
+    pub fn singleplayer(&self, config: ServerConfig) -> Result<Net, OpenError> {
+        let server = voxmar_server::spawn(config, self.content.clone())?;
         if self.host {
             match tcp::listen(("0.0.0.0", DEFAULT_PORT), server.connections()) {
                 Ok(addr) => info!("open to the network on {addr}"),
@@ -44,7 +73,7 @@ impl Launch {
             }
         }
         let (client, server_side) = local_pair();
-        server.connections().send(server_side).map_err(|_| "The world's server stopped".to_owned())?;
+        server.connections().send(server_side).map_err(|_| OpenError::Stopped)?;
         Ok(Net::new(client, Some(server), self.name.clone(), self.content.fingerprint(), None))
     }
 
@@ -84,5 +113,24 @@ fn end_session(
 fn stop_server_on_exit(mut commands: Commands, mut exit: MessageReader<AppExit>) {
     if exit.read().next().is_some() {
         commands.remove_resource::<Net>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A world open elsewhere says so in the player's own language.
+    #[test]
+    fn a_world_open_elsewhere_is_told_in_the_players_language() {
+        let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/content");
+        let dir = std::env::temp_dir().join(format!("voxmar-session-{}", std::process::id()));
+        let _held = voxmar_server::save::lock(&dir).unwrap();
+        let error = OpenError::from(voxmar_server::save::lock(&dir).unwrap_err());
+        assert!(matches!(error, OpenError::Played), "{error:?}");
+        let words = |code| error.words(&Lang::load(&content, code));
+        assert!(words("en").contains("being played already"), "{}", words("en"));
+        assert!(words("ja").contains("プレイ中"), "{}", words("ja"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

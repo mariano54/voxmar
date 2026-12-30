@@ -20,14 +20,15 @@ use voxmar_engine::craft::{GRID, SIDE};
 use voxmar_engine::recipe_book::{Entry, Method, RecipeBook};
 
 use super::{HudImages, SLOT};
-use crate::lang::{Locale, Localized};
+use crate::lang::{Locale, Localized, TightLine};
 use crate::menu::Screen;
 use crate::player::UiState;
 use crate::session::Launch;
 use crate::settings::Settings;
+use crate::ui::presence::{Presence, Wanted};
 use crate::ui::skin::{PX, Piece};
 use crate::ui::sound::Silent;
-use crate::ui::widgets::{BODY, ButtonStyle, GOLD, LARGE, MUTED, SCRIM, SOFT, TEXT, UiFont, panel, screen, shadowed, space, spawn_button, text};
+use crate::ui::widgets::{BODY, ButtonStyle, GOLD, LARGE, MUTED, SCRIM, SOFT, TEXT, UiFont, panel, screen, shadowed, space, spawn_button, spawn_plate, text};
 
 /// Ways shown on one page.
 pub(crate) const PER_PAGE: usize = 2;
@@ -40,7 +41,7 @@ impl Plugin for RecipesPlugin {
         app.init_resource::<RecipeViewer>()
             .init_resource::<HoveredItem>()
             .add_systems(PostStartup, spawn)
-            .add_systems(Update, (look_up, click, report, draw, cycle).chain().after(crate::ui::prune::PruneWakeSystems).run_if(in_state(Screen::InGame)));
+            .add_systems(Update, ((look_up, click).chain().in_set(super::screens::ScreenSystems).after(super::screens::switch), (report, draw, cycle).chain().after(crate::ui::presence::PresenceSystems)).run_if(in_state(Screen::InGame)));
         forget_on_leaving(app);
     }
 }
@@ -192,10 +193,11 @@ pub(crate) struct CycleCell(Vec<BlockId>);
 
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
-    commands.spawn((ViewerRoot, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Recipes), screen(SCRIM), Visibility::Hidden, GlobalZIndex(5))).with_children(|root| {
+    commands.spawn((ViewerRoot, Presence::new(Wanted::Recipes), screen(SCRIM), GlobalZIndex(5))).with_children(|root| {
         root.spawn(panel(WIDTH)).with_children(|card| {
-            let title = Node { justify_content: JustifyContent::Center, margin: UiRect::bottom(Val::Px(space::GAP)), ..default() };
-            card.spawn(title).with_child((shadowed(font, "", LARGE, GOLD), ViewerTitle));
+            spawn_plate(card, |plate| {
+                plate.spawn((shadowed(font, "", LARGE, GOLD), TightLine, ViewerTitle));
+            });
             let body = Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::GAP), min_height: Val::Px(2.0 * (2.0 * SLOT + space::SECTION * 2.0)), ..default() };
             card.spawn((body, ViewerBody));
             let quests = Node { flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), row_gap: Val::Px(space::HAIR), margin: UiRect::top(Val::Px(space::GAP)), ..default() };
@@ -505,14 +507,10 @@ fn draw(
     images: Res<HudImages>,
     mut viewer: ResMut<RecipeViewer>,
     player: Res<crate::player::LocalPlayer>,
-    mut root: Query<&mut Visibility, (With<ViewerRoot>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>,
     mut title: Query<&mut Text, (With<ViewerTitle>, Without<ViewerPage>)>,
     mut page_text: Query<&mut Text, (With<ViewerPage>, Without<ViewerTitle>)>,
     (body, quests_row): (Query<Entity, With<ViewerBody>>, Query<Entity, With<ViewerQuests>>),
 ) {
-    if let Ok(mut visibility) = root.single_mut() {
-        visibility.set_if_neq(if ui.recipes_open { Visibility::Inherited } else { Visibility::Hidden });
-    }
     let Some(lookup) = viewer.trail.last().copied() else {
         (viewer.drawn, viewer.quests_drawn) = (None, None);
         return;
@@ -584,10 +582,10 @@ fn draw(
         }
         for (entry, wants) in entries.iter().zip(wants.iter().cloned().chain(std::iter::repeat(None))) {
             let card = Node { align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), padding: UiRect::all(Val::Px(space::GAP)), ..default() };
-            body.spawn((card, Piece::Well.image())).with_children(|card| {
+            body.spawn((card, Piece::Tray.image())).with_children(|card| {
                 // What goes in, as it is laid out in the game.
                 way_inputs(card, font, &images, content, &entry.method, lookup.uses.then_some(lookup.item), Some(tick));
-                card.spawn(shadowed(font, "→", LARGE, GOLD));
+                card.spawn((Node { width: Val::Px(12.0 * PX), height: Val::Px(9.0 * PX), flex_shrink: 0.0, ..default() }, Piece::Arrow.image()));
                 // A fixed count sits on the slot's corner, as in the inventory; a range of
                 // amounts is too wide for that and goes with the name instead.
                 // Burnt food looked up shows the cooking it is left from, burnt: always one,
@@ -858,7 +856,7 @@ pub(crate) fn describe(locale: &Locale, launch: &Launch, method: &Method) -> Vec
 /// up, click it for its recipes.
 pub(super) fn item_cell(parent: &mut ChildSpawnerCommands, font: &Handle<Font>, images: &HudImages, item: Option<BlockId>, count: Option<String>) -> Entity {
     let node = Node { width: Val::Px(SLOT), height: Val::Px(SLOT), flex_shrink: 0.0, ..default() };
-    let mut cell = parent.spawn((node, Piece::Well.image()));
+    let mut cell = parent.spawn((node, Piece::Slot.image()));
     let id = cell.id();
     let Some(item) = item else { return id };
     cell.insert((Button, Silent, ViewerItem(item), RelativeCursorPosition::default(), crate::ui::widgets::HoverLight)).with_children(|cell| {
