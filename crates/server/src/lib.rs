@@ -31,6 +31,7 @@ mod lairs;
 mod laps;
 mod machines;
 mod quests;
+mod searches;
 mod blaze;
 mod coat;
 mod regrow;
@@ -756,6 +757,8 @@ pub(crate) struct Server {
     config: ServerConfig,
     /// Whether its players' land is missing, as it last said (taken back with the server).
     land_missing: voxmar_engine::jobs::LandMissing,
+    /// Places being looked for (`/locate`).
+    searches: searches::Searches,
     /// What a slow tick was doing, for the log.
     laps: laps::Laps,
     meta: WorldMeta,
@@ -977,6 +980,7 @@ impl Server {
         let finds = Arc::new(finds::Finds::load(&content.files, &content).expect("checked by load_content"));
         let mut server = Self {
             config,
+            searches: Default::default(),
             laps: Default::default(),
             land_missing: Default::default(),
             tick,
@@ -1160,6 +1164,7 @@ impl Server {
             while let Ok(line) = self.console.try_recv() {
                 self.console(&line);
             }
+            self.tell_found();
             self.laps.mark("messages");
             let now = Instant::now();
             let held = allowed.is_some_and(|allowed| ticks.load(Ordering::Relaxed) >= allowed);
