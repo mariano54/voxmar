@@ -890,6 +890,24 @@ impl Grower<'_, '_> {
                 self.clump(n.at + Vec3::Y * 0.4, r, r * squash * 0.8, r * squash * 0.45, leaves);
             }
         }
+        self.thatch(leaves);
+    }
+
+    /// Lays leaves over the wood that lies bare on top of the crown, where a limb runs along
+    /// the top of its clumps: seen from above, its pale ends showed all over the green. Only
+    /// where leaves grow beside it, so the bare limbs under a crown stay bare. Each cell looks
+    /// at its own column alone.
+    fn thatch(&mut self, leaves: BlockId) {
+        for i in 0..self.parts.logs.len() {
+            let over = self.parts.logs[i] + IVec3::Y;
+            let beside = |y: i32| {
+                let around = (-1..=1).flat_map(|z| (-1..=1).map(move |x| IVec3::new(x, y, z)));
+                around.filter(|&d| self.blocks.contains(over + d) && self.blocks.get(over + d) == leaves).count()
+            };
+            if beside(0) + beside(-1) >= 3 {
+                self.leaf(over, leaves);
+            }
+        }
     }
 
     /// A clump of leaves around `c`: `r` across, reaching `up` above its centre and `down`

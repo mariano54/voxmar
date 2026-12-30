@@ -53,8 +53,9 @@
         ],
     ),
     // Something new for the journal on one of these pages: a land walked into, a town, a
-    // creature met. Quieter and shorter than the rest, as it comes often on a walk.
-    discoveries: [Biomes, Places, Animals, Monsters, Bosses],
+    // creature met. Quieter and shorter than the rest, as it comes often on a walk, and never
+    // in a fight: it waits for the end of one. (A boss has an entrance of its own.)
+    discoveries: [Biomes, Places, Animals, Monsters],
     discovery: (
         hold: 1.0,
         banner: (seconds: 2.8, fade: 0.8, pop: 1.04),

@@ -1201,7 +1201,7 @@ fn show(
     time: Res<Time>,
     launch: Res<Launch>,
     world: Res<ClientWorld>,
-    air: Res<crate::render::atmosphere::SharedAtmosphere>,
+    (air, lamps): (Res<crate::render::atmosphere::SharedAtmosphere>, Res<crate::render::lamps::Lamps>),
     player: Res<LocalPlayer>,
     mut creatures: ResMut<Creatures>,
     mut dressing: Dressing,
@@ -2259,7 +2259,7 @@ fn show(
         // A model says itself which of it glows.
         let partly = shown.model.as_ref().is_some_and(|m| m.glows);
         let white = (shown.white / fx.map_or(FLASH, |fx| fx.hit.white.max(1e-3)) * 6.0).ceil() / 6.0;
-        let mut light = BodyLight::new(sky_light(&world, cell), block_light(&world, cell), def.body.glows && !partly).struck(red, white);
+        let mut light = BodyLight::new(sky_light(&world, cell), block_light(&world, cell), def.body.glows && !partly).by_lamp(&lamps, shown.position).struck(red, white);
         shown.white = (shown.white - frame).max(0.0);
         if let Some(model) = &shown.model {
             // No two of a herd quite alike: a little lighter or darker, warmer or cooler.

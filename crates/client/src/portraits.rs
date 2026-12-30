@@ -157,7 +157,7 @@ impl View {
                 ((min + max) / 2.0, ((width - 4.0) / span.x).min((height - 4.0) / span.y))
             }
         };
-        move |p| Vec3::new((p.x - middle.x) * scale + width / 2.0, height / 2.0 - (p.y - middle.y) * scale, p.z)
+        move |p| Vec3::new((p.x - middle.x) * scale + width / 2.0, height / 2.0 - (p.y - middle.y) * scale, p.z * scale)
     }
 }
 
@@ -219,10 +219,21 @@ impl Model {
     }
 }
 
-/// A channel lit by `shade`; what is brighter than its colour turns toward white, not flat.
-fn lit(channel: f32, shade: f32) -> u8 {
-    let bright = channel * shade.min(1.0) + (255.0 - channel) * (shade - 1.0).max(0.0);
-    bright.clamp(0.0, 255.0) as u8
+/// The light on a face, a share of its colour for each channel: warm where the key light
+/// falls and cool out of it, in one of a few tones, with a pale edge on what turns away
+/// against the dark behind.
+fn light_on(normal: Vec3) -> Vec3 {
+    const KEY: Vec3 = Vec3::new(0.66, 0.62, 0.55);
+    const SHADE: Vec3 = Vec3::new(0.42, 0.46, 0.56);
+    let falls = (normal.dot(LIGHT.normalize()).max(0.0) * TONES).round() / TONES;
+    let edge = if normal.z < 0.42 && normal.x > 0.25 { 0.22 * (0.42 - normal.z) / 0.42 } else { 0.0 };
+    SHADE * (1.0 + 0.12 * normal.y) + KEY * falls + Vec3::new(0.8, 0.95, 1.2) * edge
+}
+
+/// A colour lit by `light`; what is brighter than its colour turns toward white, not flat.
+fn lit(colour: [f32; 3], light: Vec3) -> [u8; 4] {
+    let channel = |c: f32, light: f32| (c * light.min(1.0) + (255.0 - c) * (light - 1.0).max(0.0)).clamp(0.0, 255.0) as u8;
+    [channel(colour[0], light.x), channel(colour[1], light.y), channel(colour[2], light.z), 255]
 }
 
 struct Canvas {
@@ -242,7 +253,6 @@ impl Canvas {
     /// Fills a body's triangles, each flat in one of a few tones by how it faces the light;
     /// `colour` gives its skin's colour from a triangle's corners and their weights.
     fn body(&mut self, seen: &[Vec3], indices: &[u32], place: &impl Fn(Vec3) -> Vec3, glows: bool, colour: impl Fn([usize; 3], Vec3) -> Option<[f32; 3]>) {
-        let light = LIGHT.normalize();
         for t in indices.chunks_exact(3) {
             let corners = [t[0], t[1], t[2]].map(|i| i as usize);
             let [a, b, c] = corners.map(|i| seen[i]);
@@ -250,11 +260,8 @@ impl Canvas {
             if normal.z <= 0.0 {
                 continue;
             }
-            let shade = if glows { 1.05 } else { ((0.5 + 0.62 * normal.dot(light).max(0.0) + 0.08 * normal.y) * TONES).round() / TONES };
-            self.triangle([a, b, c].map(place), |w| {
-                let [r, g, b] = colour(corners, w)?;
-                Some([lit(r, shade), lit(g, shade), lit(b, shade), 255])
-            });
+            let light = if glows { Vec3::splat(1.05) } else { light_on(normal) };
+            self.triangle([a, b, c].map(place), |w| Some(lit(colour(corners, w)?, light)));
         }
     }
 
@@ -296,11 +303,11 @@ impl Canvas {
             if normal.z <= 0.0 {
                 continue;
             }
-            let shade = ((0.56 + 0.66 * normal.dot(LIGHT.normalize()).max(0.0)) * TONES).round() / TONES;
+            let light = light_on(normal);
             let [a, b, c] = corners.map(|(_, texel)| Vec2::from_array(texel));
             self.triangle(seen.map(place), |w| {
                 let [r, g, b, _] = bank.colour(instance.palette, (a * w.x + b * w.y + c * w.z).to_array());
-                Some([lit(f32::from(r), shade), lit(f32::from(g), shade), lit(f32::from(b), shade), 255])
+                Some(lit([r, g, b].map(f32::from), light))
             });
         }
     }
@@ -322,13 +329,17 @@ impl Canvas {
                 let (x, y) = ((u * side) as usize, (v * side) as usize);
                 let i = (y.min(across as usize - 1) * across as usize + x.min(across as usize - 1)) * 4;
                 let p = &pixels[i..i + 4];
-                (p[3] > 100).then(|| [lit(p[0] as f32, shade), lit(p[1] as f32, shade), lit(p[2] as f32, shade), 255])
+                (p[3] > 100).then(|| lit([p[0], p[1], p[2]].map(f32::from), Vec3::splat(shade)))
             };
             let (tl, tr, bl, br) = (corner(0.0, 0.0), corner(1.0, 0.0), corner(0.0, 1.0), corner(1.0, 1.0));
             self.triangle([tl, tr, br], |w| art(w.y + w.z, w.z));
             self.triangle([tl, br, bl], |w| art(w.y, w.y + w.z));
         }
     }
+
+    /// How much nearer than what is beside it a thing stands, in texels, for a line of its
+    /// shadow to part them: an arm over a chest, a blade over a coat.
+    const PARTS: f32 = 6.0;
 
     /// The picture with its outline, or flat for one not found yet.
     fn finish(self, finish: Finish) -> Vec<u8> {
@@ -339,7 +350,12 @@ impl Canvas {
             for x in 0..w {
                 let around = || [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().any(|(dx, dy)| filled(x + dx, y + dy));
                 let texel = match (filled(x, y), finish) {
-                    (true, Finish::Painted) => self.colour[(y * w + x) as usize],
+                    (true, Finish::Painted) => {
+                        let i = (y * w + x) as usize;
+                        let under = [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().any(|(dx, dy)| filled(x + dx, y + dy) && self.depth[((y + dy) * w + x + dx) as usize] - self.depth[i] > Self::PARTS);
+                        let [r, g, b, a] = self.colour[i];
+                        if under { [r / 5 * 2, g / 5 * 2, b / 5 * 2, a] } else { [r, g, b, a] }
+                    }
                     // Lit along its top, so a dark shape still reads as a body.
                     (true, Finish::Silhouette) => if filled(x, y - 1) { UNKNOWN } else { UNKNOWN_EDGE },
                     (false, Finish::Painted) if around() => OUTLINE,

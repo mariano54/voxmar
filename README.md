@@ -89,7 +89,7 @@ machine. All are described in docs/quality.md.
 
 The title screen, over a slowly turning view of a demo world, leads to Singleplayer (saved
 worlds, most recently played first, to play, create or delete; one whose `world.ron` cannot
-be read is listed as damaged, with what can be done), Multiplayer (join by address; the last
+be read is listed as damaged, and restored from the copy of its last save if that is whole), Multiplayer (join by address; the last
 few servers are remembered) and Settings. A new world takes a name, an optional seed
 (a number, or any text, which is hashed; empty means random) and a game mode: Creative allows
 flight, Survival does not. Either way you are the world's admin, who can run commands.
@@ -323,6 +323,8 @@ Singleplayer worlds live in `voxmar/worlds/<name>/` next to the settings:
 
 - `world.ron`: name, seed, game mode, created and last played times, the generator id and
   version that made it, and the time of day.
+- `world.ron.bak`: a copy of `world.ron`, written with it at each save. The list of worlds offers
+  to restore a damaged one from it; by hand, copy it over `world.ron`.
 - `columns/<x>.<z>.bin`: each column a player has edited, as zlib-compressed postcard with the
   names of the blocks it uses, so a content change that renumbers blocks does not break saves.
   Untouched columns are not stored; generation recreates them exactly.

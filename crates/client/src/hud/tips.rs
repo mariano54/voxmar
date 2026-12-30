@@ -33,8 +33,13 @@ const LEAST: f32 = 6.0;
 const MOST: f32 = 25.0;
 /// Seconds after one tip goes before another may come.
 const APART: f32 = 90.0;
-/// How wide a tip's words may run.
+/// How wide a tip is in play, and under an open screen, where it lies low: as far as the
+/// hotbar in the smallest window.
 const WIDTH: f32 = 150.0 * PX;
+const WIDE: f32 = 200.0 * PX;
+
+/// How far down it stands in play, between the readout of what is pointed at and the chat.
+const IN_PLAY: Val = Val::Px(76.0 * PX);
 
 /// Every tip, by name: its words are `tip.<name>`.
 pub const TIPS: [&str; 12] = ["quests", "fight", "inventory", "recipes", "character", "effect", "seed", "food", "creature", "level", "table", "catalogue"];
@@ -71,10 +76,9 @@ struct TipCorner;
 struct TipWords;
 
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
-    // Tips in the bottom right corner, clear of the screens in the middle, the hotbar and
-    // the chat at the left; at the left while creative mode's catalogue fills the right
-    // (the chat is put away while a screen is open).
-    let corner = Node { position_type: PositionType::Absolute, right: Val::Px(space::SECTION), bottom: Val::Px(space::SECTION), ..default() };
+    // Down the left side (`show_tip` places it): the player's hand and what it holds rest at
+    // the right, the quests over them, and the hotbar in the middle.
+    let corner = Node { position_type: PositionType::Absolute, left: Val::Px(space::SECTION), top: IN_PLAY, ..default() };
     let plate = Node {
         width: Val::Px(WIDTH),
         flex_direction: FlexDirection::Column,
@@ -158,11 +162,11 @@ fn show_tip(
     locale: Res<Locale>,
     settings: Res<Settings>,
     mut tips: ResMut<Tips>,
-    mut plate: Query<&mut Visibility, With<TipPlate>>,
+    mut plate: Query<(&mut Visibility, &mut Node), (With<TipPlate>, Without<TipCorner>)>,
     mut words: Query<&mut Text, With<TipWords>>,
     mut corner: Query<&mut Node, With<TipCorner>>,
     held: Option<Res<HeldTip>>,
-    catalogue: Query<&Visibility, (With<super::creative::CataloguePanel>, Without<TipPlate>)>,
+    (ui, player): (Res<UiState>, Res<LocalPlayer>),
 ) {
     let now = time.elapsed_secs();
     if let Some(name) = held.and_then(|held| TIPS.iter().find(|name| **name == held.0)) {
@@ -175,17 +179,21 @@ fn show_tip(
             tips.gone_at = Some(now);
         }
     }
-    // Out of the creative catalogue's way.
-    let aside = catalogue.iter().any(|v| *v != Visibility::Hidden);
+    // In the corner under an open screen, where the chat is in play.
+    let screen = super::celebrate::covered(&ui, false, false);
     if let Ok(mut node) = corner.single_mut() {
-        let (left, right) = if aside { (Val::Px(space::SECTION), Val::Auto) } else { (Val::Auto, Val::Px(space::SECTION)) };
-        if node.left != left {
-            node.left = left;
-            node.right = right;
+        let (top, bottom) = if screen { (Val::Auto, Val::Px(space::SECTION)) } else { (IN_PLAY, Val::Auto) };
+        if node.top != top {
+            (node.top, node.bottom) = (top, bottom);
         }
     }
-    let Ok(mut visibility) = plate.single_mut() else { return };
-    visibility.set_if_neq(if tips.showing.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+    let Ok((mut visibility, mut node)) = plate.single_mut() else { return };
+    // The menu covers the game, and what a tip is about with it; the dead have other cares.
+    visibility.set_if_neq(if tips.showing.is_some() && !ui.menu_open && !player.dead { Visibility::Inherited } else { Visibility::Hidden });
+    let width = Val::Px(if screen { WIDE } else { WIDTH });
+    if node.width != width {
+        node.width = width;
+    }
     if let Some((name, _)) = tips.showing
         && let Ok(mut text) = words.single_mut()
     {

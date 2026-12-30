@@ -359,9 +359,12 @@ fn prepare(
         let write = (frames.0 % 2) as usize;
         let clip_from_world = view.clip_from_world.unwrap_or_else(|| view.clip_from_view * view.world_from_view.to_matrix().inverse());
         let size = UVec2::new(size.width, size.height);
+        // In lightning the light leaps from frame to frame, and what the last ones saw is no
+        // use: kept, it drew a dark rim round every tree against the lit sky.
+        let blend = BLEND.max((atmosphere.strike.w * 6.0).min(1.0));
         // The first frame, and one after a resize, starts afresh.
         let (before, blend) = match previous.as_deref() {
-            Some(previous) if previous.size == size => (previous.clip_from_world, BLEND),
+            Some(previous) if previous.size == size => (previous.clip_from_world, blend),
             _ => (clip_from_world, 1.0),
         };
         let next_previous = PreviousUniform { clip_from_world: before, blend: Vec4::new(blend, 0.0, 0.0, 0.0) };

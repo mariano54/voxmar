@@ -98,10 +98,18 @@ pub struct Findable {
     pub studied: Option<String>,
 }
 
-/// A biome's name (or a biome tag's), in the player's language.
+/// A biome's name, or what the lands with a tag are called, in the player's language.
 pub(crate) fn biome_words(locale: &Locale, name: &str) -> String {
-    let local = name.strip_prefix("tag:").unwrap_or(name);
-    locale.get_or(&def_key("biome", local), &title_from_id(local)).to_owned()
+    locale.get_or(&biome_key(name), &title_from_id(name.strip_prefix("tag:").unwrap_or(name))).to_owned()
+}
+
+/// Where a language names a biome (the base game's, if it does not say whose) or a tag.
+fn biome_key(name: &str) -> String {
+    match name.strip_prefix("tag:") {
+        Some(tag) => format!("habitat.{tag}"),
+        None if name.contains(':') => def_key("biome", name),
+        None => format!("biome.base.{name}"),
+    }
 }
 
 /// Where a creature lives: the biome its habitat likes best, if it has one.
@@ -461,5 +469,27 @@ fn draw(
                 detail.spawn(text(font, locale.format("journal.hint.lives_in", &[("biome", home)]), BODY, ink::TEXT));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Where every creature lives has its words in both languages, whether a biome or the
+    /// lands with a tag.
+    #[test]
+    fn every_creatures_home_has_words() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let content = voxmar_server::load_content(&assets).unwrap();
+        for code in ["en", "ja"] {
+            let locale = Locale::load(&assets.join("content"), code);
+            for (_, species) in content.creatures.iter() {
+                for (biome, _) in &species.def.habitat.biomes {
+                    let key = biome_key(biome);
+                    assert!(locale.find(&key).is_some(), "{code}: no {key}, where {} lives", species.def.name);
+                }
+            }
+        }
     }
 }

@@ -6,7 +6,7 @@
 #define_import_path voxmar::creature_light
 
 #import bevy_pbr::mesh_view_bindings::{view, lights}
-#import voxmar::atmosphere::{Atmosphere, cloud_light, dusk_tint, fogged}
+#import voxmar::atmosphere::{Atmosphere, cloud_light, dusk_tint, fogged, flame_hue, lamp_shade, dim_light, LEAST_LIGHT}
 #import voxmar::shadows::soft_shadow
 
 // What a body is lit by, and a blow showing on it.
@@ -18,9 +18,12 @@ struct BodyLight {
     flash: vec4<f32>,
     // A tint of its own, so no two of a herd are quite alike.
     tint: vec4<f32>,
+    // xyz: where the lamp that lights it stands, w: that lamp's level, 0 for none known.
+    lamp: vec4<f32>,
+    // rgb: the lamp's hue where it is no flame's, times how much of it is not; w: that share.
+    lamp_colour: vec4<f32>,
 };
 
-const BLOCK_LIGHT_COLOR = vec3(1.0, 0.72, 0.42);
 const GROUND_ALBEDO: f32 = 0.3;
 
 // `texel` on a face with `normal` at `world`, lit, flashed and seen through the air.
@@ -42,19 +45,24 @@ fn lit_body(a: Atmosphere, body: BodyLight, texel: vec3<f32>, world: vec3<f32>, 
     // Lighter from above than from the sides or below, as a block's faces are.
     let ambient_shade = select(mix(0.72, 1.0, normal.y), mix(0.72, 0.5, -normal.y), normal.y < 0.0) - 0.05 * abs(normal.x);
     let ambient = lights.ambient_color.rgb * dusk_tint(a, normal * 0.5) * pow(sky, a.surface.x) * ambient_shade;
-    var block = body.level.y;
+    // By the lamps about, from where they stand, or the light held in the hand where that is
+    // more.
+    let block = body.level.y;
+    var torch = (flame_hue(block) * (1.0 - body.lamp_colour.w) + body.lamp_colour.rgb) * lamp_shade(block, body.lamp.xyz - world, body.lamp.w, normal, false);
     let held = a.held;
     if held.w > 0.0 {
-        let to_light = held.xyz - world;
-        block = max(block, max(held.w - length(to_light) / 15.0, 0.0) * smoothstep(-0.25, 0.25, dot(normal, normalize(to_light + vec3(0.0, 1e-4, 0.0)))));
+        let to_held = held.xyz - world;
+        let left = held.w - length(to_held) / 15.0;
+        if left > 0.0 {
+            torch = max(torch, flame_hue(left) * lamp_shade(left, to_held, held.w, normal, false));
+        }
     }
-    let torch = BLOCK_LIGHT_COLOR * (block / (2.5 - 1.5 * block)) * 1.4 * mix(ambient_shade, 1.0, 0.5);
     let bounce = sun * max(to_sun.y, 0.0) * GROUND_ALBEDO * 0.5 * (1.0 - normal.y) * open * a.ground.w;
     // Fur against the light: an edge turned from the eye takes a little of the sky.
     let to_eye = normalize(view.world_position - world);
     let edge = pow(1.0 - max(dot(normal, to_eye), 0.0), 3.0);
     let rim = (lights.ambient_color.rgb * 0.5 + sun * sunlit * 0.25) * edge * body.level.w * pow(sky, a.surface.x);
-    var color = albedo * (ambient + bounce + sun * facing * sunlit + torch + vec3(0.010, 0.010, 0.014) + rim);
+    var color = albedo * (ambient + bounce + sun * facing * sunlit + torch + LEAST_LIGHT + dim_light(a.strike, view.world_position, world, normal, false, sky) + rim);
     color = mix(color, texel, body.level.z);
     // Its form and its coat show through a blow's flash.
     let form = 0.22 + 1.1 * sqrt(dot(texel, vec3(0.3, 0.6, 0.1))) * ambient_shade;

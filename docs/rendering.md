@@ -489,7 +489,8 @@ texture and colour, then their light; their bushy geometry was the smaller part.
   a normal turned by smooth noise a few blocks across (`leaf_clump`), so crowns bulge and
   fold, bright on the shoulders of their clumps and dim in the hollows between, at every
   distance: a far crown of merged blocks is no longer a flat-shaded cube. Each few trees have
-  their own hue. Light wraps round leaves and blades (`foliage_facing`) and what comes through
+  their own hue. Against a low sun it is looked for
+  further through the crown, or a crown was a black shape. Light wraps round leaves and blades (`foliage_facing`) and what comes through
   them is a warmer green (`THROUGH_LEAF`). The mesher marks leaf faces and cards (`LEAF`, word 1
   bit 14) rather than going by their tint, so autumn and blossom crowns sway and glow as green
   ones do.
@@ -870,6 +871,18 @@ crosses the middle of the low cloud's layer, and the same density (atmosphere.wg
 surfaces, fills puddles on level ground that mirror the sky, and frost whitens what lies
 under the open sky (`wet_ground`, `frost`).
 
+**Storms** have a shape rather than one grey: falling rain hangs in the air thickly only near the
+ground (`RAIN_HEIGHT`) and closes the view to about 280 blocks, so the cloud it falls from shows
+overhead, its heads and creases dark against each other, at one height so that it never lies on
+the hills. Lightning lights the land from its own side (`Atmosphere::strike`, the brightest bolt's
+way and strength), over a smaller lift of the whole sky, so trunks and walls stand out from their
+own dark for an instant. Whole boughs heave in the gusts (`leaf_flutter`), a gale raises a long
+swell on open water with white caps on its crests (`storm_swell`, `white_caps`; in the waves'
+slopes and foam, the surface itself stays flat), and soaked ground glints with lamps, lightning
+and what sun there is, texel by texel, whole in the puddles (`wet_glints`). Lying snow covers level
+tops in drifts, ragged along the texels, the shoulders of crowns less, and grass but for its tips
+(`snow_on`). `--weather` captures show the ground as such weather leaves it.
+
 **Glowing blocks** glow by themselves, not only light their surroundings: every texture
 layer of a block that gives off light gets a glow strength from its light level (in the
 layer table, one texel per layer, built in main.rs, `layer_table` in render/mod.rs), and
@@ -1103,12 +1116,26 @@ sunrise, noon, sunset and midnight are where they were, for the server too.
 On clear, still, damp mornings a thin mist lies over the sea and the lowlands under sea level
 plus five blocks (`dawn_mist` in render/mod.rs), in the ground fog's own machinery.
 
-**Block light** goes from a bright warm pool by a flame through orange to a dull ember at the
-edge of the dark (`block_light` in lighting.wgsl, and the same in `SceneLight`). Blocks that
-give light of another colour say so (`light_color` in blocks.ron): the mesher lists every
-chunk's lamps, `render/lamps.rs` splats the nearest into a coarse box of colours around the
-camera (48×32×48 cells of 3 blocks), and block light takes its hue there. The light engine still
-spreads one level, so walls stop coloured light as they stop any.
+**Lamplight** falls from the lamp. The light engine spreads one level of light a block, whatever
+gave it and from wherever, and drawn as that alone, stone by a torch was evenly bright on every
+side and then black. The mesher lists every chunk's lamps (`ChunkMesh::lamps`), and off the main
+thread `render/lamps.rs` splats the nearest 768 into two coarse boxes around the camera (48×32×48
+cells of 3 blocks): the hue of the light in each cell (`light_color` in blocks.ron, for what is no
+flame), and where the lamp that lights it stands from the cell's middle, with its level. Blended
+between cells that offset is exact for a single lamp, so `lamp_shade` (atmosphere.wgsl) shades
+every face by its turn to the flame and adds the bright pool right by it, from the point's own
+distance. The level still says how much light there is, so it stops at walls; where it is much
+less than the way straight to the lamp would leave, the light came round a corner, and where the
+lamps' mean stands nearer than any of them, they are on several sides: there it falls evenly.
+Its hue goes from gold by a flame through orange to a dull ember (`flame_hue`). Wet ground, and
+anything else that shines, mirrors the same lamp (`lamp_glint`). What is held in the hand takes and
+mirrors it too (models.wgsl). Creatures and players take the
+same light from the same lamp (`Lamps::around` where they stand, `BodyLight::by_lamp`,
+`lit_body`), and lightning and the caves' own glimmer with it.
+
+Under the ground, where no sky reaches, what is near the eye is a little lighter than nothing
+(`dim_light`: tops from walls, fading within a few dozen blocks), so a cave beyond the torch is
+a dark shape and not a black wall.
 
 **Contact shade.** The volumetric march, which already reads the depth of every half-resolution
 ray and accumulates over frames, also darkens the light where things stand close together
@@ -1124,6 +1151,14 @@ distance 16 and 3.93 to 3.81 at 32, a coast at dusk from 3.58 to 3.20 and 3.82 t
 main thread from about 3.8 to 2.5 ms a frame. The performance pass alone had taken the GPU to about
 2.9 ms; the look spends most of that again, in the terrain's pixels. Shimmer (`--flicker`,
 `--flicker-still`) over the forest is unchanged: 0.40% against 0.42%, and 0.009% against 0.010%.
+
+Lamplight from the lamp, caves, lightning, storms and snow came to nothing measurable by day
+(the default spawn, 1080p, RX 6900 XT, view distances 16 and 32: 2.0-2.3 ms of GPU time with and
+without them; a forest 3.12 against 3.12). Lightning's and the caves' terms, two small sums on
+every pixel, had cost 0.05 ms until one branch passed both by. Judge such changes by the GPU's
+own timestamps (`VOXMAR_GPU_FRAMES=file.csv`), not by a capture's frames a second: on a machine
+that is also building, the same view went from 6 to 20 ms between frames as the load rose, while
+the GPU worked for 2 of them: the rest passed in the render graph on the CPU.
 
 ## Night, dawn and dusk
 

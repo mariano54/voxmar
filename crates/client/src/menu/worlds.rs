@@ -7,7 +7,7 @@ use std::process::Stdio;
 
 use bevy::prelude::*;
 use voxmar_server::ServerConfig;
-use voxmar_server::save::{GameMode, ListedWorld, list_worlds, unix_time};
+use voxmar_server::save::{AlreadyPlayed, GameMode, ListedWorld, WorldSave, list_worlds, unix_time};
 
 use crate::lang::{Locale, Localized};
 use crate::ui::motion::Arrive;
@@ -18,7 +18,7 @@ use crate::ui::widgets::{
 };
 use crate::ui::widgets::space;
 use super::{Notice, Screen};
-use crate::session::{self, Launch};
+use crate::session::{self, Launch, OpenError};
 use crate::settings::config_dir;
 
 pub struct WorldsPlugin;
@@ -56,7 +56,9 @@ impl WorldList {
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Action {
     Play,
-    /// Shows a damaged world's files, in Play's place.
+    /// Puts back a damaged world's `world.ron` from its copy, in Play's place.
+    Restore,
+    /// Shows the files of one with no copy to restore, there too.
     Folder,
     Create,
     Delete,
@@ -104,6 +106,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, locale: Res<Locale>, mut not
             panel.spawn((Confirmation(false), normal)).with_children(|column| {
                 column.spawn(button_row(0.0)).with_children(|row| {
                     spawn_button(row, font, "worlds.play", ButtonStyle::Primary, Action::Play);
+                    spawn_button(row, font, "worlds.restore", ButtonStyle::Primary, Action::Restore);
                     spawn_button(row, font, "worlds.open_folder", ButtonStyle::Primary, Action::Folder);
                     spawn_button(row, font, "worlds.create", ButtonStyle::Secondary, Action::Create);
                 });
@@ -159,7 +162,10 @@ fn spawn_rows(list: &mut ChildSpawnerCommands, font: &Handle<Font>, locale: &Loc
 }
 
 /// What to tell of a world that cannot be read, and what can be done.
-fn help(locale: &voxmar_engine::lang::Lang, error: &io::Error) -> String {
+fn help(locale: &voxmar_engine::lang::Lang, world: &ListedWorld, error: &io::Error) -> String {
+    if let Some(copy) = &world.backup {
+        return locale.format("worlds.restore_help", &[("played", &ago(locale, copy.last_played, unix_time()))]);
+    }
     match error.kind() {
         io::ErrorKind::InvalidData | io::ErrorKind::NotFound => locale.get("worlds.damaged_help").into(),
         _ => locale.format("worlds.unreadable_help", &[("error", error)]),
@@ -239,6 +245,21 @@ fn click(
                     Err(e) => error = Some(e.words(&locale)),
                 }
             }
+            (Action::Restore, Some((dir, name, false))) => match WorldSave::new(&dir).restore_meta() {
+                Ok(_) => {
+                    info!("restored world {name} in {}", dir.display());
+                    error = Some(String::new());
+                    if let Some(root) = worlds_dir() {
+                        list.worlds = list_worlds(&root);
+                    }
+                    list.selected = list.worlds.iter().position(|world| world.save.dir() == dir);
+                    for entity in &row_lists {
+                        commands.entity(entity).despawn_children().with_children(|rows| spawn_rows(rows, &font.0, &locale, &list.worlds));
+                    }
+                }
+                Err(e) if AlreadyPlayed::is(&e) => error = Some(OpenError::Played.words(&locale)),
+                Err(e) => error = Some(locale.format("worlds.restore_failed", &[("world", &name), ("error", &e)])),
+            },
             (Action::Folder, Some((dir, ..))) => {
                 if let Err(e) = show_folder(&dir) {
                     error = Some(locale.format("worlds.folder_failed", &[("folder", &dir.display()), ("error", &e)]));
@@ -304,14 +325,20 @@ fn show_state(
     if !list.is_changed() {
         return;
     }
-    let damage = list.chosen().and_then(|world| world.meta.as_ref().err());
+    let damage = list.chosen().and_then(|world| Some((world, world.meta.as_ref().err()?)));
+    // What the first button does for the selected world.
+    let first = match damage {
+        None => Action::Play,
+        Some((world, _)) if world.backup.is_some() => Action::Restore,
+        Some(_) => Action::Folder,
+    };
     if let Ok((mut text, mut node)) = help_text.single_mut() {
         node.display = if damage.is_some() { Display::Flex } else { Display::None };
-        text.0 = damage.map(|error| help(&locale, error)).unwrap_or_default();
+        text.0 = damage.map(|(world, error)| help(&locale, world, error)).unwrap_or_default();
     }
     for (entity, action, mut node) in &mut buttons {
-        if matches!(action, Action::Play | Action::Folder) {
-            node.display = if (*action == Action::Folder) == damage.is_some() { Display::Flex } else { Display::None };
+        if matches!(action, Action::Play | Action::Restore | Action::Folder) {
+            node.display = if *action == first { Display::Flex } else { Display::None };
         }
         if matches!(action, Action::Play | Action::Delete) {
             if list.selected.is_some() {

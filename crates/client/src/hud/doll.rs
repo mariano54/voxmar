@@ -27,12 +27,12 @@ use crate::ui::skin::PX;
 use crate::ui::sound::Silent;
 
 /// The picture's size in texels.
-const SIZE: (u32, u32) = (116, 252);
+const SIZE: (u32, u32) = (132, 276);
 /// Seconds between pictures.
 const EVERY: f32 = 1.0 / 30.0;
-/// How far they stand turned from the viewer, in radians: their right side nearer, with what
-/// is in that hand before them.
-const TURNED: f32 = -0.42;
+/// How far they stand turned from the viewer, in radians: their left side nearer, the face of
+/// a shield on that arm to us and what is in the right hand clear of the body.
+const TURNED: f32 = 0.35;
 
 /// The one picture, wherever it shows.
 const PICTURE: Handle<Image> = Handle::Uuid(Uuid::from_u128(0x766f_786d_6172_5f75_695f_646f_6c6c_0000), std::marker::PhantomData);
