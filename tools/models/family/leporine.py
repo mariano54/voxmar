@@ -91,7 +91,8 @@ def body(r, s: Shape):
 
 def hop(c, name, stride, seconds, duty, high, long, falls, **meta):
     """Both hinds together: a push, a stretched flight, down on the forefeet one after the
-    other, the hinds swinging past them. `long` how far the back unbends."""
+    other, the hinds swinging past them. `long` how far the back unbends; `high` is little,
+    for the server lifts a hopping body itself."""
     g = Gait(stride=stride, seconds=seconds, falls=falls, duty=duty, lift=(0.30, 0.22), mid=(-0.02, 0.06), land=(10, 4), push=(-40, -62), fold=(-70, -40), blade=30, narrow=0.05)
 
     def body(p):
@@ -139,6 +140,6 @@ def clips(s: Shape):
     none = {k: 0.0 for k in up}
     out.append(Clip("paw", 2.6, False, [(0.0, none), (0.35, up), (2.25, up), (2.6, none)], washing, dict(c.stand)))
     pair = {"hl": 0.0, "hr": 0.02, "fr": 0.50, "fl": 0.60}
-    out.append(hop(c, "walk", 1.9, 0.52, (0.40, 0.52), 0.24, 0.55, pair))
-    out.append(hop(c, "gallop", 6.6, 0.30, (0.20, 0.24), 0.52, 1.0, {"hl": 0.0, "hr": 0.03, "fr": 0.46, "fl": 0.58}))
+    out.append(hop(c, "walk", 1.9, 0.52, (0.40, 0.52), 0.05, 0.55, pair))
+    out.append(hop(c, "gallop", 6.6, 0.30, (0.20, 0.24), 0.10, 1.0, {"hl": 0.0, "hr": 0.03, "fr": 0.46, "fl": 0.58}))
     return [actions.sized(x, c.k) for x in out]

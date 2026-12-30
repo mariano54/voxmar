@@ -326,6 +326,7 @@
             body: (
                 size: (0.55, 0.7),
                 model: Quadruped(body: (0.36, 0.4, 0.78), head: (0.3, 0.28, 0.3), legs: 0.36, ears: (0.1, 0.16), ear_lean: 30.0, snout: (0.15, 0.12, 0.18), neck: (0.06, 20.0), tail: (0.1, 0.1, 0.4), tail_droop: 30.0),
+                rig: "hound",
                 colours: [(176, 132, 84), (232, 214, 180), (60, 44, 34)],
                 skin: (eyes: Front, iris: (90, 60, 30), fur: 0.12, belly: 0.3, feet: (150, 110, 70), markings: [Muzzle(colour: (232, 214, 180)), TailTip(colour: (232, 214, 180), length: 0.2)]),
             ),
@@ -350,7 +351,8 @@
             body: (
                 size: (0.85, 0.9),
                 model: Quadruped(body: (0.64, 0.58, 0.98), head: (0.38, 0.38, 0.42), legs: 0.3, ears: (0.1, 0.12), ear_lean: 30.0, snout: (0.22, 0.16, 0.16), hump: 0.22, tail: (0.05, 0.05, 0.22), tail_droop: 60.0),
-                colours: [(76, 58, 44), (108, 86, 68), (226, 214, 190)],
+                rig: "wild_boar", rig_scale: 1.08,
+                colours: [(84, 64, 48), (112, 90, 70), (226, 214, 190)],
                 skin: (fur: 0.2, belly: 0.2, feet: (36, 28, 24), markings: [Dorsal(colour: (44, 32, 26), width: 0.18), Muzzle(colour: (118, 94, 82))]),
             ),
             movement: (style: Lumberer, walk: 1.3, run: 6.0, turn: 220.0, jump: 7.5),
@@ -373,7 +375,8 @@
             body: (
                 size: (0.8, 1.5),
                 model: Quadruped(body: (0.5, 0.58, 1.0), head: (0.28, 0.28, 0.4), legs: 0.75, ears: (0.09, 0.16), ear_lean: 55.0, horns: (0.06, 0.7), horn_shape: Antlers, neck: (0.34, 50.0), snout: (0.16, 0.14, 0.12), tail: (0.1, 0.12, 0.08), tail_droop: 65.0),
-                colours: [(238, 236, 230), (250, 248, 244), (226, 220, 206)],
+                rig: "white_stag",
+                colours: [(234, 230, 222), (250, 248, 244), (232, 212, 158)],
                 skin: (fur: 0.08, belly: 0.1, feet: (150, 140, 130), markings: [Muzzle(colour: (210, 204, 196)), TailTip(colour: (250, 250, 248), length: 1.0)]),
             ),
             genes: [

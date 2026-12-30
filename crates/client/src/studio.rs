@@ -22,7 +22,8 @@
 
 use bevy::prelude::*;
 use voxmar_engine::creature::brain::Pose;
-use voxmar_engine::creature::CreatureDef;
+use voxmar_engine::creature::motion::GRAVITY;
+use voxmar_engine::creature::{CreatureDef, Style};
 use voxmar_engine::genes::{Gene, GeneKind, Genome};
 use voxmar_protocol::{CreatureGone, CreatureView, STAGGERED};
 
@@ -94,7 +95,6 @@ const HALF: i32 = 24;
 #[derive(Resource, Default)]
 struct Show {
     middle: Option<Vec3>,
-    laid: bool,
     /// Seconds of the scenes shown, and which one of them all (counting on past the end).
     time: f32,
     scene: Option<(usize, u32)>,
@@ -105,6 +105,9 @@ struct Show {
     died: bool,
     count: u32,
     rolling: bool,
+    /// How far a lunge has carried it from there; the eye follows a little behind.
+    lunged: f32,
+    follows: f32,
 }
 
 pub struct StudioPlugin(pub Studio);
@@ -124,16 +127,14 @@ fn lay(mut show: ResMut<Show>, mut player: ResMut<LocalPlayer>, mut console: Res
     if !player.joined {
         return;
     }
-    if !show.laid {
-        show.laid = true;
-        let (x, z) = (player.position.x.floor() as i32, player.position.z.floor() as i32);
-        let middle = IVec3::new(x, FLOOR, z);
-        show.middle = Some(middle.as_vec3() + Vec3::new(0.5, 0.0, 0.5));
+    if show.middle.is_none() {
+        let middle = IVec3::new(player.position.x.floor() as i32, FLOOR, player.position.z.floor() as i32);
         show.at = middle.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+        show.middle = Some(show.at);
         let (a, b) = (middle - IVec3::new(HALF, 1, HALF), middle + IVec3::new(HALF, -1, HALF));
         console.run_when_joined(vec![
             "/gamemode creative".into(),
-            format!("/tp {} {} {}", x as f32 + 0.5, FLOOR - 14, z as f32 + 0.5),
+            format!("/tp {} {} {}", show.at.x, FLOOR - 14, show.at.z),
             format!("/fill {} {} {} {} {} {} packed_earth", a.x, a.y, a.z, b.x, b.y, b.z),
         ]);
     }
@@ -199,6 +200,12 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
             show.count += 1;
         }
         (show.scene, show.struck, show.died) = (Some(scene), false, false);
+        show.at.z -= std::mem::take(&mut show.lunged);
+        // Scene after scene of charges would carry it off the floor.
+        if show.at.distance(middle) > HALF as f32 * 0.3 && !matches!(name.as_str(), "walk" | "run" | "amble" | "stalk" | "herd") {
+            show.at = middle;
+        }
+        show.follows = 0.0;
         show.yaw = 0.0;
     }
     let id = PUPPET + show.count;
@@ -232,6 +239,13 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
             (view.position, view.velocity) = (show.at, Vec3::NEG_Z * pace);
             if name == "stalk" {
                 view.pose = Pose::Crouched;
+            }
+            // One that hops is lifted by the server, hop by hop, as its body goes.
+            if def.movement.style == Style::Hopper {
+                let left = def.movement.jump.min(6.0) * 0.75;
+                let aloft = show.time % (2.0 * left / GRAVITY + 0.05);
+                view.velocity.y = (left - GRAVITY * aloft).max(-left);
+                view.position.y += (left * aloft - GRAVITY * aloft * aloft * 0.5).max(0.0);
             }
         }
         "circle" => {
@@ -283,7 +297,15 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
             if (0.35..0.35 + windup).contains(&into) {
                 (view.pose, view.tell) = (Pose::Attacking, index as u8);
             } else if into >= 0.35 + windup {
-                view.position = show.at + Vec3::NEG_Z * lunge * 0.6;
+                // Its lunge, as the server moves it: over a tenth of a second or so.
+                let after = into - 0.35 - windup;
+                let charge = attack(index).and_then(|a| a.charge);
+                let gone = charge.map_or((after / 0.12).min(1.0) * lunge * 0.6, |c| (after * c.speed).min(c.distance.min(12.0)));
+                if let Some(charge) = charge.filter(|c| after * c.speed < c.distance.min(12.0)) {
+                    view.velocity = Vec3::NEG_Z * charge.speed;
+                }
+                view.position = show.at + Vec3::NEG_Z * gone;
+                show.lunged = gone;
             }
         }
         _ => {}
@@ -379,16 +401,18 @@ fn pace_of(scene: &str, def: &CreatureDef) -> f32 {
 }
 
 /// Puts the eye round it.
-fn look(studio: Res<Studio>, launch: Res<Launch>, show: Res<Show>, mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>) {
+fn look(studio: Res<Studio>, launch: Res<Launch>, mut show: ResMut<Show>, time: Res<Time>, mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>) {
     let (Some(middle), Ok((mut transform, mut projection))) = (show.middle, camera.single_mut()) else { return };
     let size = launch.content.creatures.find(&studio.name).map_or((1.0, 1.0), |id| launch.content.creatures.get(id).def.body.size);
-    let [round, up, away] = studio.view.unwrap_or([125.0, -10.0, 1.5 + size.0.max(size.1) * 3.6]);
+    let [round, up, away] = studio.view.unwrap_or([125.0, -10.0, 2.9 * size.1.max(size.0 * 1.5)]);
     let turn = Quat::from_rotation_y(round.to_radians()) * Quat::from_rotation_x(up.to_radians());
     if let Projection::Perspective(lens) = &mut *projection {
         lens.fov = LENS.to_radians();
     }
     let circling = show.scene.is_some_and(|(index, _)| studio.scenes[index].0 == "circle");
-    let at = if circling { middle } else { show.at } + Vec3::Y * size.1 * 0.5;
+    let lunged = show.lunged;
+    show.follows += (lunged - show.follows) * (6.0 * time.delta_secs()).min(1.0);
+    let at = if circling { middle } else { show.at - Vec3::Z * show.follows } + Vec3::Y * size.1 * 0.5;
     transform.rotation = turn;
     transform.translation = at + turn * Vec3::Z * away;
 }

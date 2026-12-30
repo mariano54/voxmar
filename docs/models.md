@@ -85,7 +85,8 @@ What the file says of each clip (`asset.extras.voxmar.clips`; `meta` in the scri
   body goes on (a test), and the game holds it there besides (`Animator::plant`).
 - An attack gives `strike` and `recover`. Up to `strike` plays over the wind-up however long
   it is, so the deepest of the coil, the tell to dodge by, belongs just before it, and the
-  blow just after; from `recover` on plays over the creature's recovery.
+  blow just after; from `recover` on plays over the creature's recovery. One that `runs` (a
+  charge) goes on in its gait once it has struck out, for as long as the server moves it.
 
 `asset.extras.voxmar.some` names bones only a share of the animals have, and no young: a
 stag's `antlers`.
@@ -116,6 +117,23 @@ into a gait, 0.55 to lie down. Over the mix: the flinch, the head turned to what
 after the body's turns, then each foot that is down held where it fell. A creature going
 one way and facing another (a wolf circling its quarry) turns its body along its way and
 its head to its quarry (`creatures::drift`). A hit-stop holds all of it.
+
+- **Hops.** The server lifts a hopping body itself, hop by hop; the clip's phase follows the
+  hop (`Frame::hop`), so a hopper's gait clips rise only a little of their own.
+- **Leaps.** Going up a step or down one, it holds its gait's longest stretch, then gathers.
+- **At arm's length.** A body reaches out of its box, and the server lets the box come right
+  up to the player; so a model is drawn back until its front is clear of the eye
+  (`creatures::stand_off`), or a bite would come from behind the camera. It is hidden only
+  when the eye is truly inside its skin (`rig::contains`).
+- **Young** have no antlers or horns that only some have, and a head a fifth larger.
+
+## What wears one
+
+Wolf, scarred wolf, hound, fox, arctic fox, fennec, lynx, snow leopard, badger (`canine`);
+brown bear (`ursine`); red deer, white stag, frost stag, reindeer, gazelle, mouflon, mountain
+goat, aurochs, bison, wild horse, camel, capybara, wild boar, wild sow, bristleback, Old Tusk
+(`hoofed`); rabbit, hare, moonhare (`leporine`). The cats are the canine family with other
+proportions: they want a family of their own (a longer, looser back, a pounce).
 
 ## People
 

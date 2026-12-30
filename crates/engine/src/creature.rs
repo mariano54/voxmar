@@ -444,8 +444,8 @@ pub struct BodyDef {
     /// Or it is a person, dressed as `people.ron`'s kind of this name is ([`people`]).
     #[serde(default)]
     pub person: Option<String>,
-    /// How much larger than it was modelled its rig is drawn (over `scale`), for kinds that
-    /// share one.
+    /// How much larger than it was modelled its rig is drawn, for kinds that share one. A
+    /// model is made at its creature's full size: `scale` is only its plan's.
     #[serde(default = "unscaled")]
     pub rig_scale: f32,
     /// Drawn this much larger than its plan's numbers (and its box with it): small animals

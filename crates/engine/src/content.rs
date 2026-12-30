@@ -90,6 +90,8 @@ pub struct Content {
     /// What loading noticed and allowed, for the log: a later package replacing data an
     /// earlier one set (creature limits, Defence training, the level curve).
     pub notes: Arc<Vec<String>>,
+    /// Memoised results of [`Content::least_tool`], keyed by `(kind, tier)`.
+    least_tools: Arc<std::sync::RwLock<std::collections::HashMap<(usize, u8), Option<crate::block::BlockId>>>>,
 }
 
 /// Single-valued data a package may set field by field (Design draft 91): a later
@@ -212,7 +214,7 @@ pub struct ContentFile {
 /// `quest.ron` would otherwise be dropped without a word).
 pub const READ_ELSEWHERE: &[&str] = &[
     "action_fx.ron", "ambience.ron", "ambient.ron", "biomes.ron", "cave_biomes.ron", "celebrations.ron", "climate.ron", "combat_fx.ron",
-    "combat_hud.ron", "creature_motion.ron", "creature_sounds.ron", "cultures.ron", "decorations.ron", "finds.ron", "hoards.ron",
+    "combat_hud.ron", "creature_motion.ron", "creature_sounds.ron", "cultures.ron", "day_light.ron", "decorations.ron", "finds.ron", "hoards.ron",
     "interface.ron", "lairs.ron", "land.ron", "look.ron", "menu_bar.ron", "music.ron", "night_light.ron", "ores.ron", "people.ron", "plants.ron",
     "player_look.ron", "quest_book.ron", "refusals.ron", "rocks.ron", "settlements.ron", "sounds.ron", "spawn_kit.ron", "streaming.ron", "surfaces.ron",
     "survival.ron", "terrain.ron", "trails.ron", "trees.ron", "wear.ron",
@@ -256,8 +258,13 @@ impl Content {
     /// the lowest worth (value.rs), then the first in registry order. What a refusal names
     /// ("Needs a Flint Pickaxe or better").
     pub fn least_tool(&self, kind: usize, tier: u8) -> Option<crate::block::BlockId> {
+        if let Some(&cached) = self.least_tools.read().unwrap_or_else(|e| e.into_inner()).get(&(kind, tier)) {
+            return cached;
+        }
         let mut known = std::collections::HashMap::new();
-        self.tools.all_of(kind, tier).map(|(t, id)| (t, crate::value::worth_in(self, id, &mut known), id)).min().map(|(_, _, id)| id)
+        let result = self.tools.all_of(kind, tier).map(|(t, id)| (t, crate::value::worth_in(self, id, &mut known), id)).min().map(|(_, _, id)| id);
+        self.least_tools.write().unwrap_or_else(|e| e.into_inner()).insert((kind, tier), result);
+        result
     }
 
     /// Loads every package in `dir`, in name order so ids are the same everywhere.
@@ -748,6 +755,7 @@ impl Content {
             files: Arc::new(files),
             english: Arc::new(Lang::load(dir, ENGLISH)),
             notes: Arc::new(notes),
+            least_tools: Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
         };
         // Mending follows the recipes, which load after the tools.
         let terms = ToolRegistry::link(&content)?;

@@ -135,6 +135,8 @@ pub struct ClipMeta {
     /// An attack: seconds in when the blow lands, and when it has done and gathers itself.
     pub strike: Option<f32>,
     pub recover: Option<f32>,
+    /// A charge: once it has struck out it runs on in its gait as long as it goes.
+    pub runs: bool,
     /// A death: seconds in when the body meets the ground.
     pub landed: Option<f32>,
     /// Added over whatever else the body does, from its own first frame.
@@ -710,6 +712,24 @@ pub fn skinned(rig: &Rig, globals: &[Affine3A], vertex: usize) -> Vec3 {
     out
 }
 
+/// Whether a point (model space) is inside the body with its bones at `globals`: how much
+/// of all that can be seen from there its skin fills (its winding number), which is right
+/// for a body made of skins run through one another, open tufts of fur and all.
+pub fn contains(rig: &Rig, globals: &[Affine3A], point: Vec3) -> bool {
+    let at: Vec<Vec3> = (0..rig.mesh.positions.len()).map(|v| skinned(rig, globals, v) - point).collect();
+    let filled: f32 = rig
+        .mesh
+        .indices
+        .chunks_exact(3)
+        .map(|t| {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| at[i as usize]);
+            let (x, y, z) = (a.length(), b.length(), c.length());
+            2.0 * a.dot(b.cross(c)).atan2(x * y * z + a.dot(b) * z + b.dot(c) * x + c.dot(a) * y)
+        })
+        .sum();
+    filled > 2.0 * std::f32::consts::PI
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -777,6 +797,23 @@ mod tests {
                 }
             }
             assert!(gaits >= 2, "{name} has {gaits} gaits");
+        }
+    }
+
+    /// Inside a body is inside what is drawn of it, however it stands: its chest, and not
+    /// the air over its back or beside it.
+    #[test]
+    fn inside_a_body_is_inside_what_is_drawn() {
+        for (name, rig) in shipped() {
+            let mut pose = rig.rest();
+            rig.clips[rig.clip("idle").unwrap()].sample(0.5, &mut pose);
+            let globals = pose.globals(&rig);
+            let chest = Vec3::from(globals[rig.bone("chest").unwrap()].translation);
+            let tall = rig.mesh.max.y;
+            assert!(contains(&rig, &globals, chest + Vec3::new(0.003, -0.02 * tall, 0.002)), "{name}: outside its own chest");
+            for off in [Vec3::Y * tall, Vec3::X * tall, Vec3::NEG_Z * tall * 2.0, Vec3::NEG_Y * tall] {
+                assert!(!contains(&rig, &globals, chest + off), "{name}: inside {off} from its chest");
+            }
         }
     }
 

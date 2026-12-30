@@ -284,18 +284,20 @@ fn raise(settings: Res<Settings>, mut bottom: Query<&mut Node, With<Bottom>>) {
 
 /// Shows what is in every slot: the hotbar's, the inventory screen's and the pointer's,
 /// as the inventory screen would have them (with a drag's spread previewed).
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn update_slots(
     shown: Res<inventory::ShownInventory>,
     player: Res<LocalPlayer>,
+    ui: Res<crate::player::UiState>,
     images: Res<HudImages>,
     mut icons: Query<(&SlotIcon, &mut ImageNode, &mut Visibility)>,
     mut counts: Query<(&SlotCount, &mut Text)>,
     mut selection: Query<&mut Node, With<HotbarSelection>>,
-    mut drawn: Local<Option<(Inventory, usize)>>,
+    mut drawn: Local<Option<(Inventory, usize, bool)>>,
     (launch, mut bars, mut fills): (Res<crate::session::Launch>, Query<(&SlotWear, &Children, &mut Visibility), Without<SlotIcon>>, Query<(&mut Node, &mut BackgroundColor), Without<HotbarSelection>>),
 ) {
-    // Only touch the UI when the inventory or selection actually changed.
-    let state = (shown.0.clone(), player.selected);
+    // Only touch the UI when the inventory, selection, or screen open state actually changed.
+    let state = (shown.0.clone(), player.selected, ui.inventory_open && !ui.recipes_open);
     if drawn.as_ref() == Some(&state) {
         return;
     }
@@ -480,7 +482,10 @@ fn show_held_name(
     let alpha = ((last.1 + NAME_SECONDS - now) / NAME_FADE).clamp(0.0, 1.0);
     let base = held.map_or(TEXT, |item| inventory::rarity_color(world.registry.def(item).rarity));
     color.set_if_neq(TextColor(base.with_alpha(alpha)));
-    shadow.color = SHADOW.with_alpha(SHADOW.alpha() * alpha);
+    let next_shadow = SHADOW.with_alpha(SHADOW.alpha() * alpha);
+    if shadow.color != next_shadow {
+        shadow.color = next_shadow;
+    }
     // Fully faded words no longer participate in layout checks or drawing. Inherited
     // visibility still follows the HUD's root when a new held item restores the label.
     visibility.set_if_neq(if alpha == 0.0 { Visibility::Hidden } else { Visibility::Inherited });

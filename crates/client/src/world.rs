@@ -50,6 +50,7 @@ struct ChunkResult {
     passes: [PassResult; 5],
     blades: Vec<u32>,
     blades_hash: u64,
+    lamps: Vec<(IVec3, BlockId)>,
 }
 
 struct PassResult {
@@ -72,7 +73,7 @@ impl ChunkResult {
         let passes = [mesh.opaque, mesh.cutout, mesh.inner, mesh.translucent, mesh.fringe].map(PassResult::new);
         let mut hasher = FxHasher::default();
         mesh.blades.hash(&mut hasher);
-        Self { connectivity: mesh.connectivity, passes, blades: mesh.blades, blades_hash: hasher.finish() }
+        Self { connectivity: mesh.connectivity, passes, blades: mesh.blades, blades_hash: hasher.finish(), lamps: mesh.lamps }
     }
 }
 
@@ -150,6 +151,10 @@ pub struct ClientWorld {
     terrain: Terrain,
     /// Set when chunk meshes or connectivity changed, so culling must rerun.
     visibility_dirty: bool,
+    /// The blocks giving light in each meshed chunk that has any, for `render::lamps`, and a
+    /// count of their changes.
+    pub lamps: FxHashMap<ChunkPos, Vec<(IVec3, BlockId)>>,
+    pub lamps_changes: u64,
     culler: Culler,
     pub view_distance: i32,
     pub stats: WorldStats,
@@ -199,6 +204,8 @@ impl ClientWorld {
             detail_center: ColumnPos::new(0, 0),
             terrain,
             visibility_dirty: true,
+            lamps: FxHashMap::default(),
+            lamps_changes: 0,
             culler: Culler::spawn(),
             view_distance,
             stats: WorldStats::default(),
@@ -314,6 +321,9 @@ impl ClientWorld {
                     self.terrain.remove(chunk, *pass);
                 }
                 self.terrain.upload_blades(chunk, Vec::new());
+            }
+            if self.lamps.remove(&chunk).is_some() {
+                self.lamps_changes += 1;
             }
         }
         self.terrain.remove_column(pos);
@@ -558,6 +568,14 @@ fn apply_meshes(mut world: ResMut<ClientWorld>) {
                 render.blades_hash = chunk_result.blades_hash;
                 world.terrain.upload_blades(chunk, chunk_result.blades);
             }
+            if world.lamps.get(&chunk).map_or(&[][..], Vec::as_slice) != chunk_result.lamps.as_slice() {
+                world.lamps_changes += 1;
+                if chunk_result.lamps.is_empty() {
+                    world.lamps.remove(&chunk);
+                } else {
+                    world.lamps.insert(chunk, chunk_result.lamps);
+                }
+            }
             for (pass, result) in PASSES.into_iter().zip(chunk_result.passes) {
                 let i = pass as usize;
                 if render.hashes[i] == result.hash {
@@ -698,7 +716,7 @@ mod tests {
             }).collect();
             PassResult::new(MeshBuffers { vertices, indices })
         });
-        ChunkResult { connectivity: Connectivity::default(), passes, blades: Vec::new(), blades_hash: 0 }
+        ChunkResult { connectivity: Connectivity::default(), passes, blades: Vec::new(), blades_hash: 0, lamps: Vec::new() }
     }
 
     fn queue(app: &mut App, pos: ColumnPos, quads: [usize; 5]) {

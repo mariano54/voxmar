@@ -16,7 +16,7 @@
 #define_import_path voxmar::water_surface
 
 #import bevy_pbr::mesh_view_bindings::{view, globals}
-#import voxmar::lighting::{shade_normal, sun_direction, sun_color, sun_shadow, sun_unclouded, air_between, reflected_cloud, glow_below_surface, horizon_along}
+#import voxmar::lighting::{surface_light, shade_surface, sun_direction, sun_color, sun_shadow, sun_unclouded, air_between, reflected_cloud, glow_below_surface, horizon_along}
 #import voxmar::water::{Water, WAVE_TEXELS, absorption, scattering, transmittance, inscattered, fresnel, sky_gradient, wind_wave_slope, mirrored_sky}
 
 #ifdef MULTISAMPLED
@@ -245,9 +245,13 @@ fn trace(origin: vec3<f32>, direction: vec3<f32>) -> vec4<f32> {
     var delta = along * (span / total);
     var ray = start;
     var hit = false;
+    let march_max = vec2<i32>(textureDimensions(march_depth)) - 1;
+    let half_vp_xy = view.viewport.xy * 0.5;
+    let half_vp_zw = view.viewport.zw * 0.5;
     for (var i = 0u; i < steps; i++) {
         ray += delta;
-        let scene = coarse_depth_at(ray.xy);
+        let march_at = clamp(vec2<i32>(half_vp_xy + ray.xy * half_vp_zw), vec2(0), march_max);
+        let scene = textureLoad(march_depth, march_at, 0).r;
         // Passed behind something, but not so far behind that it went past it.
         let slack = max(abs(delta.z) * 2.0, ray.z * ray.z * THICKNESS / near);
         if scene > ray.z && scene - ray.z < slack {
@@ -270,7 +274,7 @@ fn trace(origin: vec3<f32>, direction: vec3<f32>) -> vec4<f32> {
         return vec4(0.0);
     }
     let edge = max(abs(ray.x - 0.5), abs(ray.y - 0.5)) * 2.0;
-    return vec4(ray, 1.0 - smoothstep(0.85, 1.0, edge));
+    return vec4(ray, 1.0 - smoothstep(0.62, 1.0, edge));
 }
 
 // The air between the eye and a point: how much of the point shows through it, and the
@@ -288,15 +292,32 @@ fn air_to(world: vec3<f32>) -> Air {
 // A smooth noise for foam.
 fn foam_noise(p: vec2<f32>) -> f32 {
     let i = floor(p);
-    let f = fract(p);
+    let f = p - i;
     let w = f * f * (3.0 - 2.0 * f);
-    let h = vec4(
-        fract(sin(dot(i, vec2(127.1, 311.7))) * 43758.5453),
-        fract(sin(dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453),
-        fract(sin(dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453),
-        fract(sin(dot(i + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453),
-    );
-    return mix(mix(h.x, h.y, w.x), mix(h.z, h.w, w.x), w.y);
+    let c = vec2<i32>(i);
+    let a = lattice(c);
+    let b = lattice(c + vec2(1, 0));
+    let d = lattice(c + vec2(0, 1));
+    let e = lattice(c + vec2(1, 1));
+    return mix(mix(a, b, w.x), mix(d, e, w.x), w.y);
+}
+
+// Foam along a shore `near` 1 at it and 0 three blocks out: a ragged white lace that clings to
+// the land, creeping in and out, and now and then the thin front of a wave running up to it and
+// spending itself there. Drawn in the block textures' own texels, so it sits with the land it
+// touches. A pond gets a faint rim of it, the sea all of it.
+fn shore_foam(xz: vec2<f32>, near: f32, open_water: f32) -> f32 {
+    let at = select(xz, (floor(xz * TEXELS) + 0.5) / TEXELS, water.strengths.z > 0.5);
+    let t = globals.time;
+    let lace = foam_noise(at * 1.7 + vec2(t * 0.13, -t * 0.09)) * 0.55 + foam_noise(at * 5.3 - vec2(t * 0.17, t * 0.21)) * 0.45;
+    let stretch = foam_noise(at * 0.11 + 7.0);
+    let creep = 0.06 * sin(t * 0.8 + stretch * 19.0);
+    let rim = smoothstep(0.84, 0.95, near + creep + (lace - 0.5) * 0.55);
+    // How far the front has come, 0 out at sea to 1 at the land, each stretch in its own time.
+    let front = fract(t * 0.13 + stretch * 3.0);
+    let crest = (1.0 - smoothstep(0.0, 0.13, abs(near - front + (lace - 0.5) * 0.12))) * smoothstep(0.42, 0.62, lace) * smoothstep(0.0, 0.35, front);
+    let wash = smoothstep(0.08, 0.5, open_water);
+    return max(rim * mix(0.35, 0.8, wash), crest * 0.6 * wash);
 }
 
 // The colour of water at `world`, fog included: the scene behind seen through it, the
@@ -304,7 +325,8 @@ fn foam_noise(p: vec2<f32>) -> f32 {
 // colour, `sky` the sky light at the surface (0..1), `frag` the fragment's position and
 // `footprint` how many blocks its pixel spans, `flow` the water's flow (blocks per second
 // along x and z), `falling` whether it falls, and `open_water` how much open water is
-// around (0 in a puddle, 1 on a lake), which wind waves need.
+// around (0 in a puddle, 1 on a lake), which wind waves need, and `near_shore` how near its
+// shore is (1 at it, 0 three blocks out).
 fn shade_water(
     world: vec3<f32>,
     normal: vec3<f32>,
@@ -315,16 +337,18 @@ fn shade_water(
     flow: vec2<f32>,
     falling: bool,
     open_water: f32,
+    near_shore: f32,
 ) -> vec3<f32> {
     // Saturated: seen edge-on, a face interpolates at pixel centres outside it.
     let sky = saturate(sky_light);
     let eye = view.world_position;
-    let to_eye = normalize(eye - world);
+    let from_world = eye - world;
+    let distance_to_eye = length(from_world);
+    let to_eye = from_world / max(distance_to_eye, 1e-4);
     let uv = (frag.xy - view.viewport.xy) / view.viewport.zw;
     let absorbed = absorption(tint, water.optics.x);
     let scattered = scattering(tint, water.optics.y);
     let open = smoothstep(0.5, 0.95, sky);
-    let distance_to_eye = distance(eye, world);
     let air = air_to(world);
 
     // Waves on top: the wind's, as high as the open water around lets them grow and calmer
@@ -393,23 +417,23 @@ fn shade_water(
     let straight_depth = depth_behind(uv, surface_depth);
     let straight = unproject(vec3(uv, straight_depth));
     var behind_uv = uv;
-    var behind_depth = straight_depth;
+    var behind = straight;
     let bend = (waves - normal).xz * (REFRACTION * water.optics.z * saturate(world.y - straight.y));
     if dot(bend, bend) > 1e-8 {
         let bent = project(world + vec3(bend.x, 0.0, bend.y));
         let bent_depth = depth_behind(bent.xy, surface_depth);
         if all(bent.xy == saturate(bent.xy)) && bent_depth < surface_depth {
             behind_uv = bent.xy;
-            behind_depth = bent_depth;
+            behind = unproject(vec3(behind_uv, bent_depth));
         }
     }
-    let behind = unproject(vec3(behind_uv, behind_depth));
     let path = max(distance(eye, behind) - distance_to_eye, 0.0);
     // Sun and sky light at the surface, and what is left of it at the bed. Shadows on
     // water need no soft edges: the light only tints what the water scatters, and the soft
     // filter took up to a quarter of the water's time (0.15–0.3 ms at 2268×1473 over a
     // lake).
-    let light = shade_normal(vec3(1.0), world, vec3(0.0, 1.0, 0.0), 1.0, sky, 0.0, 1.0, false, false);
+    let sl = surface_light(world, sky, false);
+    let light = shade_surface(sl, world, vec3(0.0, 1.0, 0.0), 1.0, 1.0, false, true);
     // Light reached the bed through the water above it too (the mesher lights the bed as
     // the surface is, leaving the dimming to this).
     let down = max(world.y - behind.y, 0.0);
@@ -425,7 +449,8 @@ fn shade_water(
 
     // The reflection: the scene, where the march finds it; otherwise the sky, where sky
     // light reaches, and the dim water around elsewhere.
-    var r = reflect(-to_eye, waves);
+    let r_raw = reflect(-to_eye, waves);
+    var r = r_raw;
     let rise = dot(r, normal);
     if rise < 0.02 {
         r = normalize(r + normal * (0.02 - rise));
@@ -446,11 +471,12 @@ fn shade_water(
 
     // The sun's glint off the waves, as far as the sun reaches the surface and shows past
     // the cloud (looked up only near the glint, where it can show).
-    let toward_sun = max(dot(reflect(-to_eye, waves), sun_direction()), 0.0);
+    let toward_sun = max(dot(r_raw, sun_direction()), 0.0);
     var glint = 0.0;
     if toward_sun > 0.95 && open > 0.0 {
+        let sh = select(sun_shadow(world, normal, false), sl.shadow_up, normal.y > 0.99);
         glint = (pow(toward_sun, GLINT.x) * GLINT_STRENGTH.x + pow(toward_sun, GLINT.y) * GLINT_STRENGTH.y)
-            * open * sun_shadow(world, normal, false) * sun_unclouded(world) * water.strengths.x;
+            * open * sh * sun_unclouded(world) * water.strengths.x;
     }
     var color = mix(seen, reflected, reflectance) + sun_color() * glint * air.through;
 
@@ -464,6 +490,9 @@ fn shade_water(
         let t = globals.time * 0.25;
         let bubbles = foam_noise(world.xz * 2.5 + vec2(t, -t * 0.7)) * 0.65 + foam_noise(world.xz * 9.0 - vec2(t * 1.6, t)) * 0.35;
         foam = max(foam, smoothstep(0.5, 0.8, bubbles) * shore * shore * 0.4 * surf);
+    }
+    if normal.y > 0.5 && near_shore > 0.0 && open > 0.0 {
+        foam = max(foam, shore_foam(world.xz, near_shore, open_water) * open);
     }
     foam = saturate(foam * water.strengths.y);
     if foam > 0.0 {
