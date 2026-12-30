@@ -8,7 +8,7 @@ use voxmar_engine::action::ActionTarget;
 use voxmar_engine::block::BlockId;
 use voxmar_engine::coords::{ColumnPos, Face};
 use voxmar_engine::glam::{IVec3, Vec3};
-use voxmar_engine::inventory::{ItemStack, STORE};
+use voxmar_engine::inventory::{HOTBAR_SLOTS, ItemStack, STORE};
 use voxmar_protocol::{ClientConnection, PROTOCOL_VERSION, PlayerId};
 
 use crate::Server;
@@ -157,6 +157,21 @@ fn what_a_full_pack_has_no_room_for_is_not_lost_by_leaving() {
     for want in [("base:iron_ore".to_owned(), 20), ("base:sand".to_owned(), 7)] {
         assert!(lying.contains(&want), "{want:?} was lost by leaving: {lying:?}");
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A chest's things lie in the slots they were put in after the world opens again.
+#[test]
+fn a_chest_keeps_its_arrangement_through_a_save() {
+    let (mut server, dir, chest) = saved_world("arranged");
+    let id = |name: &str| server.content.blocks.expect(name);
+    let (ore, sword) = (ItemStack::new(id("base:iron_ore"), 9), ItemStack { wear: 12, ..ItemStack::new(id("base:iron_sword"), 1) });
+    let bin = &mut server.factory.state_mut(chest).unwrap().bin;
+    (bin[2], bin[HOTBAR_SLOTS + 4], bin[26]) = (Some(ore), Some(sword), Some(ore));
+    let before = bin.clone();
+    let saved = server.saved_machines();
+    server.restore_machines(saved);
+    assert_eq!(server.factory.get(chest).unwrap().1.bin, before);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

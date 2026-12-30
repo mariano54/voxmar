@@ -525,8 +525,9 @@ pub struct SavedPlayer {
     pub home_anchor: Option<[i32; 3]>,
     /// The day they last traded at a market stall (none in older saves).
     pub traded_on: Option<u64>,
-    /// What an older save carried in stacks that now come one at a time (tools), with no
-    /// empty slot left for it: dropped at the player's feet when they join. Never saved.
+    /// What a file holds beside a full inventory (what was on the pointer or in the crafting
+    /// grid, and an older save's stacks that now come one at a time): dropped at the player's
+    /// feet when they join. Only ever read.
     pub spilled: Vec<ItemStack>,
 }
 
@@ -1327,7 +1328,7 @@ mod tests {
         let mut meta = WorldMeta::new("Test", 7, GameMode::Creative);
         save.create(&meta).unwrap();
         let crops = |stage: u8| vec![SavedCrop { position: [1, 2, 3], crop: "base:wheat".into(), stage, due: 9, sown: true }];
-        let machines = |count: u8| vec![crate::machines::SavedMachine { position: [0, 64, 0], block: "base:chest".into(), inputs: Vec::new(), outputs: Vec::new(), fuel: None, burning: 0.0, energy: 0.0, condition: 0.0, made: 0, bin: vec![("base:iron_ore".into(), count)], bin_wear: Vec::new(), owner: None, counted: false, work: None, grown: 0 }];
+        let machines = |count: u8| vec![crate::machines::SavedMachine { position: [0, 64, 0], block: "base:chest".into(), inputs: Vec::new(), outputs: Vec::new(), fuel: None, burning: 0.0, energy: 0.0, condition: 0.0, made: 0, bin: vec![("base:iron_ore".into(), count)], bin_wear: Vec::new(), bin_at: Vec::new(), owner: None, counted: false, work: None, grown: 0 }];
         // Generation 1, whole.
         save.begin(1);
         save.write_machines(&machines(0)).unwrap();
