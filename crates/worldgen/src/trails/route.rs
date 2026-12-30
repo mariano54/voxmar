@@ -201,6 +201,7 @@ pub fn route(start: IVec2, goal: IVec2, min: IVec2, max: IVec2, budget: usize, c
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::same::Same;
 
     fn flat(_: IVec2) -> Cell {
         Cell { height: 140, water: 140, body: 0, built: false }
@@ -243,7 +244,7 @@ mod tests {
     #[test]
     fn routes_are_deterministic() {
         let hills = |c: IVec2| {
-            let h = (150.0 + 20.0 * ((c.x as f32 * 0.3).sin() + (c.y as f32 * 0.21).cos())) as i16;
+            let h = (150.0 + 20.0 * ((c.x as f32 * 0.3).same_sin() + (c.y as f32 * 0.21).same_cos())) as i16;
             Cell { height: h, water: h, body: 0, built: false }
         };
         let a = route(IVec2::ZERO, IVec2::new(30, 25), IVec2::splat(-10), IVec2::splat(40), 50_000, &hills);

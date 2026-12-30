@@ -281,8 +281,9 @@ steps! {
     /// three-by-three grid, where stone heads and sticks make a stone pickaxe. An iron ore
     /// refuses the hand and a low Mining level, and breaks for the pickaxe at level 15,
     /// teaching Mining; a hoe tills dirt into farmland; cooked food takes a slot each; a rod
-    /// cast into the pool catches a fish. Then the player dies: three items stay in hand,
-    /// the rest lie where they fell, and after waking they are picked up again.
+    /// cast into the pool catches a fish. Then the player gives up from the pause menu (one
+    /// click asks again, the second dies): three items stay in hand, the rest lie where they
+    /// fell, and after waking they are picked up again.
     Workshop,
     /// The full-only HV factory, locked chests, picks and their bilingual evidence.
     HvAge,
@@ -605,6 +606,10 @@ steps! {
     /// torches crafted for it as the server counts them, and a quest done reads so, then
     /// drops off.
     Quests,
+    /// A quest begun (some charcoal of its sixteen, the pit kiln done) shows under it on the
+    /// tracker, and on its page in the book, the quest its words give to do while it waits;
+    /// pressed there, the line turns the book to that quest.
+    Meanwhile,
     /// The Kindle step's fire caught once fire.ron's catching time had passed and was gone
     /// once its burning time had, as the frames of the steps between saw it.
     Blaze,
@@ -1048,8 +1053,10 @@ struct Gate {
     /// never kill its player, and a dead one fails every step after.
     health_last: u8,
     death_seen: bool,
-    /// Set while a step kills the player on purpose (the workshop's /kill), until the step ends.
+    /// Set while a step kills the player on purpose (the workshop's Give up), until the step ends.
     killed_on_purpose: bool,
+    /// Clicks on the menu's Give up so far in the workshop's death (the second gives up).
+    give_up_clicks: u8,
     /// PostUpdate's milliseconds each frame with the debug overlay closed, then open.
     overlay_ms: [Vec<f32>; 2],
     /// Frames on which the open overlay's text changed (each one lays the UI out again),
@@ -1292,6 +1299,7 @@ impl Gate {
             health_last: 0,
             death_seen: false,
             killed_on_purpose: false,
+            give_up_clicks: 0,
             overlay_changes: 0,
             feel: FeelRun::default(),
             sweep: Sweep::default(),
@@ -1678,6 +1686,7 @@ fn run(world: &mut World) {
     if gate.step != gate.last_step {
         (gate.last_step, gate.failures_then) = (gate.step, gate.failures.len());
         gate.killed_on_purpose = false;
+        gate.give_up_clicks = 0;
     }
     // (The text-fit steps put the player through the death screen on purpose.)
     if screen == Screen::InGame && !matches!(gate.step, Step::Fit | Step::FitJournal | Step::FitSmall | Step::FitMenus | Step::Leave | Step::Done) {
@@ -2269,6 +2278,7 @@ fn step(world: &mut World, gate: &mut Gate, now: f32) {
         Step::StepUp => step_up(world, gate, now, in_phase),
         Step::Makeable => makeable(world, gate, now, in_phase),
         Step::Quests => quests(world, gate, now, in_phase),
+        Step::Meanwhile => meanwhile(world, gate, now, in_phase),
         Step::Blaze => blaze(world, gate, now),
         Step::Catalogue => catalogue(world, gate, now, in_phase),
         Step::Screenshot => screenshot(world, gate, now, in_phase),
@@ -3631,15 +3641,40 @@ fn workshop(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
                 fail(world, gate, "fishing", "40 server seconds of casting into the pool at Fishing 99 with a fine rod caught nothing".into());
             }
         }
+        // The pause menu's Give up: one click asks again, the second dies.
         12 => {
-            if carried(world) == 44 {
-                gate.count_before = 44;
-                gate.fell = world.resource::<LocalPlayer>().position;
-                gate.killed_on_purpose = true;
-                world.resource::<Net>().command("kill");
-                gate.advance(now);
-            } else if gate.server_in_phase() > WORKSHOP_WAIT {
-                fail(world, gate, "death keeps three", format!("the pack to die with never came: carrying {}", carried(world)));
+            if gate.give_up_clicks == 0 {
+                if carried(world) == 44 {
+                    gate.count_before = 44;
+                    gate.fell = world.resource::<LocalPlayer>().position;
+                    gate.killed_on_purpose = true;
+                    world.resource_mut::<UiState>().menu_open = true;
+                    gate.give_up_clicks = 1;
+                } else if gate.server_in_phase() > WORKSHOP_WAIT {
+                    fail(world, gate, "death keeps three", format!("the pack to die with never came: carrying {}", carried(world)));
+                }
+                return;
+            }
+            let locale = world.resource::<Locale>();
+            let (ask, sure) = (locale.get("menu.give_up").to_owned(), locale.get("menu.give_up.sure").to_owned());
+            let shown = crate::settings::give_up_button(world);
+            match (gate.give_up_clicks, shown) {
+                (1, Some((button, words))) if words == ask => {
+                    world.resource_mut::<UiClicks>().next = Some((button, MouseButton::Left));
+                    gate.give_up_clicks = 2;
+                }
+                (2, Some((button, words))) if words == sure => {
+                    gate.check("workshop: give up: asks", Ok(format!("one click on \"{ask}\" asks \"{sure}\"")));
+                    world.resource_mut::<UiClicks>().next = Some((button, MouseButton::Left));
+                    gate.give_up_clicks = 3;
+                }
+                (3, _) if world.resource::<LocalPlayer>().dead => gate.advance(now),
+                (clicks, shown) if gate.server_in_phase() > WORKSHOP_WAIT => {
+                    let ui = world.resource::<UiState>();
+                    let menu = ui.menu_open;
+                    fail(world, gate, "give up", format!("after {} clicks the menu (open {menu}) shows {shown:?}, not dead", clicks - 1));
+                }
+                _ => {}
             }
         }
         // Dead: the three most valuable items stay, the rest lie where the player fell.
@@ -3653,7 +3688,7 @@ fn workshop(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
                 world.resource::<Net>().propose(actions.expect("core:respawn"), voxmar_engine::action::ActionTarget::None);
                 gate.advance(now);
             } else if gate.server_in_phase() > WORKSHOP_WAIT {
-                fail(world, gate, "death keeps three", format!("after /kill: dead {dead}, carrying {kept} of {} items", gate.count_before));
+                fail(world, gate, "death keeps three", format!("after giving up: dead {dead}, carrying {kept} of {} items", gate.count_before));
             }
         }
         // Awake again, back where they fell, the player picks everything up.
@@ -10655,6 +10690,9 @@ const TRACKED: &str = "base:torchlight";
 const DONE_QUEST: &str = "base:crafting_table";
 /// A quest the session finishes before the book opens, for the line out of it.
 const DONE_FIRST: &str = "base:twine_and_thong";
+/// A quest whose words give another to do while it waits (`meanwhile`), and that one.
+const MEANWHILE_ON: &str = "base:charcoal";
+const MEANWHILE: &str = "base:a_place_to_pray";
 /// Longest the quest stages wait for the server, in its seconds.
 const QUEST_WAIT: f32 = 10.0;
 /// Where the quest book's web is pressed to be dragged, in the window's points, and how
@@ -10779,6 +10817,86 @@ fn road_words(world: &World) -> Result<String, String> {
     Ok(lines.join("; "))
 }
 
+/// A quest begun (two charcoal of sixteen) names what to do while it waits, by its
+/// `meanwhile`, open once the pit kiln is done: under it on the tracker, and on its page in
+/// the book, where pressed it turns the book to that quest.
+fn meanwhile(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
+    use crate::hud::quests::{QuestView, toggle_pin};
+    let waited = gate.server_in_phase();
+    let quit = |world: &mut World, gate: &mut Gate, what: &str, why: String| {
+        gate.check(what, Err(why));
+        world.resource_mut::<UiState>().quests_open = false;
+        world.resource_mut::<crate::settings::Settings>().pinned_quests.clear();
+        world.resource::<Net>().command("clear charcoal");
+        gate.next(Step::Blaze, now);
+    };
+    match gate.phase {
+        0 => {
+            let known = world.resource::<Launch>().content.quests.get(MEANWHILE_ON).is_some_and(|q| q.meanwhile.iter().any(|n| n == MEANWHILE));
+            if !known {
+                return quit(world, gate, "quests: meanwhile", format!("the content's {MEANWHILE_ON} gives no {MEANWHILE} to do meanwhile"));
+            }
+            let net = world.resource::<Net>();
+            for line in ["quest a_pit_kiln", "clear charcoal", "give charcoal 2"] {
+                net.command(line);
+            }
+            let content = world.resource::<Launch>().content.clone();
+            let mut settings = world.resource_mut::<crate::settings::Settings>();
+            settings.pinned_quests.clear();
+            toggle_pin(&mut settings, &content, MEANWHILE_ON);
+            gate.advance(now);
+        }
+        1 => {
+            let words = {
+                let (locale, content) = (world.resource::<Locale>(), &world.resource::<Launch>().content);
+                let quest = content.quests.get(MEANWHILE).expect("known");
+                locale.format("quest.meanwhile", &[("quest", &crate::hud::quests::title(locale, quest))])
+            };
+            let lines = tracker_lines(world).unwrap_or_default();
+            if !lines.contains(&words) {
+                if waited > QUEST_WAIT {
+                    let state = world.resource::<LocalPlayer>().quests.iter().find(|q| q.name == MEANWHILE_ON).cloned();
+                    quit(world, gate, "quests: meanwhile tracker", format!("{waited:.1} server s on, {MEANWHILE_ON} stands {state:?} and the tracker reads {lines:?}, not `{words}`"));
+                }
+                return;
+            }
+            gate.check("quests: meanwhile tracker", Ok(format!("{MEANWHILE_ON} begun, the tracker reads `{words}` under it")));
+            *world.resource_mut::<QuestView>() = QuestView { picked: Some(MEANWHILE_ON.into()), ..default() };
+            world.resource_mut::<UiState>().quests_open = true;
+            gate.advance(now);
+        }
+        2 => {
+            let line = world.query::<(Entity, &crate::hud::quests::MeanwhileLine, &InheritedVisibility)>().iter(world).find(|(_, line, v)| line.0 == MEANWHILE && v.get()).map(|(entity, ..)| entity);
+            let Some(line) = line else {
+                if in_phase > 2.0 {
+                    quit(world, gate, "quests: meanwhile", format!("the book open on {MEANWHILE_ON} shows no line naming {MEANWHILE}"));
+                }
+                return;
+            };
+            if in_phase < 0.5 {
+                return;
+            }
+            world.resource_mut::<UiClicks>().next = Some((line, MouseButton::Left));
+            gate.advance(now);
+        }
+        3 => {
+            let picked = world.resource::<QuestView>().picked.clone();
+            if picked.as_deref() != Some(MEANWHILE) && in_phase < 2.0 {
+                return;
+            }
+            gate.check(
+                "quests: meanwhile",
+                if picked.as_deref() == Some(MEANWHILE) { Ok(format!("the line on {MEANWHILE_ON}'s page, pressed, turned the book to {MEANWHILE}")) } else { Err(format!("2 s after the line naming {MEANWHILE} was pressed the book is on {picked:?}")) },
+            );
+            world.resource_mut::<UiState>().quests_open = false;
+            world.resource_mut::<crate::settings::Settings>().pinned_quests.clear();
+            world.resource::<Net>().command("clear charcoal");
+            gate.next(Step::Blaze, now);
+        }
+        _ => gate.next(Step::Blaze, now),
+    }
+}
+
 fn quests(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
     use crate::hud::quests::{QuestView, toggle_pin};
     let key_code = world.resource::<crate::settings::Settings>().quests_key.0;
@@ -10789,7 +10907,7 @@ fn quests(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
     };
     if !known {
         gate.check("quests", Err(format!("the content lacks {TRACKED}, {DONE_QUEST} or {DONE_FIRST}")));
-        gate.next(Step::Blaze, now);
+        gate.next(Step::Meanwhile, now);
         return;
     }
     let quit = |world: &mut World, gate: &mut Gate, what: &str, why: String| {
@@ -10799,7 +10917,7 @@ fn quests(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
         }
         world.resource_mut::<UiState>().quests_open = false;
         world.resource_mut::<crate::settings::Settings>().pinned_quests.clear();
-        gate.next(Step::Blaze, now);
+        gate.next(Step::Meanwhile, now);
     };
     match gate.phase {
         // Ten twine, from fifteen wheat in three stacks of five, to finish Twine and Thong, so
@@ -11380,9 +11498,9 @@ fn quests(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
                 },
             );
             world.resource_mut::<UiState>().quests_open = false;
-            gate.next(Step::Blaze, now);
+            gate.next(Step::Meanwhile, now);
         }
-        _ => gate.next(Step::Blaze, now),
+        _ => gate.next(Step::Meanwhile, now),
     }
 }
 

@@ -930,6 +930,8 @@ fn falling_hurts() {
 /// Falls from as high as the open sky above spawn allows, so the player lands hurt, and
 /// returns the height fallen.
 fn fall_from_open_sky(client: &mut Client) -> i32 {
+    // (In creative a fall hurts no one.)
+    client.ok("/gamemode survival");
     let start = client.position;
     let feet = start.floor().as_ivec3();
     // Rise as high as the open air (or grass) above spawn allows (at most 11 blocks), by a
@@ -3927,7 +3929,9 @@ fn villagers_sleep_at_night_and_go_about_their_day() {
     for &(seed, ref species, position) in &resting {
         let cell = position.floor().as_ivec3();
         let home = towns.iter().flat_map(|t| &t.buildings)
-            .find(|b| b.floor + 1 == cell.y && b.room.contains(&cell.xz()))
+            // On its floor in a room, or lying on one of its beds, upstairs too
+            // (`Server::own_bed`).
+            .find(|b| (b.floor + 1 == cell.y && b.room.contains(&cell.xz())) || b.beds.contains(&cell))
             .unwrap_or_else(|| panic!("{species} seed{seed} resting outside a room at {position:?}"));
         eprintln!("VILLAGER resting home seed{seed}: {home:?}");
     }
@@ -4173,6 +4177,9 @@ fn guards_come_for_a_player_who_strikes_a_villager() {
     client.ok(&format!("/tp {} {} {}", at.x, at.y, at.z));
     client.ok(&format!("/tp bystander {} {} {}", at.x, at.y, at.z));
     bystander.pump_until(|c| c.teleported.is_some() && c.health > 0);
+    // A second for the villager to notice us beside it: a blow on one caught unaware is
+    // sure and half again as hard (`feel.unaware_max_hit`), and would kill it in one.
+    client.pump_ticks(TICKS_PER_SECOND as u64, |_| false);
     let (blows_before, refused_before, started) = (client.damage.len(), client.refused.len(), client.server_tick);
     let landed = move |c: &Client| c.creatures.get(&villager.id).is_some_and(|v| v.health < villager.health);
     strike_until(&mut client, villager.id, 10, landed);
@@ -4285,6 +4292,21 @@ fn a_respawn_sent_the_moment_a_player_dies_still_leaves_their_things_behind() {
     client.after_server_ticks(2);
     let lying = client.items.values().map(|i| i.stack.count as u32).sum::<u32>();
     assert_eq!((carried(&client), lying), (3, 44), "the respawned player kept {:?}", client.inventory);
+}
+
+#[test]
+fn giving_up_is_a_death_like_any_other() {
+    let mut client = Client::join_with(ServerConfig { view_distance: 2, ..Default::default() });
+    give_a_load(&mut client);
+    client.connection.send(ClientMessage::GiveUp);
+    client.pump_until(|c| c.died > 0);
+    client.after_server_ticks(2);
+    let lying = client.items.values().map(|i| i.stack.count as u32).sum::<u32>();
+    assert_eq!((carried(&client), lying), (3, 44), "giving up kept {:?}", client.inventory);
+    // The dead cannot give up again.
+    client.connection.send(ClientMessage::GiveUp);
+    client.after_server_ticks(2);
+    assert_eq!(client.died, 1);
 }
 
 /// Waits until `name` has left `host`'s server.
@@ -5530,6 +5552,7 @@ fn lava_burns_by_the_survival_rules_and_the_void_kills() {
     let mut client = on_a_test_floor();
     let rules = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/content/core/survival.ron")).unwrap();
     assert!(rules.contains("burn: 4,"), "the test reads lava's burn as 4");
+    client.ok("/gamemode survival");
     let feet = client.position.floor().as_ivec3();
     client.ok(&format!("/setblock {} {} {} lava", feet.x, feet.y, feet.z));
     client.pump_until(|c| c.health < 20);
@@ -5551,6 +5574,7 @@ fn what_is_lost_in_the_void_or_lava_waits_where_the_player_last_stood() {
     // A pit of lava two deep at x+3..x+5, walled in stone.
     client.fill(at, IVec3::new(2, -3, -2), IVec3::new(6, -1, 2), "stone");
     client.fill(at, IVec3::new(3, -2, -1), IVec3::new(5, -1, 1), "lava");
+    client.ok("/gamemode survival");
     let deaths = [
         format!("/tp {} -20 {}", start.x, start.z),
         // Into the lava in one step from where they stand.
@@ -5797,6 +5821,11 @@ fn blows_on_the_beat_build_to_a_flourish() {
     // Creative, so the bear's blows pass us by; held still, so every swing reaches it.
     client.ok("/gamemode creative");
     let (id, slot) = beside_a_bear(&mut client);
+    // A second for the bear to look about and notice us beside it before it is held: a
+    // first blow on one caught unaware is a kind of its own (`Blow::Unaware`), and this
+    // counts the beat's.
+    face(&mut client, id, slot, true);
+    client.pump_ticks(TICKS_PER_SECOND as u64, |_| false);
     client.ok("/creatures hold");
     face(&mut client, id, slot, true);
     client.pump_until(|c| c.creatures[&id].position.with_y(0.0).distance(c.position.with_y(0.0)) < 2.0);
