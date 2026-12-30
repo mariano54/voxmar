@@ -33,6 +33,7 @@ use voxmar_engine::glam::{IVec2, IVec3, Vec3Swizzles};
 use self::cache::Cache;
 use self::channel::{Carved, Channels, Span, Style, carve, top_block};
 use self::drainage::{Budget, DIRS, Drainage, Ground, Reader, TarnRule, Tier, Tile, TunnelRule};
+use crate::same::Same;
 use crate::climate::{self, Climate, LAPSE_RATE, Regional};
 use crate::dials::WorldDials;
 use fastnoise_lite::{FastNoiseLite, FractalType};
@@ -418,7 +419,7 @@ impl Rivers {
     /// Width of a river carrying `flow`, in blocks: two and a half at the smallest creek,
     /// seven and a half with twenty times its water, eleven and a half with fifty.
     fn width(&self, flow: f32) -> f32 {
-        (1.5 + (flow / self.creek).powf(0.6)).clamp(2.5, MAX_RIVER_WIDTH)
+        (1.5 + (flow / self.creek).same_powf(0.6)).clamp(2.5, MAX_RIVER_WIDTH)
     }
 
     /// The regional climate over the region holding (x, z), sampled every `RAIN_CELL`

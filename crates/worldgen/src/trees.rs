@@ -40,6 +40,7 @@ use std::f32::consts::TAU;
 use voxmar_engine::block::{BlockId, BlockRegistry};
 use voxmar_engine::glam::{IVec3, Vec2, Vec3};
 
+use crate::same::Same;
 use crate::content::{Crown, Roots, WorldContent};
 use crate::growth::{self, Envelope, Habit, Shape};
 use crate::geology::smoothstep;
@@ -128,7 +129,7 @@ impl Size {
         };
         Self {
             height: ((mature * age).round() as i32).clamp(1, 48),
-            crown: age.powf(0.75),
+            crown: age.same_powf(0.75),
             thick: s.thick && age > 0.72,
             flare: smoothstep(1.0, 1.45, age),
         }
@@ -149,7 +150,7 @@ fn count(rng: &mut Rng, (lo, hi): (i32, i32)) -> i32 {
 
 /// A horizontal unit vector at `angle`.
 fn heading(angle: f32) -> Vec3 {
-    Vec3::new(angle.cos(), 0.0, angle.sin())
+    Vec3::new(angle.same_cos(), 0.0, angle.same_sin())
 }
 
 /// How far over its foot any tree of `content` reaches at most: its trunk at a giant's
@@ -464,7 +465,7 @@ impl Trees {
                     let mut last = top + Vec3::Y * 0.5;
                     for step in 1..=6 {
                         let s = step as f32 / 6.0;
-                        let p = top + Vec3::Y * 0.5 + out * l * s + Vec3::Y * (1.3 * (s * 2.4).sin() - droop * s * s);
+                        let p = top + Vec3::Y * 0.5 + out * l * s + Vec3::Y * (1.3 * (s * 2.4).same_sin() - droop * s * s);
                         g.line_of(last, p, leaves);
                         last = p;
                     }
@@ -480,7 +481,7 @@ impl Trees {
                 // stubs of limbs long since snapped off.
                 // Fewer on young snags, and on broken ones, whose top took its limbs down.
                 let kept = height as f32 / (height + fallen) as f32;
-                let n = (count(rng, branches) as f32 * k.powf(1.5) * kept).round() as i32;
+                let n = (count(rng, branches) as f32 * k.same_powf(1.5) * kept).round() as i32;
                 for i in 0..n {
                     let f = (i as f32 + rng.unit()) / n as f32;
                     let from = on_trunk(lerp((0.45, 0.95), f));
@@ -493,7 +494,7 @@ impl Trees {
                     let at = elbow.floor().as_ivec3();
                     let twig = |angle: f32, length: f32, rise: f32| {
                         let up = (length * rise).round().max(1.0) as i32;
-                        at + IVec3::new((angle.cos() * length).round() as i32, up, (angle.sin() * length).round() as i32)
+                        at + IVec3::new((angle.same_cos() * length).round() as i32, up, (angle.same_sin() * length).round() as i32)
                     };
                     if rng.chance(fork) {
                         for side in [-1.0, 1.0] {

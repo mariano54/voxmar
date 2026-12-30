@@ -7,6 +7,7 @@
 
 use voxmar_engine::block::{BlockId, BlockRegistry};
 
+use crate::same::Same;
 use crate::content::WorldContent;
 use crate::rarity::{Featured, Rarity, Tier};
 use crate::rng::hash3;
@@ -224,7 +225,7 @@ impl ProvinceMask {
             .filter(|(_, m)| *m != inside)
             .map(|(b, _)| {
                 let n = [b[0] - a[0], b[1] - a[1]];
-                let len = n[0].hypot(n[1]);
+                let len = n[0].same_hypot(n[1]);
                 let middle = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
                 -((p[0] - middle[0]) * n[0] + (p[1] - middle[1]) * n[1]) / len
             })
