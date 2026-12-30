@@ -87,10 +87,7 @@ fn label(
 ) {
     let Ok((mut node, mut visibility)) = plate.single_mut() else { return };
     // (A boss fought has its name and health across the top of the screen.)
-    let shown = |id: u32, kind| {
-        let def = &launch.content.creatures.get(kind).def;
-        !(boss.on() && def.boss || super::target::at_peace(def, id, &creatures, &fighting, &time))
-    };
+    let shown = |id: u32, kind| !boss.tells(id) && !super::target::at_peace(&launch.content.creatures.get(kind).def, id, &creatures, &fighting, &time);
     let Some((_, kind, feet, now)) = pointed(&ui, &player, &launch, &creatures, &world).filter(|&(id, kind, ..)| shown(id, kind)) else {
         visibility.set_if_neq(Visibility::Hidden);
         return;

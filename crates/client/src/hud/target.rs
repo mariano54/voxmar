@@ -336,6 +336,7 @@ struct Sight<'w> {
     figures: Res<'w, crate::figures::Figures>,
     fighting: Res<'w, crate::fight::Fighting>,
     wardrobe: Res<'w, crate::people::Wardrobe>,
+    boss: Res<'w, super::boss::BossFight>,
 }
 
 /// Seconds after a blow between one of the folk and the player that they are still at odds.
@@ -408,6 +409,8 @@ fn show(
             seen @ (None | Some(Subject::Block(_))) => creatures.fighting(time.elapsed_secs(), FIGHTING).map(Subject::Creature).or(seen),
             seen => seen,
         }
+        // A boss under its bar is told of there.
+        .filter(|seen| !matches!(seen, Subject::Creature(id) if sight.boss.tells(*id)))
     };
     let next = match subject {
         Some(Subject::Creature(id)) => creatures.sighting(id).map(|seen| {
