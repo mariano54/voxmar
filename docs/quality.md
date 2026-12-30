@@ -257,6 +257,18 @@ How the tests are kept cheap:
 - The generator's own cost (a column 13 to 18 ms, `site()` 0.15 to 0.5 ms, a village a
   second of planning) is most of what is left in the worldgen suite: that is where to win more.
 
+## Random play: `crates/server/src/fuzz.rs`
+
+Tests of what a client may do in an order nobody thought of, in a fraction of a second each:
+items moved about by two players at the same chests (none made, none lost), every action and
+command at every block, creature and slot (no panic, sound inventories), a player moved as
+their client moves them over every block there is (not put back), and a world after such play
+saved, opened and saved again (the same files). Their seeds are fixed, so a failure names a
+seed and a step that fail every time. `VOXMAR_FUZZ=100 cargo test --profile iter -p
+voxmar_server --lib fuzz` plays a hundred times as long: run it after changing actions,
+inventories, movement, creature brains or saves. The first run (29 December) found a server
+crash in creature brains, one in `/tp`, and honest jumps pulled back.
+
 ## The FPS benchmark: `tools/bench fps`
 
 For optimising frame rate, and for anyone (Mariano included) who wants to know where it

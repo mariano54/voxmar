@@ -83,6 +83,12 @@ impl Items {
         self.all.drain().map(|(_, d)| d)
     }
 
+    /// Every drop as a player is told of it, for tests to compare.
+    #[cfg(test)]
+    pub(crate) fn views(&self) -> impl Iterator<Item = ItemView> + '_ {
+        self.all.iter().map(|(&id, d)| d.view(id))
+    }
+
     /// Older saves may record several spellings of one keeper. Only hashes of known names
     /// are migrated; a hash with no surviving spelling must remain protected.
     pub(crate) fn canonical_owner(&mut self, aliases: &[u64], canonical: u64) {

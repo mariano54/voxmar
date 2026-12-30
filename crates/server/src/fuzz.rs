@@ -413,6 +413,12 @@ fn a_world_opened_and_saved_again_is_the_same() {
                 server.tick();
             }
         }
+        // One who left dead comes back alive: not the same, and rightly.
+        server.bury_the_dead();
+        server.players.values_mut().for_each(|p| {
+            p.health = voxmar_engine::traits::Health::full(p.health.max);
+            p.buried = false;
+        });
         server.save();
         let first = saved_files(&dir);
         assert!(first.len() > 8, "{:?}", first.keys());
@@ -526,4 +532,141 @@ fn no_command_stops_the_server() {
             }
         }
     }
+}
+
+/// The world as a client keeps it from what it is told, applied as the game applies it.
+#[derive(Default)]
+struct Told {
+    world: voxmar_engine::world::VoxelWorld,
+    items: std::collections::HashMap<u32, voxmar_protocol::ItemView>,
+    creatures: std::collections::HashMap<u32, voxmar_protocol::CreatureView>,
+    shown: std::collections::BTreeMap<[i32; 3], Vec<Option<BlockId>>>,
+    fires: Vec<IVec3>,
+    inventory: Option<Inventory>,
+}
+
+impl Told {
+    fn hear(&mut self, client: &ClientConnection) {
+        use voxmar_protocol::ServerMessage as M;
+        while let Ok(Some(message)) = client.try_recv() {
+            match message {
+                M::Column { pos, column } => self.world.insert(pos, column),
+                M::Unload { pos } => {
+                    self.world.remove(pos);
+                    self.shown.retain(|&at, _| ColumnPos::of_block(IVec3::from_array(at)) != pos);
+                }
+                M::BlockChanged { pos, block } => _ = self.world.set_block(pos, block),
+                M::Blocks { changes } => changes.into_iter().for_each(|(pos, block)| _ = self.world.set_block(pos, block)),
+                M::Shown { column, at } => {
+                    self.shown.retain(|&at, _| ColumnPos::of_block(IVec3::from_array(at)) != column);
+                    self.shown.extend(at.into_iter().map(|(pos, items)| (pos.to_array(), items)));
+                }
+                M::Items { changed, gone } => {
+                    gone.iter().for_each(|g| _ = self.items.remove(&g.id));
+                    self.items.extend(changed.into_iter().map(|v| (v.id, v)));
+                }
+                M::Creatures { changed, gone } => {
+                    gone.iter().for_each(|g| _ = self.creatures.remove(&g.id));
+                    self.creatures.extend(changed.into_iter().map(|v| (v.id, v)));
+                }
+                M::Fires { lit } => self.fires = lit,
+                M::PlayerState { inventory, .. } => self.inventory = Some(inventory),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// What a player is told adds up to what is so: every block of the land they have, what lies
+/// and walks about them, what stands on the shelves, which fires burn and what they carry.
+#[test]
+fn what_a_player_is_told_is_what_is_so() {
+    let mut checked = 0;
+    for seed in 0..times(4) {
+        let mut dice = Dice(mix(0x7e11, seed), 0);
+        let (mut server, clients) = flat();
+        server.players.values_mut().for_each(|p| p.view_distance = 1);
+        let blocks: Vec<BlockId> = server.content.blocks.ids().collect();
+        let holdable: Vec<BlockId> = blocks.iter().copied().filter(|&b| server.content.blocks.holdable(b)).collect();
+        let shelves: Vec<BlockId> = blocks.iter().copied().filter(|&b| !server.content.blocks.def(b).shows.is_empty()).collect();
+        let actions: Vec<ActionId> = (0..).map(ActionId).take_while(|&id| server.content.actions.get(id).is_some()).collect();
+        let species: Vec<_> = server.content.creatures.iter().map(|(id, _)| id).collect();
+        let mut told = [Told::default(), Told::default()];
+        let near = |dice: &mut Dice| IVec3::new(3 + dice.below(12) as i32, FLOOR + 1 + dice.below(4) as i32, 3 + dice.below(12) as i32);
+        let mut arrival = Instant::now();
+        for step in 0..2500 {
+            let who = 1 + dice.below(2) as PlayerId;
+            arrival += Duration::from_millis(dice.below(150) as u64);
+            let (pos, block, item) = (near(&mut dice), if dice.below(4) == 0 { dice.one(&shelves) } else { dice.one(&blocks) }, dice.one(&holdable));
+            if step % 4 == 0 && !server.would_trap_a_player(pos, block) {
+                server.set_block(pos, block);
+                let machines = server.content.machines.clone();
+                server.factory.put(pos, ItemStack::new(item, 1), &machines);
+            }
+            if step % 90 == 0 {
+                server.spawn_creature(dice.one(&species), pos.as_vec3() + Vec3::new(0.5, 3.0, 0.5), dice.next());
+            }
+            let player = server.players.get_mut(&who).unwrap();
+            player.inventory.slots[dice.below(36)] = Some(ItemStack::new(item, 1));
+            player.changed(voxmar_engine::traits::INVENTORY);
+            player.health.heal(u8::MAX);
+            if who == 1 && dice.below(30) == 0 {
+                // Off out of sight of it all, or back; the other stays, so the land does.
+                let away = Vec3::new(if dice.below(2) == 0 { 9.5 } else { 130.5 }, (FLOOR + 1) as f32, 8.5);
+                player.teleport(away);
+            }
+            let target = match dice.below(5) {
+                0 => ActionTarget::Slots { from: slot(&mut dice), to: slot(&mut dice), count: 64 },
+                1 => ActionTarget::Stack { slot: dice.below(36) as u8, count: 1 },
+                _ => ActionTarget::Block { block: near(&mut dice), face: dice.one(&Face::ALL) },
+            };
+            server.handle_message(who, ClientMessage::Propose { action: dice.one(&actions), target }, arrival);
+            if step % 3 == 0 {
+                server.complete_actions(arrival);
+                server.tick();
+            }
+            for (told, client) in told.iter_mut().zip(&clients) {
+                told.hear(client);
+            }
+        }
+        // The first home again.
+        server.players.get_mut(&1).unwrap().teleport(Vec3::new(9.5, (FLOOR + 1) as f32, 8.5));
+        // Everything settled and said: a second and a little more of ticks.
+        for _ in 0..30 {
+            server.tick();
+        }
+        for (i, (told, client)) in told.iter_mut().zip(&clients).enumerate() {
+            told.hear(client);
+            let player = &server.players[&(i as PlayerId + 1)];
+            // (One who died wakes at spawn, and the land here may have gone with them.)
+            checked += usize::from(player.sent.len() >= 9);
+            for &pos in &player.sent {
+                let (ours, theirs) = (server.world.column(pos).expect("sent, so loaded"), told.world.column(pos).expect("a column sent"));
+                for (cy, (a, b)) in ours.chunks.iter().zip(&theirs.chunks).enumerate() {
+                    let wrong = (0..voxmar_engine::coords::CHUNK_VOLUME).find(|&at| a.get(at) != b.get(at));
+                    assert!(wrong.is_none(), "seed {seed}: player {i} sees another block in column {pos:?}, chunk {cy}: {:?}", wrong.map(|at| (server.content.blocks.def(a.get(at)).name.as_str(), server.content.blocks.def(b.get(at)).name.as_str())));
+                }
+            }
+            let shown: std::collections::BTreeMap<_, _> = server.shown.iter().filter(|(pos, _)| player.sent.contains(pos)).flat_map(|(_, at)| at).map(|(pos, items)| (pos.to_array(), items.clone())).collect();
+            assert_eq!(told.shown, shown, "seed {seed}: what player {i} sees on the shelves");
+            assert_eq!(told.inventory.as_ref(), Some(&player.inventory), "seed {seed}: what player {i} carries");
+            let mut fires = server.fires();
+            fires.sort_by_key(|p| p.to_array());
+            told.fires.sort_by_key(|p| p.to_array());
+            assert_eq!(told.fires, fires, "seed {seed}: the fires player {i} knows");
+            for (id, creature) in server.creatures.live.iter().filter(|(_, c)| c.body.position.distance(player.position) < 40.0) {
+                let seen = told.creatures.get(id).unwrap_or_else(|| panic!("seed {seed}: player {i} was not told of a {}", server.content.creatures.get(creature.species).def.name));
+                assert!(seen.position.distance(creature.body.position) < 0.6 && seen.health == creature.health, "seed {seed}: player {i} sees a creature at {} with {}, it is at {} with {}", seen.position, seen.health, creature.body.position, creature.health);
+            }
+            assert!(told.creatures.keys().all(|id| server.creatures.live.contains_key(id)), "seed {seed}: player {i} sees a creature that is gone");
+            let lying: std::collections::HashMap<u32, _> = server.items.views().map(|v| (v.id, v)).collect();
+            for (id, item) in &told.items {
+                let real = lying.get(id).unwrap_or_else(|| panic!("seed {seed}: player {i} sees an item that is gone: {item:?}"));
+                assert_eq!(real.stack, item.stack, "seed {seed}: player {i}");
+            }
+            let missing = lying.values().find(|v| v.position.distance(player.position) < 40.0 && !told.items.contains_key(&v.id));
+            assert!(missing.is_none(), "seed {seed}: player {i} was not told of {missing:?}");
+        }
+    }
+    assert!(checked > 0, "nobody had any land at the end");
 }
