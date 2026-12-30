@@ -70,7 +70,6 @@ fn one_who_leaves_as_a_save_fails_is_saved_by_the_next() {
     act(&mut server, "core:transfer", ActionTarget::Slots { from: 3, to: STORE as u8, count: 64 });
     assert_eq!(held(&server, ore), (0, 64), "the ore is in the chest");
     fail_saves(&server, &dir, 1);
-    server.last_save = 0;
     server.leave(1);
     server.save();
     let bob = server.save.as_ref().unwrap().read_player("bob", &server.content.blocks).unwrap().expect("a file");
@@ -87,7 +86,6 @@ fn one_who_rejoins_before_a_save_counts_is_as_they_left() {
     server.save();
     server.players.get_mut(&1).unwrap().inventory.slots[3] = Some(ItemStack::new(ore, 64));
     fail_saves(&server, &dir, 1);
-    server.last_save = 0;
     server.leave(1);
     let _bob = join(&mut server, 1, "bob");
     assert_eq!(server.players[&1].name, "Bob");
@@ -108,7 +106,6 @@ fn a_store_open_as_one_leaves_is_not_theirs_when_they_join_again() {
     server.factory.put(chest, ItemStack::new(ore, 64), &machines);
     act(&mut server, "base:open_store", ActionTarget::Block { block: chest, face: Face::NegX });
     fail_saves(&server, &dir, 1);
-    server.last_save = 0;
     server.leave(1);
     let _bob = join(&mut server, 1, "Bob");
     act(&mut server, "core:quick_move", ActionTarget::Slot(STORE as u8));
@@ -150,7 +147,6 @@ fn what_a_full_pack_has_no_room_for_is_not_lost_by_leaving() {
     inventory.cursor = Some(ItemStack::new(ore, 20));
     inventory.craft[4] = Some(ItemStack::new(sand, 7));
     server.leave(1);
-    server.last_save = 0;
     let _bob = join(&mut server, 1, "Bob");
     let blocks = server.content.blocks.clone();
     let lying: Vec<_> = server.items.saved(|item| blocks.def(item).name.clone()).into_iter().filter(|i| i.owner.is_some()).map(|i| (i.item, i.count)).collect();

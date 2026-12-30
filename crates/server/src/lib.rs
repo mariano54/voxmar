@@ -286,8 +286,9 @@ impl GameMode {
 
 /// How often edited columns, players and the time of day are saved.
 const SAVE_INTERVAL: u64 = 30 * TICKS_PER_SECOND as u64;
-/// The least time after a save before a player leaving brings another: a save is the whole
-/// world, so many leaving together (or one joining and leaving over and over) share one.
+/// The least time after a save a player leaving brought before another leaving brings the
+/// next: a save is the whole world, so many leaving together (or one joining and leaving over
+/// and over) share one.
 const SAVE_AFTER_LEAVING: u64 = TICKS_PER_SECOND as u64;
 /// Threads a save writes its columns on.
 const SAVE_THREADS: usize = 8;
@@ -751,9 +752,9 @@ pub(crate) struct Server {
     /// files a failed save left can never pass for a later one's.
     generation: u64,
     save: Option<WorldSave>,
-    /// The tick the last save was begun at, and whether someone left since who is still to
-    /// be saved (`SAVE_AFTER_LEAVING`).
-    last_save: u64,
+    /// The tick someone leaving last brought a save, and whether someone left since who is
+    /// still to be saved (`SAVE_AFTER_LEAVING`).
+    saved_leaving: u64,
     save_wanted: bool,
     /// Those who left, by `player_key`, as they were and under the name they played: kept
     /// until a save holding them counts, since until then their file is older than what they
@@ -963,7 +964,7 @@ impl Server {
             generation: meta.generation,
             meta,
             save,
-            last_save: 0,
+            saved_leaving: 0,
             save_wanted: false,
             leavers: FxHashMap::default(),
             content,
@@ -1228,9 +1229,11 @@ impl Server {
         self.save_leavers();
     }
 
-    /// Saves the world for those who left, unless it was just saved: then a later tick does.
+    /// Saves the world for those who left, unless it was just saved for others who did: then a
+    /// later tick does.
     fn save_leavers(&mut self) {
-        if self.save_wanted && self.tick.saturating_sub(self.last_save) >= SAVE_AFTER_LEAVING {
+        if self.save_wanted && self.tick.saturating_sub(self.saved_leaving) >= SAVE_AFTER_LEAVING {
+            self.saved_leaving = self.tick;
             self.save();
         }
     }
@@ -1315,7 +1318,6 @@ impl Server {
         // the last whole one, and what a player holds never also stays in a machine.
         let generation = self.generation.max(self.meta.generation) + 1;
         self.generation = generation;
-        self.last_save = self.tick;
         self.save_wanted = false;
         save.begin(generation);
         let mut ok = true;
