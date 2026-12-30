@@ -4018,6 +4018,33 @@ mod way_tests {
         assert!(most > 1.5, "a boxed-in rabbit's stuck clock never ran (most {most:.2})");
     }
 
+    /// One that gains a little every tick but gets nowhere (jostling at a ledge two high it
+    /// finds no way up) gives its goal up after `HEADWAY` seconds, as one that is stopped does.
+    #[test]
+    fn a_creature_jostling_on_one_spot_gives_up_its_goal() {
+        let mut server = crate::test_server();
+        let c = pen(&mut server, 14);
+        let at = c.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+        let id = put(&mut server, "base:field_mouse", at, Vec3::X);
+        let (mut goal, mut since, mut longest, mut goals) = (None, 0, 0, 0);
+        for t in 0..90 * TICKS_PER_SECOND as u64 {
+            server.tick += 1;
+            server.think_and_move();
+            let mouse = server.creatures.live.get_mut(&id).unwrap();
+            // Set back to its spot, whatever headway it made: it moved, so it gained.
+            mouse.body.position = at;
+            if mouse.mind.goal != goal {
+                (goal, since) = (mouse.mind.goal, t);
+                goals += usize::from(goal.is_some());
+            } else if goal.is_some() && mouse.mind.pause <= 0.0 {
+                longest = longest.max(t - since);
+            }
+        }
+        assert!(goals > 3, "it wandered nowhere: {goals} goals");
+        let most = ((HEADWAY + 3.0) * TICKS_PER_SECOND as f32) as u64;
+        assert!(longest <= most, "it went for one goal {} s without getting anywhere", longest / TICKS_PER_SECOND as u64);
+    }
+
     /// The pen's x > 0 half sunk `depth` blocks, with water to its rim when `wet`.
     fn ledge(server: &mut Server, c: IVec3, depth: i32, wet: bool) {
         let (stone, water) = (server.content.blocks.expect("base:stone"), server.content.blocks.expect("base:water"));
