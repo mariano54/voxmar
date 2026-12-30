@@ -155,3 +155,78 @@ impl Life {
 
 /// How high a bed is lain on.
 const MATTRESS: f32 = 0.5;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FEET: Vec3 = Vec3::new(4.5, 60.0, 4.5);
+
+    fn wardrobe() -> Rig {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/models/people/person.glb");
+        Rig::read(&std::fs::read(file).unwrap()).unwrap()
+    }
+
+    /// A bare world with `block` set at `at`.
+    fn world(set: &[(IVec3, &str)]) -> ClientWorld {
+        let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
+        let mut world = ClientWorld::new(content.blocks.clone(), 2, crate::render::terrain::Terrain::detached());
+        for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            world.insert_column(voxmar_engine::coords::ColumnPos::new(x, z), Default::default());
+        }
+        for (at, name) in set {
+            world.set_block(*at, content.blocks.id(&format!("base:{name}")).unwrap_or_else(|| panic!("no block {name}")));
+        }
+        world
+    }
+
+    fn done(rig: &Rig, doing: Doing) -> Option<&str> {
+        doing.act.map(|clip| rig.clips[clip].name.as_str())
+    }
+
+    /// Resting, they lie in a bed that is by them, sit on a seat, and sit on the ground with
+    /// neither.
+    #[test]
+    fn they_rest_on_what_is_there() {
+        let rig = wardrobe();
+        let cell = FEET.floor().as_ivec3();
+        let rest = |set: &[(IVec3, &str)]| Life::new(&rig, &[], 1).frame(&world(set), Pose::Resting, FEET, false, 0.0, 0.05);
+        let abed = rest(&[(cell + IVec3::X, "oak_bed")]);
+        assert_eq!(done(&rig, abed), Some("sleep"));
+        assert!(abed.at.is_some_and(|at| at.distance(FEET + Vec3::X) < 0.8), "lies at {:?}", abed.at);
+        assert_eq!(done(&rig, rest(&[(cell, "oak_stool")])), Some("sit"));
+        assert_eq!(done(&rig, rest(&[])), Some("sit_ground"));
+    }
+
+    /// At work they do what what is about them is worked by, turned to it; the first that
+    /// fits, and a work done anywhere if none does.
+    #[test]
+    fn they_work_at_what_is_before_them() {
+        let rig = wardrobe();
+        let cell = FEET.floor().as_ivec3();
+        let works = [Work { clip: "pitch".into(), at: vec!["hay_bale".into()] }, Work { clip: "lean".into(), at: vec![] }];
+        let work = |set: &[(IVec3, &str)]| Life::new(&rig, &works, 1).frame(&world(set), Pose::Working, FEET, false, 0.0, 0.05);
+        let hay = work(&[(cell + IVec3::X * 2, "hay_bale")]);
+        assert_eq!(done(&rig, hay), Some("pitch"));
+        assert!(hay.yaw.is_some_and(|yaw| (yaw + std::f32::consts::FRAC_PI_2).abs() < 0.01), "turned {:?}", hay.yaw);
+        assert_eq!(done(&rig, work(&[])), Some("lean"));
+        let going = Life::new(&rig, &works, 1).frame(&world(&[]), Pose::Working, FEET, true, 0.0, 0.05);
+        assert_eq!(going.act, None, "on their way they work at nothing");
+    }
+
+    /// Two who talk take turns: one speaks as the other listens.
+    #[test]
+    fn talk_goes_turn_and_turn_about() {
+        let rig = wardrobe();
+        let world = world(&[]);
+        let (mut one, mut other) = (Life::new(&rig, &[], 4), Life::new(&rig, &[], 7));
+        let mut spoke = [0, 0];
+        for i in 0..40 {
+            let now = i as f32 * 0.5;
+            let both = [&mut one, &mut other].map(|life| life.frame(&world, Pose::Talking, FEET, false, now, 0.5).talks);
+            assert!(both[0] != both[1], "at {now} s they both {}", if both[0] { "speak" } else { "listen" });
+            spoke = [spoke[0] + u32::from(both[0]), spoke[1] + u32::from(both[1])];
+        }
+        assert!(spoke[0] > 10 && spoke[1] > 10, "{spoke:?}");
+    }
+}

@@ -37,7 +37,7 @@ def rests():
     out.append(over("sit_ground", 5.0, True, [(0.0, P(ground, head__pitch=-6)), (2.5, P(ground, head__pitch=-3, head__yaw=8))], P(STAND, ground)))
     # On its left side, curled up, its middle over the root: a bed is a block long.
     lie = {
-        "all.roll": 88, "all.x": 0.98, "all.y": 0.155, "chest.pitch": -14, "pelvis.pitch": 12, "neck.pitch": 4, "head.pitch": -18, "head.roll": -4, "lids": 1.0,
+        "all.roll": 88, "all.x": 1.08, "all.y": 0.155, "chest.pitch": -14, "pelvis.pitch": 12, "neck.pitch": 4, "head.pitch": -18, "head.roll": -4, "lids": 1.0,
         "al.pitch": 78, "al.elbow": 104, "al.twist": 20, "al.fist": 0.3, "ar.pitch": 52, "ar.elbow": 72, "ar.twist": 50, "ar.fist": 0.3, "ar.out": -4,
         "hl.free": 1, "hr.free": 1, "hl.upper": 74, "hl.lower": -88, "hr.upper": 60, "hr.lower": -96, "hl.heel": -10, "hr.heel": -10, "hr.spread": 6,
     }
