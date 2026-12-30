@@ -254,7 +254,7 @@ pub enum TextureOrder {
     /// Our own pack for everything.
     #[default]
     Voxmar,
-    /// Voxmar HD (`assets/packs/voxmar_hd`, docs/voxmar-hd.md): our own 32×32 look.
+    /// Voxmar HD (`assets/packs/voxmar_hd`, docs/textures.md): our own 32×32 look.
     VoxmarHd,
 }
 

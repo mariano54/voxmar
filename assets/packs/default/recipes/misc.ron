@@ -41,26 +41,11 @@
         // A window before glass: oiled hide stretched in a stick frame with a cross of sticks,
         // amber and a little blotchy. Its pane is bright enough to glow by a lit room's light
         // through it (`lit_through`); the frame stays dark.
-        "block/hide_window": (palettes: {"pane": ["#a8743a", "#bf8a4c", "#d29e5e", "#e2b474"], "frame": ["#4e3420", "#6a4a2c", "#86603a"]}, layers: [
-            Paint(palette: "pane", base: 0.6, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.45), Noise(cells: (16, 16), amount: 0.25)]),
-            Paint(palette: "frame", base: 0.5, shade: [Border(width: 1, amount: 0.35, sides: (1.0, 0.0, 0.0, 1.0)), Border(width: 1, amount: -0.35, sides: (0.0, 1.0, 1.0, 0.0)), Noise(cells: (16, 16), amount: 0.3)], mask: [Border(width: 2, amount: 1.0)], above: 0.5),
-            Grid(legend: {'f': "#6a4a2c", 'h': "#86603a", 'd': "#4e3420"}, rows: [
-                "................",
-                "................",
-                ".......hf.......",
-                ".......hf.......",
-                ".......hf.......",
-                ".......hf.......",
-                ".......hf.......",
-                "..hhhhhhfhhhhh..",
-                "..ffffffdfffff..",
-                ".......hf.......",
-                ".......hf.......",
-                ".......hf.......",
-                ".......hf.......",
-                ".......hf.......",
-                "................",
-                "................",
+        "block/hide_window": (palettes: {"wood": "oak_wood", "hide": ["#c08850", "#d4a068", "#e6ba84", "#f4d4a4"]}, layers: [
+            Paint(palette: "hide", base: 0.55, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.7)], clean: true),
+            Grid(legend: {'0': "wood:0", '1': "wood:1", '2': "wood:2", '3': "wood:3", '4': "wood:4", 'd': "-1"}, rows: [
+                "4444444444444443", "4333333333333331", "4300000000000021", "43dddddd1ddddd21", "430d....31....21", "430.....31....21", "430.....31....21", "430.....31....21",
+                "4344444433444421", "4311111131111121", "43dddddd1ddddd21", "430.....31....21", "430.....31....21", "430.....31....21", "4333333333333321", "3111111111111110",
             ]),
         ]),
         // Old glass, from abandoned windows: a weathered lead frame round a cloudy, faintly
@@ -83,8 +68,9 @@
                 "..............l.................",
             ], at: [(2, 0)]),
         ]),
-        "block/glowstone": (palettes: {"main": ["#6b4a1c", "#a8742c", "#d9a341", "#f2c766", "#ffe196", "#fff4cc"]}, layers: [
-            Paint(palette: "main", base: 0.6, shade: [Cells(count: (4, 4), jitter: 1.0, value: 0.5, edge: -0.55, bevel: 0.35, warp: 1.0), Speckle(chance: 0.1, amount: 0.3)], clean: true),
+        "block/glowstone": (palettes: {"main": ["#7c5226", "#a87434", "#d09a48", "#ecc068", "#fbdd92", "#fff5cc"]}, layers: [
+            Paint(palette: "main", base: 0.22, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "main:5", 'l': "main:4", 'm': "main:3", 'n': "main:2", 'd': "main:1"}, sprites: [[".hl.", "hllm", "lmmn", ".nd."], ["hl", "lm", "nd"], ["hlm", "lmn"], [".l", "lm", "n."], ["lm", "nd"]], count: 24, spacing: 2.8),
         ]),
         "block/sea_lantern": (palettes: {"main": ["#5d8d8a", "#86b3ad", "#aed2cb", "#cfe7e1", "#e9f6f2", "#fbfffd"]}, layers: [
             Paint(palette: "main", base: 0.7, shade: [
@@ -312,9 +298,9 @@
             ], above: 0.5, shadow: -1),
         ]),
         "block/mangrove_roots_top": (base: "block/mangrove_roots_side", seed: 77),
-        "block/azalea_leaves": (base: "block/oak_leaves", palettes: {"leaves": ["#33501c", "#406223", "#4f752b", "#5f8834", "#709b3e", "#82ae4a"]}),
-        "block/flowering_azalea_leaves": (base: "block/azalea_leaves", palettes: {"bloom": ["#7a2f7c", "#a8459f", "#cf64be", "#ec8ad6"]}, layers: [
-            Clusters(palette: "bloom", count: 6, size: (2, 4), spacing: 4.5, shade: 1, seed: 5),
+        "block/azalea_leaves": (base: "block/oak_leaves", palettes: {"leaves": ["#2d4526", "#3d5c2c", "#527634", "#6b913e", "#88ab4e", "#a8c568"]}),
+        "block/flowering_azalea_leaves": (base: "block/azalea_leaves", palettes: {"bloom": ["#8c3a86", "#b85cb0", "#dc88d0", "#f8c4ec"]}, layers: [
+            Scatter(legend: {'h': "bloom:3", 'l': "bloom:2", 'm': "bloom:1", 'd': "bloom:0"}, sprites: [[".l.", "hdl", ".m."], ["hl", "md"], ["hl.", "ldm", ".m."]], count: 8, spacing: 4.0),
         ]),
         // Climate colour maps: left hot, right cold; top wet, bottom dry.
         "colormap/grass": (size: (256, 256), layers: [Corners("#50ca36", "#7cb48e", "#b4bb56", "#84b694")]),
