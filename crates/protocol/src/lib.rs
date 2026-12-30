@@ -57,7 +57,9 @@ pub use voxmar_engine::weather::Weather;
 // 59: a firing finished while the player was away (ServerMessage::Fired).
 // 60: ServerMessage::Shown, what stands on the blocks that show what they hold (a shelf's
 // things), a column at a time to the players who have it.
-pub const PROTOCOL_VERSION: u32 = 60;
+// 61: what another player wears (PlayerView::worn), and people at work or talking
+// (Pose::Working, Pose::Talking).
+pub const PROTOCOL_VERSION: u32 = 61;
 
 /// Lines of news a client shows at once (its toasts). The server keeps one fewer waiting for
 /// a player away, so all of it is seen as they come back on with a line still free for
@@ -360,9 +362,14 @@ pub struct PlayerView {
     pub pitch: f32,
     /// What is in their hand.
     pub held: Option<BlockId>,
+    /// What they wear that shows: head, body, legs, hands, feet and the shield on their arm.
+    pub worn: [Option<BlockId>; WORN_SEEN],
     /// What they are doing in a fight, as the server has it.
     pub fight: FightView,
 }
+
+/// How many of the worn slots (`inventory::WORN` on) others see: all but the charm.
+pub const WORN_SEEN: usize = 6;
 
 /// What a player is doing in a fight, for others to see it: all as the server judges it,
 /// so what others are shown is what struck.

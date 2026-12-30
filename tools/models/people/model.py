@@ -3,8 +3,8 @@
 from kit.model import Model
 from kit.skin import Skin
 
-from . import armour, body, clips, clothes, frame, hair, skin
-from .paint import COLOURS, PALETTE, Brush
+from . import armour, body, clips, clothes, frame, hair, monsters, skin, tools
+from .paint import COLOURS, DYES, PALETTE, Brush
 from .shape import Dress
 
 
@@ -15,6 +15,8 @@ def make():
     hair.make(mesh)
     clothes.make(mesh)
     armour.make(mesh)
+    tools.make(mesh)
+    monsters.make(mesh)
     painted = Skin(mesh, bias={"*": (1.1, 1.0, 1.0)})
     brush = Brush(painted)
     skin.paint(brush, painted)
@@ -22,7 +24,7 @@ def make():
     for part, stuff in mesh.paints:
         stuff(brush, brush.on(part))
     brush.done(painted)
-    return Model("person", rig, mesh, painted, PALETTE, COLOURS, clips.clips())
+    return Model("person", rig, mesh, painted, PALETTE, COLOURS, clips.clips(), {"pieces": mesh.hides, "dyes": DYES})
 
 
 def parts(model):

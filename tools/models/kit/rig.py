@@ -40,6 +40,8 @@ class Arm:
     hand: str
     fingers: str
     grip: str
+    # What a shield on the forearm hangs from, if it may have one.
+    shield: str | None = None
 
 
 @dataclass
@@ -129,10 +131,14 @@ FOOT = {"x": 0.0, "y": 0.0, "z": 0.0, "heel": 0.0, "toe": 0.0, "yaw": 0.0, "blad
 # wrist (`wrist` cocks what is held up, `bend` folds the palm in, `roll` turns it), and how far
 # the hand is closed. With `ik` (0..1) the wrist goes to x, y, z in model
 # space instead, the elbow hanging `elbow_out` degrees out from straight down; with `hold`
-# (0..1) it goes to the haft in the other hand, `along` blocks toward its head.
+# (0..1) it goes to the haft in the other hand, `along` blocks toward its head. With `aim`
+# (0..1) what the hand holds points `up` degrees and `across` to its left as the body stands,
+# its edge turned `edge`, however the arm is bent. A shield lies along the forearm, or with
+# `guard` (0..1) hangs upright, facing `face` degrees from ahead (its own side positive) and
+# leant back `tip`.
 ARM = {
     "shrug": 0.0, "reach": 0.0, "pitch": 0.0, "out": 0.0, "twist": 0.0, "elbow": 0.0, "turn": 0.0, "wrist": 0.0, "bend": 0.0, "roll": 0.0, "fist": 0.0,
-    "ik": 0.0, "x": 0.0, "y": 0.0, "z": 0.0, "elbow_out": 25.0, "hold": 0.0, "along": 0.0,
+    "aim": 0.0, "up": 0.0, "across": 0.0, "edge": 0.0, "ik": 0.0, "x": 0.0, "y": 0.0, "z": 0.0, "elbow_out": 25.0, "hold": 0.0, "along": 0.0, "guard": 0.0, "face": 0.0, "tip": 0.0,
 }
 
 
@@ -244,7 +250,9 @@ class Solver:
             if n not in out:
                 h = lambda k: c.get(f"{n}.{k}", 0.0)
                 move = V(h("x"), h("y"), h("z")) * rig.scale
-                local(n, turn(h("pitch"), h("yaw"), h("roll")), move, 1.0 + h("size"))
+                # A cloak hangs: as the back leans over, each part further down it less.
+                falls = {"cape1": 0.10, "cape2": 0.30, "cape3": 0.25}.get(n, 0.0) * max(-g("chest.pitch") - 8, 0)
+                local(n, turn(h("pitch") + falls, h("yaw"), h("roll")), move, 1.0 + h("size"))
         whole = turn(g("all.pitch"), g("all.yaw"), g("all.roll"))
         if not np.allclose(whole, np.eye(3)) or any(abs(g(k)) > 1e-6 for k in ("all.x", "all.y", "all.z")):
             out["root"] = (whole, V(g("all.x"), g("all.y"), g("all.z")), 1.0)
@@ -290,6 +298,12 @@ class Solver:
             upper, fore = slerp(upper, ru, ik), slerp(fore, rl, ik)
         put(arm.upper, upper)
         put(arm.lower, fore @ ry(s * f("turn")))
-        local(arm.hand, turn(f("wrist"), s * f("roll"), -s * f("bend")))
+        hand = world[arm.lower] @ turn(f("wrist"), s * f("roll"), -s * f("bend"))
+        if f("aim") > 0:
+            hand = slerp(hand, turn(f("up"), f("across"), f("edge")), f("aim"))
+        put(arm.hand, hand)
         local(arm.fingers, rz(-s * f("fist") * 95))
         local(arm.grip, np.eye(3))
+        if arm.shield:
+            upright = turn(f("tip"), s * -(90 - f("face"))) @ np.eye(3)
+            put(arm.shield, slerp(world[arm.lower], upright, f("guard")) if f("guard") > 0 else world[arm.lower])

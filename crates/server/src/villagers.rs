@@ -782,7 +782,7 @@ impl Server {
         let Some(trip) = person.trip.as_mut() else { return false };
         trip.path = vec![at.floor().as_ivec3()];
         trip.step = 0;
-        trip.pose = Pose::Idle;
+        trip.pose = Pose::Talking;
         trip.face = Some(eyes + Vec3::new(0.0, 1.6, 0.0));
         if new {
             person.greeting = Some((player, tick + ticks(react.greet_for)));
@@ -1125,7 +1125,7 @@ impl Server {
             let trip = person.trip.as_mut().expect("idle");
             trip.path = vec![stand.floor().as_ivec3()];
             trip.step = 0;
-            trip.pose = Pose::Idle;
+            trip.pose = Pose::Talking;
             trip.face = Some(face);
         }
         self.bark(id, Bark::Content);
@@ -1272,6 +1272,9 @@ impl Server {
                         trip.face = Some(face);
                         return Some(seat);
                     }
+                } else if let Some(beside) = self.beside_own_bed(t, i) {
+                    // The client lays them in it.
+                    return Some(beside);
                 }
                 self.spot_inside(resident.home, t, seed)
             }
@@ -1282,6 +1285,7 @@ impl Server {
             }
             Place::Work => match resident.work {
                 Some(w) => {
+                    trip.pose = Pose::Working;
                     let b = &buildings[w];
                     if matches!(b.kind, BuildingKind::House | BuildingKind::Trader | BuildingKind::Inn) {
                         stay(trip, 3);
@@ -1355,6 +1359,20 @@ impl Server {
             }
         };
         spot
+    }
+
+    /// Where person `i` goes to bed: a cell to stand in beside the bed of their own
+    /// (`Building::beds`, one for each of the home's people in the order they live there),
+    /// if there is one still and a way to stand by it.
+    fn beside_own_bed(&self, town: &Town, i: usize) -> Option<IVec3> {
+        let home = town.info.people[i].home;
+        let k = town.info.people[..i].iter().filter(|p| p.home == home).count();
+        let bed = *town.info.buildings[home].beds.get(k)?;
+        if !self.content.blocks.def(self.block(bed)?).has_tag("bed") {
+            return None;
+        }
+        let round = |c: IVec3| [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z].map(|d| c + d);
+        round(bed).into_iter().find(|&c| self.stands(c))
     }
 
     /// A cell a body can stand in inside building `b`, by `seed`.

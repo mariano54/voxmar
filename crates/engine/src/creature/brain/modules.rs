@@ -1041,8 +1041,8 @@ impl Module for Routine {
         if !there {
             return Decision { goal: Some(errand.to), speed: walk(ctx) * errand.pace, ..Default::default() };
         }
-        // Awake, they turn to a player close by.
-        let near = ctx.nearest().filter(|p| ctx.distance(p.position) < self.look && errand.pose != Pose::Resting);
+        // Awake and not busy, they turn to a player close by.
+        let near = ctx.nearest().filter(|p| ctx.distance(p.position) < self.look && !matches!(errand.pose, Pose::Resting | Pose::Working));
         Decision { face: near.map(|p| p.position).or(errand.face), pose: errand.pose, ..Default::default() }
     }
 }

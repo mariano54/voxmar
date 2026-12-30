@@ -35,7 +35,7 @@ class Person:
         self.rig, mesh, skin = m.rig, m.mesh, m.skin
         self.solver = Solver(self.rig)
         self.clips = {c.name: c for c in m.clips}
-        shown = people.shown(m, ["body", *wear])
+        shown = people.shown(m, wear if {"shambler", "warden"} & set(wear) else ["body", *wear])
         tris, uvs = [], []
         for i, (f, part, _) in enumerate(mesh.faces):
             if part in shown:

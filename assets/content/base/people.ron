@@ -1,0 +1,173 @@
+// People: how they are built and what they wear, from the wardrobe in assets/models/people
+// (engine/src/creature/people.rs, docs/models.md "People"). A kind is a calling of
+// creatures_villagers.ron, by its name. Its genes give it its shirt, trousers, hair and skin,
+// its seed the rest: a figure, a build, hair, and one of the choices for each place worn. A
+// piece named "" is nothing; `share` is how often one is drawn against the others (1 unless
+// given), and `dyes` colours it apart from the rest of its wearer. The game refuses a piece
+// or a clip the wardrobe has not. A later package's kinds and worn items are added to these.
+#![enable(implicit_some)]
+(
+    figures: {
+        "man": (
+            share: 1.0,
+            builds: [
+                (share: 3.0),
+                (share: 1.4, shoulders: 1.10, chest: 1.08, limbs: 1.12, legs: 0.98, head: 0.98),                    // broad
+                (share: 1.2, belly: 1.26, hips: 1.12, chest: 1.10, limbs: 1.08, legs: 0.93, shoulders: 1.04),        // stout
+                (share: 1.2, shoulders: 0.95, belly: 0.92, chest: 0.93, limbs: 0.90, legs: 1.07, arms: 1.04, head: 0.97), // lanky
+                (share: 0.8, legs: 0.90, trunk: 0.96, limbs: 1.04, head: 1.05),                                      // short
+            ],
+            hair: [(piece: "hair_short", share: 3.0), (piece: "hair_cropped", share: 1.6), (piece: "hair_parted", share: 2.0), (piece: "hair_curly", share: 1.4), (piece: "hair_ring", share: 0.7), (piece: "hair_long", share: 0.6)],
+            beard: [(piece: "", share: 3.0), (piece: "beard_short", share: 1.6), (piece: "beard_full", share: 1.4), (piece: "moustache", share: 1.0)],
+        ),
+        "woman": (
+            share: 1.0,
+            builds: [
+                (share: 3.0, shoulders: 0.92, chest: 0.97, belly: 0.93, hips: 1.05, limbs: 0.92, size: 0.965),
+                (share: 1.3, shoulders: 0.97, chest: 1.06, belly: 1.16, hips: 1.18, limbs: 1.0, legs: 0.95, size: 0.955), // stout
+                (share: 1.2, shoulders: 0.89, chest: 0.92, belly: 0.88, hips: 0.98, limbs: 0.86, legs: 1.06, size: 0.98), // lanky
+                (share: 0.9, shoulders: 0.92, hips: 1.08, legs: 0.90, head: 1.05, limbs: 0.95, size: 0.95),               // short
+            ],
+            hair: [(piece: "hair_long", share: 2.0), (piece: "hair_bun", share: 2.2), (piece: "hair_braid", share: 2.2), (piece: "hair_curly", share: 1.0), (piece: "hair_parted", share: 0.5)],
+        ),
+    },
+    irises: [(96, 66, 42), (112, 84, 44), (74, 96, 60), (70, 104, 140), (88, 98, 108), (58, 42, 34)],
+    dyes: {Leather: (82, 58, 42), Metal: (168, 172, 182), Hat: (110, 84, 58), Apron: (150, 126, 92)},
+    trims: [(150, 62, 48), (62, 92, 122), (176, 140, 66), (84, 110, 74), (112, 74, 116), (178, 166, 140), (70, 64, 66)],
+
+    kinds: {
+        // Folk at home: anything goes.
+        "villager": (
+            wear: [[(piece: "boots"), (piece: "shoes")], [(piece: "belt"), (piece: "cord")], [(piece: ""), (piece: "pouch", share: 0.4)]],
+            figures: {
+                "man": [[(piece: "tunic", share: 1.6), (piece: "shirt")], [(piece: "trousers")], [(piece: ""), (piece: "vest")], [(piece: "", share: 2.0), (piece: "cap_flat"), (piece: "cap_knit", share: 0.7), (piece: "hood", share: 0.3)]],
+                "woman": [[(piece: "dress", share: 1.8), (piece: "tunic")], [(piece: "trousers")], [(piece: "", share: 1.4), (piece: "apron_waist"), (piece: "shawl", share: 0.7)], [(piece: "", share: 2.0), (piece: "kerchief")]],
+            },
+            works: [(clip: "wipe"), (clip: "sweep")],
+        ),
+        "farmer": (
+            wear: [[(piece: "tunic"), (piece: "shirt")], [(piece: "trousers")], [(piece: "boots")], [(piece: "cord"), (piece: "belt")], [(piece: "hat_straw", share: 4.0), (piece: "kerchief", share: 0.5)], [(piece: "", share: 1.6), (piece: "vest", share: 0.7), (piece: "headband", share: 0.1)]],
+            works: [(clip: "hoe", at: ["farmland", "tilled", "crop"]), (clip: "tend", at: ["plant", "sapling", "leaves"]), (clip: "pitch", at: ["hay_bale"]), (clip: "hoe")],
+        ),
+        "herder": (
+            wear: [[(piece: "tunic", share: 2.0), (piece: "shirt")], [(piece: "trousers")], [(piece: "boots")], [(piece: "cloak", share: 1.4), (piece: "vest")], [(piece: "belt"), (piece: "cord")], [(piece: "cap_knit"), (piece: "hat_fisher", share: 0.8), (piece: "hood", share: 0.6)]],
+            works: [(clip: "pitch", at: ["hay_bale", "feed_trough"]), (clip: "lean")],
+            holds: "crook",
+        ),
+        "baker": (
+            wear: [[(piece: "shirt")], [(piece: "trousers")], [(piece: "shoes")], [(piece: "apron_bib")], [(piece: "cap_baker")]],
+            works: [(clip: "knead")],
+        ),
+        "miller": (
+            wear: [[(piece: "shirt"), (piece: "tunic")], [(piece: "trousers")], [(piece: "boots"), (piece: "shoes")], [(piece: "apron_bib")], [(piece: "cap_flat", share: 2.0), (piece: "cap_knit", share: 0.8)]],
+            works: [(clip: "sweep"), (clip: "knead")],
+        ),
+        "tanner": (
+            wear: [[(piece: "shirt")], [(piece: "trousers")], [(piece: "boots")], [(piece: "apron_bib")], [(piece: "gloves")], [(piece: "headband"), (piece: ""), (piece: "cap_flat", share: 0.5)]],
+            works: [(clip: "scrape")],
+        ),
+        "smith": (
+            build: (shoulders: 1.12, chest: 1.12, limbs: 1.16, belly: 1.04, legs: 0.97, head: 0.97),
+            wear: [[(piece: "shirt")], [(piece: "trousers")], [(piece: "boots")], [(piece: "apron_bib")], [(piece: "gloves")], [(piece: "headband", share: 2.0), (piece: "")]],
+            beard: [(piece: "beard_full", share: 2.0), (piece: "beard_short"), (piece: "moustache", share: 0.6), (piece: "", share: 0.4)],
+            works: [(clip: "hammer")],
+        ),
+        "trader": (
+            wear: [[(piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "belt")], [(piece: "pouch")], [(piece: "cloak", share: 2.0), (piece: "vest")], [(piece: "hat_trader")]],
+            works: [(clip: "talk")],
+        ),
+        "innkeeper": (
+            wear: [[(piece: "shoes")]],
+            figures: {
+                "man": [[(piece: "shirt")], [(piece: "trousers")], [(piece: "vest"), (piece: "")], [(piece: "apron_waist")], [(piece: "")]],
+                "woman": [[(piece: "dress")], [(piece: "apron_waist")], [(piece: "kerchief"), (piece: "")]],
+            },
+            works: [(clip: "wipe"), (clip: "sweep")],
+        ),
+        "priest": (
+            wear: [[(piece: "robe")], [(piece: "shoes")], [(piece: "cord")], [(piece: "hood", share: 2.0), (piece: "shawl")]],
+            hair: {"man": [(piece: "hair_ring", share: 1.4), (piece: "hair_cropped")]},
+            beard: [(piece: "", share: 2.0), (piece: "beard_short")],
+            works: [(clip: "pray")],
+        ),
+        "fisher": (
+            wear: [[(piece: "shirt"), (piece: "tunic", share: 0.6)], [(piece: "trousers")], [(piece: "boots")], [(piece: "vest"), (piece: "")], [(piece: "hat_fisher", share: 3.0), (piece: "cap_knit")], [(piece: "belt"), (piece: "cord")]],
+            works: [(clip: "fish")],
+        ),
+        "woodcutter": (
+            wear: [[(piece: "shirt"), (piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "vest", share: 2.0), (piece: "")], [(piece: "belt")], [(piece: "cap_knit", share: 2.0), (piece: "headband")], [(piece: "gloves"), (piece: "")]],
+            beard: [(piece: "beard_full", share: 2.0), (piece: "beard_short", share: 1.4), (piece: "", share: 0.6)],
+            works: [(clip: "chop")],
+        ),
+        "elder": (
+            manner: "elder",
+            wear: [[(piece: "robe", share: 1.4), (piece: "tunic")], [(piece: "trousers")], [(piece: "shoes")], [(piece: "shawl", share: 2.0), (piece: "cloak", share: 0.6)], [(piece: "belt"), (piece: "cord")], [(piece: "", share: 2.0), (piece: "cap_knit", share: 0.6), (piece: "hood", share: 0.6)]],
+            hair: {"man": [(piece: "hair_ring", share: 2.0), (piece: "hair_long", share: 0.7), (piece: "hair_parted", share: 0.7)], "woman": [(piece: "hair_bun", share: 3.0), (piece: "hair_long")]},
+            beard: [(piece: "beard_long", share: 2.4), (piece: "beard_full"), (piece: "moustache", share: 0.6), (piece: "", share: 0.4)],
+            holds: "staff",
+        ),
+        "child": (
+            manner: "child",
+            build: (size: 0.735, legs: 0.80, trunk: 0.86, arms: 0.84, shoulders: 0.86, chest: 0.94, belly: 1.0, hips: 0.96, limbs: 0.96, head: 1.10),
+            wear: [[(piece: "tunic", share: 1.6), (piece: "shirt")], [(piece: "trousers")], [(piece: "shoes")], [(piece: "cord"), (piece: "belt")], [(piece: "", share: 1.4), (piece: "cap_knit"), (piece: "cap_flat")]],
+            hair: {"man": [(piece: "hair_short", share: 2.0), (piece: "hair_curly"), (piece: "hair_cropped")], "woman": [(piece: "hair_braid", share: 2.0), (piece: "hair_curly"), (piece: "hair_long")]},
+            beard: [(piece: "")],
+        ),
+        // Keeps the watch: mail under the town's colours, a kettle hat, spear and shield.
+        "guard": (
+            manner: "guard",
+            build: (shoulders: 1.08, chest: 1.08, limbs: 1.08),
+            wear: [
+                [(piece: "trousers")], [(piece: "boots")],
+                [(piece: "chain_body", dyes: {Trim: (92, 84, 78)})], [(piece: "tabard")], [(piece: "belt")],
+                [(piece: "kettle", dyes: {Metal: (176, 180, 188)}, share: 2.0), (piece: "chain_head")],
+                [(piece: "chain_hands", dyes: {Metal: (150, 154, 164)})],
+                [(piece: "shield_wood", dyes: {Trim: (128, 92, 58)}), (piece: "")],
+            ],
+            holds: "spear",
+        ),
+        // Monsters in a person's shape: a body of their own, no clothes. Colours: moss, bark,
+        // rags; the light in their eyes is `Iris`.
+        "shambler": (manner: "shambler", bare: true, build: (legs: 1.0, arms: 1.06), wear: [[(piece: "shambler")]], dyes: {Iris: (196, 240, 110)}),
+        "hollow_warden": (manner: "warden", bare: true, build: (shoulders: 1.04), wear: [[(piece: "warden")]], dyes: {Metal: (96, 106, 120), Leather: (52, 48, 56), Trim: (72, 54, 80), Iris: (132, 226, 255)}),
+    },
+
+    // What is worn, by its item (combat.ron `sets` and `shields`).
+    worn: {
+        "hide_hood": (piece: "hide_head", dyes: {Leather: (150, 105, 70), Trim: (188, 154, 112)}),
+        "hide_tunic": (piece: "hide_body", dyes: {Leather: (150, 105, 70), Trim: (188, 154, 112)}),
+        "hide_trousers": (piece: "hide_legs", dyes: {Leather: (136, 94, 62), Trim: (188, 154, 112)}),
+        "hide_gloves": (piece: "hide_hands", dyes: {Leather: (150, 105, 70), Trim: (188, 154, 112)}),
+        "hide_boots": (piece: "hide_feet", dyes: {Leather: (128, 88, 58), Trim: (196, 166, 124)}),
+        "copper_helmet": (piece: "copper_head", dyes: {Metal: (196, 114, 76), Trim: (86, 78, 84)}),
+        "copper_chestplate": (piece: "copper_body", dyes: {Metal: (196, 114, 76), Trim: (86, 78, 84)}),
+        "copper_leggings": (piece: "copper_legs", dyes: {Metal: (196, 114, 76), Trim: (86, 78, 84)}),
+        "copper_gauntlets": (piece: "copper_hands", dyes: {Metal: (196, 114, 76), Trim: (86, 78, 84)}),
+        "copper_boots": (piece: "copper_feet", dyes: {Metal: (196, 114, 76), Trim: (86, 78, 84)}),
+        "bronze_helmet": (piece: "bronze_head", dyes: {Metal: (204, 156, 80), Trim: (128, 46, 42)}),
+        "bronze_scale_shirt": (piece: "bronze_body", dyes: {Metal: (204, 156, 80), Trim: (128, 46, 42)}),
+        "bronze_leggings": (piece: "bronze_legs", dyes: {Metal: (204, 156, 80), Trim: (128, 46, 42)}),
+        "bronze_gauntlets": (piece: "bronze_hands", dyes: {Metal: (204, 156, 80), Trim: (128, 46, 42)}),
+        "bronze_boots": (piece: "bronze_feet", dyes: {Metal: (204, 156, 80), Trim: (128, 46, 42)}),
+        "chainmail_coif": (piece: "chain_head", dyes: {Metal: (172, 176, 186), Trim: (70, 72, 84)}),
+        "chainmail_shirt": (piece: "chain_body", dyes: {Metal: (172, 176, 186), Trim: (70, 72, 84)}),
+        "chainmail_leggings": (piece: "chain_legs", dyes: {Metal: (172, 176, 186), Trim: (70, 72, 84)}),
+        "chainmail_gloves": (piece: "chain_hands", dyes: {Metal: (172, 176, 186), Trim: (70, 72, 84)}),
+        "chainmail_boots": (piece: "chain_feet", dyes: {Metal: (172, 176, 186), Trim: (70, 72, 84)}),
+        "hide_buckler": (piece: "shield_hide", dyes: {Leather: (150, 105, 70), Metal: (150, 142, 132), Trim: (150, 116, 76)}),
+        "wooden_shield": (piece: "shield_wood", dyes: {Trim: (150, 114, 70), Metal: (150, 146, 142)}),
+        "copper_shield": (piece: "shield_copper", dyes: {Metal: (196, 114, 76), Trim: (128, 92, 60)}),
+        "bronze_shield": (piece: "shield_bronze", dyes: {Metal: (204, 156, 80), Trim: (110, 78, 50)}),
+        "iron_shield": (piece: "shield_iron", dyes: {Metal: (182, 186, 196), Trim: (86, 66, 52)}),
+    },
+
+    // Each player is given one of each by their name: skin, shirt, trousers and hair. Shirts
+    // are bolder than villagers' homespun, so a player stands out among the folk of a village.
+    player: (
+        skins: [(240, 210, 184), (226, 186, 150), (204, 160, 118), (170, 118, 82), (126, 84, 58), (90, 60, 42)],
+        shirts: [(64, 92, 160), (150, 52, 46), (52, 120, 72), (176, 132, 40), (110, 64, 140), (40, 120, 128), (196, 196, 188)],
+        trousers: [(62, 68, 84), (72, 66, 60), (92, 74, 56), (48, 48, 52), (84, 88, 70)],
+        hair: [(38, 30, 26), (84, 60, 42), (114, 74, 46), (198, 162, 100), (148, 68, 40), (150, 146, 140)],
+        wear: [[(piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "belt")]],
+    ),
+)

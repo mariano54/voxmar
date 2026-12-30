@@ -46,6 +46,10 @@ PALETTE = [
     {"name": "brass", "rgb": [204, 162, 84], "shine": 0.8},
     {"name": "rope", "rgb": [186, 158, 112]},
     {"name": "dark", "rgb": [38, 32, 36]},
+    {"name": "bone", "rgb": [196, 184, 152]},
+    {"name": "rust", "rgb": [134, 78, 48]},
+    # Shining by itself, whatever the light: `shine` past 1.
+    _of("glow", "iris", shine=2.0),
 ]
 SLOT = {p["name"]: i for i, p in enumerate(PALETTE)}
 

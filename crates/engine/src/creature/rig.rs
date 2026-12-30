@@ -11,6 +11,8 @@
 //! Model space is every creature's: feet at the origin, Y up, facing −Z, a unit a block.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
+use std::sync::Arc;
 
 use glam::{Affine3A, Mat4, Quat, Vec3};
 use serde::Deserialize;
@@ -23,7 +25,7 @@ pub struct Rig {
     pub mesh: RigMesh,
     /// Parents come before their children.
     pub bones: Vec<Bone>,
-    pub clips: Vec<Clip>,
+    pub clips: Arc<Vec<Clip>>,
     pub legs: Vec<Leg>,
     /// The skin's colours by slot, if it says which slot each texel is.
     pub palette: Vec<Slot>,
@@ -39,6 +41,11 @@ pub struct Rig {
     pub ears: Vec<usize>,
     /// Bones only some of them have, grown (a stag's antlers): the bone, and the share that do.
     pub some: Vec<(usize, f32)>,
+    /// What people are dressed from (`super::people`): each piece, and the parts it hides.
+    pub pieces: BTreeMap<String, Vec<String>>,
+    /// For a body built otherwise than it was modelled: each bone's place at rest in the
+    /// model and in this body, and how much further it moves in it.
+    pub fit: Vec<(Vec3, Vec3, f32)>,
 }
 
 /// A mesh at rest, in model space.
@@ -51,6 +58,8 @@ pub struct RigMesh {
     pub joints: Vec<[u16; 4]>,
     pub weights: Vec<[f32; 4]>,
     pub indices: Vec<u32>,
+    /// The meshes the file has, by name, and which of `indices` are theirs.
+    pub parts: Vec<(String, Range<usize>)>,
     pub min: Vec3,
     pub max: Vec3,
 }
@@ -98,6 +107,9 @@ pub struct Slot {
     /// Or a colour that never changes: an eye, a nose.
     #[serde(default)]
     pub rgb: Option<[u8; 3]>,
+    /// How much it shines, 0 ..= 1: beaten metal.
+    #[serde(default)]
+    pub shine: f32,
 }
 
 fn untinted() -> [f32; 3] {
@@ -127,6 +139,14 @@ pub struct ClipMeta {
     pub landed: Option<f32>,
     /// Added over whatever else the body does, from its own first frame.
     pub additive: bool,
+    /// Done now and then, standing about.
+    pub fidget: bool,
+    /// A bow: seconds in when it is fully drawn.
+    pub drawn: Option<f32>,
+    /// What is in the hand meanwhile: a piece (`super::people`).
+    pub hold: Option<String>,
+    /// It takes both hands: nothing else is carried meanwhile.
+    pub busy: bool,
 }
 
 /// A clip, resampled to even frames.
@@ -241,6 +261,7 @@ struct Said {
     clips: BTreeMap<String, ClipMeta>,
     legs: Vec<LegDoc>,
     some: BTreeMap<String, f32>,
+    pieces: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -305,6 +326,8 @@ impl Node {
 
 #[derive(Deserialize)]
 struct MeshDoc {
+    #[serde(default)]
+    name: String,
     primitives: Vec<Primitive>,
 }
 
@@ -482,8 +505,11 @@ impl<'a> Glb<'a> {
         }
 
         let mut mesh = RigMesh { min: Vec3::MAX, max: Vec3::MIN, ..Default::default() };
-        let primitives = &doc.meshes.first().ok_or("it has no mesh")?.primitives;
-        for primitive in primitives {
+        if doc.meshes.is_empty() {
+            return Err("it has no mesh".into());
+        }
+        for (name, primitive) in doc.meshes.iter().flat_map(|m| m.primitives.iter().map(|p| (&m.name, p))) {
+            let begins = mesh.indices.len();
             let get = |name: &str| primitive.attributes.get(name).copied().ok_or(format!("its mesh has no {name}"));
             let first = mesh.positions.len() as u32;
             let positions: Vec<[f32; 3]> = self.numbers(get("POSITION")?, 3)?.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
@@ -515,6 +541,7 @@ impl<'a> Glb<'a> {
                 (mesh.min, mesh.max) = (mesh.min.min(p.into()), mesh.max.max(p.into()));
             }
             mesh.positions.extend(positions);
+            mesh.parts.push((name.clone(), begins..mesh.indices.len()));
         }
         let n = mesh.positions.len();
         if n == 0 || [mesh.uvs.len(), mesh.joints.len(), mesh.weights.len(), mesh.normals.len()].iter().any(|&m| m != n) {
@@ -557,9 +584,11 @@ impl<'a> Glb<'a> {
         let starting = |prefix: &str| (0..bones.len()).filter(|&i| bones[i].name.starts_with(prefix)).collect::<Vec<_>>();
         let mut neck = starting("neck");
         neck.extend(bones.iter().position(|b| b.name == "head"));
-        let (spine, tail, ears) = (starting("spine"), starting("tail"), starting("ear_"));
+        let (spine, mut tail, ears) = (starting("spine"), starting("tail"), starting("ear_"));
+        // A cloak trails as a tail does.
+        tail.extend(starting("cape"));
         let some = said.some.iter().map(|(name, &share)| Ok((bones.iter().position(|b| &b.name == name).ok_or(format!("only some have the bone `{name}`, which it has not got"))?, share))).collect::<Result<_, String>>()?;
-        Ok(Rig { mesh, bones, clips, legs, palette: said.palette.clone(), skin: skin_png, slots, neck, spine, tail, ears, some })
+        Ok(Rig { mesh, bones, clips: Arc::new(clips), legs, palette: said.palette.clone(), skin: skin_png, slots, neck, spine, tail, ears, some, pieces: said.pieces.clone(), fit: Vec::new() })
     }
 
     fn clip(&self, animation: &Animation, meta: ClipMeta, said: &Said, bone_of: &impl Fn(usize) -> Option<usize>, bones: &[Bone]) -> Result<Clip, String> {

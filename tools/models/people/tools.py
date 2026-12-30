@@ -1,0 +1,184 @@
+"""What people hold at their work: each a piece in the right hand (`grip_r`), its haft
+running forward through the fist as the arm hangs, its edge down."""
+
+import numpy as np
+
+from kit.skin import TEXELS
+from kit.xf import V
+
+from .clothes import cloth, dark
+from .frame import GRIP
+
+R, L = {"grip_r": 1.0}, {"grip_l": 1.0}
+
+
+def _at(x, y, z):
+    """From the grip: `z` along the haft (forward), `y` up from its edge, `x` across."""
+    return GRIP + V(x, y, -z)
+
+
+def _stick(m, part, z0, z1, r, r1=None, w=R, sides=6, dx=0.0, dy=0.0):
+    r1 = r if r1 is None else r1
+    ring = lambda z, q, k: np.array([_at(dx * k + q * np.cos(a), dy * k + q * np.sin(a), z) for a in np.arange(sides) * 2 * np.pi / sides + 0.3])
+    m.ring_loft(part, [ring(z0, r, 0), ring((z0 + z1) / 2, (r + r1) / 2, 0.5), ring(z1, r1, 1)], [w] * 3)
+
+
+def _block(m, part, z, y, half, taper=1.0, x=0.0, w=R):
+    """A block at `z` along the haft; `half` across, up and along; `taper` its lower end."""
+    hx, hy, hz = half
+    top = np.array([_at(x + a * hx, y + hy, z + b * hz) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    low = np.array([_at(x + a * hx * taper, y - hy, z + b * hz * (1 if taper >= 1 else 1)) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    m.ring_loft(part, [top, low], [w, w])
+
+
+def wood(b, k):
+    b.put(k, "rope", 0.82 + np.where(b.rnd(5, b.u // 1, b.v // 4) > 0.6, 0.10, -0.06))
+
+
+def steel(b, k):
+    b.plate(k, "metal", 120)
+
+
+def hammer(m):
+    m.begin("hammer")
+    _stick(m, "haft", -0.10, 0.27, 0.013)
+    _block(m, "head", 0.25, -0.004, (0.034, 0.072, 0.036))
+    m.stuff("haft", wood)
+    m.stuff("head", steel)
+
+
+def broom(m):
+    m.begin("broom")
+    _stick(m, "haft", -0.42, 0.72, 0.012)
+    ring = lambda z, a, c: np.array([_at(x * a, y * c, z) for x, y in ((1, 0.5), (0.4, 1), (-0.4, 1), (-1, 0.5), (-1, -0.5), (-0.4, -1), (0.4, -1), (1, -0.5))])
+    m.ring_loft("straw", [ring(0.66, 0.022, 0.022), ring(0.74, 0.050, 0.030), ring(0.98, 0.105, 0.040)], [R] * 3)
+    m.stuff("haft", wood)
+    m.stuff("straw", lambda b, k: b.put(k, "rope", np.where(b.u % 2 == 0, 0.86, 1.10)))
+    m.stuff("straw", lambda b, k: b.put(k & (np.abs(-b.z + GRIP[2] - 0.74) < 0.5 / TEXELS), "leather", 1.0))
+
+
+def hoe(m):
+    m.begin("hoe")
+    _stick(m, "haft", -0.40, 0.86, 0.013)
+    _block(m, "neck", 0.86, -0.030, (0.012, 0.045, 0.012))
+    _block(m, "blade", 0.845, -0.130, (0.075, 0.065, 0.007), 1.15)
+    m.stuff("haft", wood)
+    m.stuff("neck", steel)
+    m.stuff("blade", steel)
+    m.stuff("blade", lambda b, k: b.light(k & (b.y < GRIP[1] - 0.165), 0.25))
+
+
+def fork(m):
+    m.begin("fork")
+    _stick(m, "haft", -0.45, 0.80, 0.013)
+    _block(m, "bar", 0.80, 0.0, (0.075, 0.010, 0.012))
+    for x in (-0.066, 0.0, 0.066):
+        _stick(m, "tine", 0.80, 1.05, 0.009, 0.003, dy=0.02) if x == 0 else m.ring_loft("tine", [np.array([_at(x + a * r, 0.02 * k + c * r, z) for a, c in ((1, 1), (-1, 1), (-1, -1), (1, -1))]) for z, r, k in ((0.80, 0.009, 0), (0.93, 0.008, 1), (1.05, 0.003, 1))], [R] * 3)
+    m.stuff("haft", wood)
+    m.stuff("bar", steel)
+    m.stuff("tine", steel)
+
+
+def axe(m):
+    m.begin("axe")
+    _stick(m, "haft", -0.14, 0.46, 0.014)
+    ring = lambda y, hz, hx: np.array([_at(a * hx, y, 0.40 + b * hz) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    m.ring_loft("head", [ring(0.030, 0.034, 0.020), ring(-0.030, 0.036, 0.018), ring(-0.085, 0.062, 0.010), ring(-0.120, 0.080, 0.002)], [R] * 4)
+    m.stuff("haft", wood)
+    m.stuff("head", steel)
+    m.stuff("head", lambda b, k: b.light(k & (b.y < GRIP[1] - 0.085), 0.28))
+
+
+def rod(m):
+    m.begin("rod")
+    _stick(m, "pole", -0.16, 1.55, 0.013, 0.004, dy=0.10)
+    _stick(m, "handle", -0.16, 0.10, 0.018)
+    # The line hangs in the world, so it is drawn short and slack from the tip.
+    _stick(m, "line", 1.54, 1.56, 0.003, 0.003, dy=0.10)
+    m.stuff("pole", wood)
+    m.stuff("handle", cloth("leather", 121))
+    m.stuff("line", lambda b, k: b.put(k, "white", 1.0))
+
+
+def staff(m):
+    m.begin("staff")
+    _stick(m, "pole", -0.92, 0.34, 0.016, 0.015)
+    _block(m, "knob", 0.36, 0, (0.030, 0.030, 0.034))
+    m.stuff("", wood)
+    m.stuff("knob", lambda b, k: b.light(k, -0.15))
+
+
+def crook(m):
+    m.begin("crook")
+    _stick(m, "pole", -0.98, 0.72, 0.014)
+    pts = [(0.72, 0.0), (0.84, 0.0), (0.92, -0.05), (0.93, -0.13), (0.86, -0.18), (0.79, -0.16)]
+    rings = [np.array([_at(a * 0.013, y + c * 0.010, z + c * 0.008) for a, c in ((1, 1), (-1, 1), (-1, -1), (1, -1))]) for z, y in pts]
+    for a, b in zip(rings, rings[1:]):
+        m.ring_loft("hook", [a, b], [R] * 2)
+    m.stuff("", wood)
+
+
+def spear(m):
+    m.begin("spear")
+    _stick(m, "pole", -1.02, 0.86, 0.014)
+    ring = lambda z, a, c: np.array([_at(x * a, y * c, z) for x, y in ((1, 0), (0, 1), (-1, 0), (0, -1))])
+    m.ring_loft("point", [ring(0.84, 0.016, 0.016), ring(0.91, 0.012, 0.042), ring(1.10, 0.002, 0.003)], [R] * 3)
+    m.stuff("pole", wood)
+    m.stuff("point", steel)
+
+
+def rolling_pin(m):
+    m.begin("rolling_pin")
+    ring = lambda x, r: np.array([_at(x, r * np.cos(a), 0.02 + r * np.sin(a)) for a in np.arange(8) * np.pi / 4])
+    m.ring_loft("pin", [ring(-0.30, 0.014), ring(-0.235, 0.014), ring(-0.23, 0.034), ring(0.05 - 0.05, 0.034), ring(0.01, 0.014), ring(0.05, 0.014)], [R] * 6)
+    m.stuff("", wood)
+
+
+def mug(m):
+    m.begin("mug")
+    ring = lambda y, r: np.array([_at(-0.01 + r * np.cos(a), 0, 0.055) + V(0, y, r * np.sin(a)) for a in np.arange(8) * np.pi / 4])
+    ring2 = lambda z, r: np.array([_at(r * np.cos(a), r * np.sin(a), z) for a in np.arange(8) * np.pi / 4])
+    m.ring_loft("cup", [ring2(-0.05, 0.046), ring2(0.07, 0.048)], [R] * 2)
+    m.stuff("", wood)
+    m.stuff("", lambda b, k: b.put(k & (np.floor((GRIP[2] - b.z) * TEXELS) == 1), "metal", 0.8))
+    m.stuff("cup", lambda b, k: b.put(k & (b.n[:, 2] < -0.8), "white", 1.0))
+
+
+def bread(m):
+    m.begin("bread")
+    ring = lambda z, a, c: np.array([_at(x * a, y * c, z) for x, y in ((0.5, 1), (1, 0.4), (1, -0.4), (0.5, -1), (-0.5, -1), (-1, -0.4), (-1, 0.4), (-0.5, 1))])
+    m.ring_loft("loaf", [ring(-0.10, 0.02, 0.02), ring(-0.06, 0.045, 0.040), ring(0.08, 0.048, 0.044), ring(0.13, 0.02, 0.02)], [R] * 4)
+    m.stuff("", lambda b, k: b.put(k, "rope", np.where((b.v + b.u) % 4 == 0, 1.2, 0.86)))
+
+
+def basket(m):
+    """Carried before the chest in both arms: it hangs from the chest, not a hand."""
+    m.begin("basket")
+    c = {"chest": 1.0}
+    ring = lambda y, r: np.array([V(r * 1.25 * np.cos(a), y, -0.310 + r * np.sin(a)) for a in (np.arange(8) + 0.5) * np.pi / 4])
+    m.ring_loft("side", [ring(0.955, 0.125), ring(1.02, 0.148), ring(1.115, 0.160)], [c] * 3)
+    for x, z, r in ((-0.09, -0.35, 0.062), (0.02, -0.27, 0.070), (0.10, -0.35, 0.060), (0.0, -0.38, 0.055)):
+        r2 = lambda y, k: np.array([V(x + r * k * np.cos(a), 1.12 + y * r, z + r * k * np.sin(a)) for a in np.arange(6) * np.pi / 3])
+        m.ring_loft("goods", [r2(-0.6, 0.7), r2(0.1, 1.0), r2(0.8, 0.5)], [c] * 3)
+    m.stuff("side", lambda b, k: b.put(k, "rope", np.where((b.u // 2 + b.v) % 2 == 0, 0.72, 0.98)))
+    m.stuff("goods", lambda b, k: b.put(k, "trim", 1.0 + 0.1 * b.n[:, 1]))
+
+
+def sword(m):
+    """For judging a swing: a player's own weapon is drawn by `render::models`."""
+    m.begin("sword")
+    _stick(m, "hilt", -0.09, 0.06, 0.014)
+    _block(m, "guard", 0.065, 0, (0.016, 0.075, 0.014))
+    ring = lambda z, a, c: np.array([_at(x * a, y * c, z) for x, y in ((1, 0), (0, 1), (-1, 0), (0, -1))])
+    m.ring_loft("blade", [ring(0.07, 0.010, 0.030), ring(0.60, 0.008, 0.026), ring(0.70, 0.001, 0.002)], [R] * 3)
+    m.stuff("hilt", cloth("leather", 122))
+    m.stuff("guard", steel)
+    m.stuff("blade", steel)
+
+
+EVERY = (hammer, broom, hoe, fork, axe, rod, staff, crook, spear, rolling_pin, mug, bread, basket, sword)
+
+
+def make(m):
+    for piece in EVERY:
+        piece(m)

@@ -39,48 +39,79 @@ pub struct Moves {
     deaths: [Option<usize>; 2],
     /// Every clip with a `strike`, by its name.
     attacks: Vec<(String, usize)>,
+    /// For a body that stands upright: every bone from the waist up, which may do something
+    /// of its own while the legs walk.
+    upper: Vec<usize>,
 }
 
 /// The clip a style of attack is done with, the first a model has: a bite, a swipe of the
 /// claws, a charge.
-fn clips_of(style: Style) -> [&'static str; 4] {
+fn clips_of(style: Style) -> [&'static str; 5] {
     match style {
-        Style::Stab => ["bite", "gore", "claw", "ram"],
-        Style::Slash => ["claw", "bite", "ram", "gore"],
-        Style::Crush => ["ram", "gore", "claw", "bite"],
-        Style::Ranged | Style::Magic => ["cast", "claw", "bite", "ram"],
+        Style::Stab => ["bite", "gore", "claw", "ram", "thrust"],
+        Style::Slash => ["claw", "bite", "ram", "gore", "slash"],
+        Style::Crush => ["ram", "gore", "claw", "bite", "punch"],
+        Style::Ranged | Style::Magic => ["cast", "claw", "bite", "ram", "sling"],
     }
 }
 
 impl Moves {
     pub fn of(rig: &Rig) -> Result<Self, String> {
-        let need = |name: &str| rig.clip(name).ok_or(format!("no clip `{name}`"));
+        Self::with_manner(rig, "")
+    }
+
+    /// The moves of one that does what it can in a `manner` of its own (a clip named
+    /// `manner.walk`), and the rest as others do.
+    pub fn with_manner(rig: &Rig, manner: &str) -> Result<Self, String> {
+        let find = |name: &str| (!manner.is_empty()).then(|| rig.clip(&format!("{manner}.{name}"))).flatten().or_else(|| rig.clip(name));
+        let need = |name: &str| find(name).ok_or(format!("no clip `{name}`"));
         let pace = |clip: usize| rig.clips[clip].meta.stride.map(|s| s / rig.clips[clip].seconds);
         let mut gaits = Vec::new();
-        for name in ["walk", "trot", "gallop"] {
-            if let Some(clip) = rig.clip(name) {
+        for name in ["walk", "trot", "gallop", "run", "sprint"] {
+            if let Some(clip) = find(name) {
                 gaits.push((clip, pace(clip).ok_or(format!("the gait `{name}` gives no stride"))?));
             }
         }
         need("walk")?;
         gaits.sort_by(|a, b| a.1.total_cmp(&b.1));
-        let stalk = rig.clip("stalk").filter(|&c| pace(c).is_some());
-        let attacks = rig.clips.iter().enumerate().filter(|(_, c)| c.meta.strike.is_some() && c.meta.recover.is_some()).map(|(i, c)| (c.name.clone(), i)).collect();
+        let stalk = find("stalk").or(find("sneak")).filter(|&c| pace(c).is_some());
+        // A manner's own blows come first, so they are found first.
+        let mut attacks: Vec<(String, usize)> = Vec::new();
+        for (i, c) in rig.clips.iter().enumerate().filter(|(_, c)| c.meta.strike.is_some() && c.meta.recover.is_some()) {
+            match c.name.split_once('.') {
+                Some((whose, name)) if whose == manner => attacks.insert(0, (name.to_owned(), i)),
+                Some(_) => {}
+                None => attacks.push((c.name.clone(), i)),
+            }
+        }
+        let mut fidgets: Vec<usize> = ["look", "sniff", "shake", "paw", "stretch"].iter().filter_map(|n| find(n)).collect();
+        fidgets.extend((0..rig.clips.len()).filter(|&i| rig.clips[i].meta.fidget));
+        let mut upper = Vec::new();
+        // Only what has arms.
+        if rig.bone("arm_l").is_some() && let Some(waist) = rig.bone("spine1") {
+            upper.push(waist);
+            for (i, bone) in rig.bones.iter().enumerate() {
+                if bone.parent.is_some_and(|p| upper.contains(&p)) {
+                    upper.push(i);
+                }
+            }
+        }
         Ok(Self {
             idle: need("idle")?,
-            fidgets: ["look", "sniff", "shake", "paw", "stretch"].iter().filter_map(|n| rig.clip(n)).collect(),
-            howl: rig.clip("howl"),
+            fidgets,
+            howl: find("howl"),
             gaits,
             stalk,
-            turns: [rig.clip("turn_l"), rig.clip("turn_r")],
-            eat: rig.clip("eat"),
-            sleep: rig.clip("sleep"),
-            alert: rig.clip("alert"),
-            warn: rig.clip("warn"),
-            stagger: rig.clip("stagger"),
-            flinches: [rig.clip("flinch_l"), rig.clip("flinch_r")],
-            deaths: [rig.clip("death_l"), rig.clip("death_r")],
+            turns: [find("turn_l"), find("turn_r")],
+            eat: find("eat"),
+            sleep: find("sleep"),
+            alert: find("alert"),
+            warn: find("warn"),
+            stagger: find("stagger"),
+            flinches: [find("flinch_l"), find("flinch_r")],
+            deaths: [find("death_l"), find("death_r")],
             attacks,
+            upper,
         })
     }
 
@@ -123,6 +154,20 @@ pub struct Frame {
     pub look: (f32, f32),
     /// Its keeper is near: it wags.
     pub glad: bool,
+    /// What it does in place of standing or going, if anything (a clip): it sits, works,
+    /// swims, falls.
+    pub act: Option<usize>,
+    /// What it does from the waist up over all that: a clip, and how far in it is (by its
+    /// own time if unsaid).
+    pub over: Option<(usize, Option<f32>)>,
+    /// It is speaking.
+    pub talks: bool,
+}
+
+impl Default for Frame {
+    fn default() -> Self {
+        Self { dt: 0.0, scale: 1.0, pace: 0.0, went: 0.0, spin: 0.0, doing: Doing::Idle, blow: None, reeling: 0.0, dying: None, falls_left: true, look: (0.0, 0.0), glad: false, act: None, over: None, talks: false }
+    }
 }
 
 /// A clip playing, and how much of it shows.
@@ -188,6 +233,40 @@ pub struct Animator {
     /// Where each foot that is down was put, in the world, and how far off it is drawn as
     /// it is let go.
     holds: Vec<(Option<Vec3>, Vec3)>,
+    /// What it does from the waist up, and how much of that shows.
+    over: Option<Playing>,
+    face: Option<Face>,
+}
+
+/// The parts of a face that move by themselves, if a body has them.
+#[derive(Clone, Copy, Debug)]
+struct Face {
+    eyes: usize,
+    lids: usize,
+    mouth: Option<usize>,
+    /// Model space's axes at rest in the head's.
+    frame: Quat,
+    /// Seconds until it blinks, how far into a blink it is, and how long it has talked.
+    waits: f32,
+    blinks: u32,
+    talked: f32,
+    /// Where the eyes are turned, eased quicker than the head.
+    eyes_at: (f32, f32),
+}
+
+/// How far the eyes slide to look aside, up and down, in blocks, and how much a lid and a
+/// mouth grow to come out from behind the face.
+const EYES: (f32, f32) = (0.021, 0.008);
+const LIDS: f32 = 0.10;
+const BLINK: f32 = 0.16;
+
+impl Face {
+    fn of(rig: &Rig, seed: u32) -> Option<Self> {
+        let (eyes, lids) = (rig.bone("eyes")?, rig.bone("lids")?);
+        let head = rig.bones[eyes].parent?;
+        let turned = rig.rest().globals(rig)[head].to_scale_rotation_translation().1;
+        Some(Self { eyes, lids, mouth: rig.bone("mouth"), frame: turned.inverse(), waits: 1.0 + unit_from(mix(u64::from(seed), 41)) * 3.0, blinks: 0, talked: 0.0, eyes_at: (0.0, 0.0) })
+    }
 }
 
 /// How long each change takes to fade in, in seconds.
@@ -195,6 +274,7 @@ const INTO_BLOW: f32 = 0.07;
 const INTO_GAIT: f32 = 0.16;
 const INTO_REST: f32 = 0.55;
 const INTO_STAND: f32 = 0.24;
+const INTO_OVER: f32 = 0.12;
 /// How far past the pace between two gaits it goes before it changes from one to the other.
 const STAYS: f32 = 0.10;
 /// How much bigger a young one's head is, for its size, than a grown one's.
@@ -205,7 +285,11 @@ const STANDS: f32 = 0.12;
 impl Animator {
     pub fn new(rig: &Rig, moves: &Moves, seed: u32, young: bool) -> Self {
         let first = unit_from(mix(u64::from(seed), 5));
-        let pose = rig.rest();
+        // Clips are of the body as modelled, whatever this one's build.
+        let mut pose = rig.rest();
+        for (bone, (was, _, _)) in pose.0.iter_mut().zip(&rig.fit) {
+            bone.place = *was;
+        }
         Self {
             playing: vec![Playing { clip: moves.idle, time: first * rig.clips[moves.idle].seconds, share: 1.0 }],
             gait: None,
@@ -228,6 +312,8 @@ impl Animator {
             pose,
             mix: Mix::default(),
             holds: vec![(None, Vec3::ZERO); rig.legs.len()],
+            over: None,
+            face: Face::of(rig, seed),
         }
     }
 
@@ -271,6 +357,8 @@ impl Animator {
         let mut gait = None;
         let mut head_free = true;
         let done = |p: &Playing| p.time >= rig.clips[p.clip].seconds - 1e-3;
+        // A blow while it goes is struck from the waist up, the legs going on.
+        let going_blow = now.blow.filter(|_| !standing && !moves.upper.is_empty());
         let current = self.playing.first().copied();
         let want = if let Some((since, fall)) = now.dying
             && let Some(clip) = moves.deaths[usize::from(!now.falls_left)].or(moves.deaths[0]).or(moves.deaths[1])
@@ -285,18 +373,14 @@ impl Animator {
         {
             (fade, head_free) = (0.12, false);
             clip
-        } else if let Some((clip, blow)) = now.blow {
-            let c = &rig.clips[clip];
-            let (strike, recover) = (c.meta.strike.unwrap_or(0.0), c.meta.recover.unwrap_or(c.seconds));
-            time = Some(match blow {
-                Blow::Winding(share) => share.clamp(0.0, 1.0) * strike,
-                Blow::Struck { since, recovery } => {
-                    let snap = recover - strike;
-                    if since < snap { strike + since } else { recover + (since - snap) / (recovery - snap).max(0.05) * (c.seconds - recover) }
-                }
-            });
+        } else if let Some((clip, blow)) = now.blow.filter(|_| going_blow.is_none()) {
+            time = Some(blow_time(rig, clip, blow));
             (fade, head_free) = (INTO_BLOW, matches!(blow, Blow::Winding(s) if s < 0.8));
             clip
+        } else if let Some(act) = now.act {
+            fade = if matches!(now.doing, Doing::Resting) { INTO_REST } else { INTO_GAIT };
+            head_free = !matches!(now.doing, Doing::Resting) || moves.sleep != Some(act);
+            act
         } else if !standing {
             let pace = now.pace.abs() / sized;
             let clip = match moves.stalk {
@@ -438,6 +522,10 @@ impl Animator {
             self.mix.add(&self.scratch.0, stood);
         }
         self.mix.write(&mut self.pose);
+        self.lay_over(rig, moves, now, going_blow);
+        for (bone, (was, at, moves)) in self.pose.0.iter_mut().zip(&rig.fit) {
+            bone.place = *at + (bone.place - *was) * *moves;
+        }
 
         for &bone in &self.lacks {
             self.pose.0[bone].size = 1e-3;
@@ -458,8 +546,80 @@ impl Animator {
             }
         }
         self.pose.placed_in(rig, &mut self.placed);
+        self.show_face(now);
         self.turn_parts(rig, now, head_free);
         self.pose.placed_in(rig, &mut self.placed);
+    }
+
+    /// What it does from the waist up, over what the rest of it does.
+    fn lay_over(&mut self, rig: &Rig, moves: &Moves, now: &Frame, going_blow: Option<(usize, Blow)>) {
+        let alive = now.dying.is_none() && now.reeling <= 0.05;
+        let want = going_blow.map(|(clip, blow)| (clip, Some(blow_time(rig, clip, blow)), INTO_BLOW)).or(now.over.map(|(clip, time)| (clip, time, INTO_OVER))).filter(|_| alive);
+        let step = |share: f32, to: f32, fade: f32| if to > share { (share + now.dt / fade).min(to) } else { (share - now.dt / fade).max(to) };
+        match want {
+            Some((clip, time, fade)) => {
+                let over = self.over.get_or_insert(Playing { clip, time: 0.0, share: 0.0 });
+                if over.clip != clip {
+                    // Straight from one to the other: the next begins where this has got to.
+                    *over = Playing { clip, time: 0.0, share: over.share * 0.5 };
+                }
+                over.time = time.unwrap_or(over.time + now.dt);
+                let ended = time.is_none() && !rig.clips[clip].meta.looped && over.time >= rig.clips[clip].seconds;
+                over.share = step(over.share, if ended { 0.0 } else { 1.0 }, fade);
+            }
+            None => {
+                if let Some(over) = self.over.as_mut() {
+                    over.time += now.dt;
+                    over.share = step(over.share, 0.0, INTO_OVER * 1.6);
+                    if over.share <= 0.0 {
+                        self.over = None;
+                    }
+                }
+            }
+        }
+        let Some(over) = self.over.filter(|o| o.share > 1e-3) else { return };
+        self.scratch.0.0.clone_from(&self.pose.0);
+        rig.clips[over.clip].sample(over.time, &mut self.scratch.0);
+        let share = over.share * over.share * (3.0 - 2.0 * over.share);
+        for &bone in &moves.upper {
+            let (to, from) = (self.scratch.0.0[bone], &mut self.pose.0[bone]);
+            let turn = if from.turn.dot(to.turn) < 0.0 { -to.turn } else { to.turn };
+            *from = Local { turn: from.turn.lerp(turn, share), place: from.place.lerp(to.place, share), size: from.size + (to.size - from.size) * share };
+        }
+    }
+
+    /// Eyes that go where it looks before the head does, blinks, and a mouth that moves as it
+    /// speaks.
+    fn show_face(&mut self, now: &Frame) {
+        let Some(face) = self.face.as_mut() else { return };
+        let ease = |rate: f32| (rate * now.dt).min(1.0);
+        let alive = now.dying.is_none();
+        // The eyes go all the way at once and come back as the head catches up.
+        let aside = |to: f32, at: f32, most: f32| (((to - at) * 1.4 + to * 0.35) / 0.6).clamp(-1.0, 1.0) * most;
+        let to = if alive { (aside(now.look.0, self.look.0, EYES.0), aside(now.look.1, self.look.1, EYES.1)) } else { (0.0, 0.0) };
+        face.eyes_at.0 += (to.0 - face.eyes_at.0) * ease(18.0);
+        face.eyes_at.1 += (to.1 - face.eyes_at.1) * ease(18.0);
+        // To its left is −x.
+        self.pose.0[face.eyes].place += face.frame * Vec3::new(-face.eyes_at.0, face.eyes_at.1, 0.0);
+        face.waits -= now.dt;
+        if face.waits < -BLINK {
+            face.blinks += 1;
+            let roll = unit_from(mix(u64::from(self.seed), 400 + u64::from(face.blinks)));
+            // Now and then twice together.
+            face.waits = if roll < 0.18 { 0.12 } else { 1.6 + roll * 4.2 };
+        }
+        if face.waits < 0.0 && alive {
+            let shut = (1.0 - (-face.waits / BLINK * 2.0 - 1.0).abs()) * 1.6;
+            let lids = &mut self.pose.0[face.lids];
+            lids.size = lids.size.max(1.0 + LIDS * shut.min(1.0));
+        }
+        face.talked = if now.talks && alive { face.talked + now.dt } else { 0.0 };
+        if face.talked > 0.0 && let Some(mouth) = face.mouth {
+            // Syllables, a few to a word, a breath between.
+            let t = face.talked;
+            let says = ((t * 21.0).sin() * 0.6 + (t * 33.0 + 1.0).sin() * 0.4).max(0.0) * if (t * 0.9).fract() < 0.78 { 1.0 } else { 0.0 };
+            self.pose.0[mouth].size += LIDS * says.min(1.0);
+        }
     }
 
     /// The head to what it watches, the back into its turn, the tail after it all.
@@ -553,6 +713,19 @@ impl Animator {
     }
 }
 
+/// Where in its clip a blow is.
+fn blow_time(rig: &Rig, clip: usize, blow: Blow) -> f32 {
+    let c = &rig.clips[clip];
+    let (strike, recover) = (c.meta.strike.unwrap_or(0.0), c.meta.recover.unwrap_or(c.seconds));
+    match blow {
+        Blow::Winding(share) => share.clamp(0.0, 1.0) * strike,
+        Blow::Struck { since, recovery } => {
+            let snap = recover - strike;
+            if since < snap { strike + since } else { recover + (since - snap) / (recovery - snap).max(0.05) * (c.seconds - recover) }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -566,7 +739,7 @@ mod tests {
     }
 
     fn standing() -> Frame {
-        Frame { dt: 1.0 / 60.0, scale: 1.0, pace: 0.0, went: 0.0, spin: 0.0, doing: Doing::Idle, blow: None, reeling: 0.0, dying: None, falls_left: true, look: (0.0, 0.0), glad: false }
+        Frame { dt: 1.0 / 60.0, ..Default::default() }
     }
 
     fn toes(rig: &Rig, animator: &Animator) -> Vec<Vec3> {

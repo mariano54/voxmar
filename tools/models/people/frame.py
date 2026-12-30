@@ -46,8 +46,10 @@ def skeleton():
         r.bone(f"foot_{side}", f"shin_{side}", ANKLE * m)
         r.bone(f"toe_{side}", f"foot_{side}", BALL * m, TOE * m)
         left = side == "l"
+        if left:
+            r.bone("shield", "fore_l", V(-0.292, 0.900, 0.004), V(-0.40, 0.900, 0.004))
         r.legs.append(Leg(f"h{side}", True, left, None, *(f"{b}_{side}" for b in ("thigh", "shin", "foot", "toe"))))
-        r.arms.append(Arm(f"a{side}", left, *(f"{b}_{side}" for b in ("clav", "arm", "fore", "hand", "fingers", "grip"))))
+        r.arms.append(Arm(f"a{side}", left, *(f"{b}_{side}" for b in ("clav", "arm", "fore", "hand", "fingers", "grip")), "shield" if left else None))
     r.lids = 0.10
     return r
 

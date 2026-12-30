@@ -71,7 +71,7 @@ def hang(x, y, follow=0.85):
     the leg on its side, between the two half of each."""
     if y > frame.HIP[1] + 0.05:
         return trunk_weights(y)
-    k = follow * float(np.clip((frame.HIP[1] + 0.05 - y) / 0.30, 0, 1))
+    k = follow * float(np.clip((frame.HIP[1] + 0.05 - y) / 0.17, 0, 1))
     side = float(np.clip(0.5 + x / 0.26, 0, 1))
     low = float(np.clip((frame.KNEE[1] - y) / 0.25, 0, 1)) * 0.45
     q = {"pelvis": 1 - k}

@@ -455,7 +455,7 @@ def chain_feet(m):
 
 # --- Shields, on the left forearm ---------------------------------------------------------
 
-ON_ARM = {"fore_l": 1.0}
+ON_ARM = {"shield": 1.0}
 
 
 def _disc(m, r, dome=0.030, thick=0.018, n=12, outline=None, at=V(-0.372, 0.855, 0.0)):
