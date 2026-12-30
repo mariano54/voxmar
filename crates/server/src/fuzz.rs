@@ -316,7 +316,7 @@ fn a_player_going_about_is_not_put_back() {
         // Every fourth has learnt to stride up whole blocks.
         let stride = if seed % 4 == 3 { 1.0 } else { 0.0 };
         server.players.get_mut(&1).unwrap().modifiers.step_up = stride;
-        let tuning = server.content.movement.clone().stepping(stride);
+        let tuning = (*server.content.movement).clone().stepping(stride);
         let step = tuning.step_up.max(tuning.stride);
         let start = Vec3::new(8.5, (FLOOR + 8) as f32, 8.5);
         server.players.get_mut(&1).unwrap().teleport(start);
