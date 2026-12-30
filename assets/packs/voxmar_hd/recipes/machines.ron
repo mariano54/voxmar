@@ -481,7 +481,7 @@
             "affbcfffffffccccccfgggkkkkbcfgga",
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         ])]),
-        "block/coke": (size: (32, 32), palettes: {"head": "metal_coke"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:0", 'd': "head:1"}, rows: [
+        "block/coke": (size: (32, 32), palettes: {"head": "metal_coke"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:0", 'd': "head:1"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -617,7 +617,7 @@
             "dffffffffffffffffffffffffffffffd",
             "dddddddddddddddddddddddddddddddd",
         ])]),
-        "block/copper_dust": (size: (32, 32), palettes: {"head": "metal_copper"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#fff6e0"}, rows: [
+        "block/copper_dust": (size: (32, 32), palettes: {"head": "metal_copper"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#fff6e0"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -651,7 +651,7 @@
             "................................",
             "................................",
         ])]),
-        "block/copper_plate": (size: (32, 32), palettes: {"head": "metal_copper"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:0", 'd': "head:1", 'e': "#fff6e0"}, rows: [
+        "block/copper_plate": (size: (32, 32), palettes: {"head": "metal_copper"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:0", 'd': "head:1", 'e': "#fff6e0"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -685,7 +685,7 @@
             "................................",
             "................................",
         ])]),
-        "block/copper_wire": (size: (32, 32), palettes: {"head": "metal_copper"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:0", 'd': "#fff6e0", 'e': "head:1"}, rows: [
+        "block/copper_wire": (size: (32, 32), palettes: {"head": "metal_copper"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:0", 'd': "#fff6e0", 'e': "head:1"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -1161,7 +1161,7 @@
             "aaabbbaaabbbaaabbbaaabbbaaabbbaa",
             "aabbbaaabbbaaabbbaaabbbaaabbbaaa",
         ])]),
-        "block/iron_bloom": (size: (32, 32), palettes: {"head": "metal_bloom"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#fff6e0"}, rows: [
+        "block/iron_bloom": (size: (32, 32), palettes: {"head": "metal_bloom"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#fff6e0"}, rows: [
             "................................",
             "................................",
             "................................",
