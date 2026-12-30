@@ -21,6 +21,8 @@ mod doors;
 #[cfg(test)]
 mod fuzz;
 #[cfg(test)]
+mod together;
+#[cfg(test)]
 mod leaving;
 #[cfg(test)]
 mod seats;

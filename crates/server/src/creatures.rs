@@ -251,6 +251,8 @@ pub struct Live {
     /// The last view each player was sent, to send only changes.
     sent: Option<CreatureView>,
     pub(crate) changed: bool,
+    /// Someone has another view of it than `sent` (`replicate_creatures`): all are told again.
+    tell_again: bool,
 }
 
 impl Live {
@@ -295,7 +297,7 @@ impl Live {
     }
 
     /// Whether this view differs enough from the last one sent to send again.
-    fn moved_since(&self, last: &CreatureView) -> bool {
+    pub(crate) fn moved_since(&self, last: &CreatureView) -> bool {
         last.position.distance_squared(self.body.position) > 0.0025
             || (last.yaw - self.body.yaw).abs() > 0.05
             || last.pose != self.pose()
@@ -2087,6 +2089,7 @@ impl Server {
             no_graze: Vec::new(),
             sent: None,
             changed: true,
+            tell_again: false,
         };
         // Where it arrived, for a trap it runs through before the traps next look.
         self.catches.arrived(id, creature.body.position);
@@ -2402,6 +2405,7 @@ impl Server {
     fn replicate_creatures(&mut self) {
         let gone = std::mem::take(&mut self.creatures.gone);
         let every_other = self.tick.is_multiple_of(2);
+        let mut between = Vec::new();
         let posed = |creature: &Live| creature.changed && creature.sent.is_some_and(|last| last.pose != creature.pose() || last.tell != creature.tell());
         for player in self.players.values().filter(|p| p.joined) {
             let seen = self.creatures.seen.entry(player.id).or_default();
@@ -2410,10 +2414,17 @@ impl Server {
             for (&id, creature) in &self.creatures.live {
                 let near = creature.body.position.distance(player.position) < SEEN_WITHIN;
                 let known = seen.contains(&id);
-                let moved = creature.changed && creature.sent.is_none_or(|last| creature.moved_since(&last));
+                let moved = creature.changed && (creature.tell_again || creature.sent.is_none_or(|last| creature.moved_since(&last)));
                 if near && (!known || (every_other && moved) || posed(creature)) {
                     seen.insert(id);
                     changed.push(creature.view(id));
+                    // Come into sight between two tellings: this player has another view than
+                    // the last sent, which what is worth sending is judged against. Told again
+                    // to all next time, or it could settle near enough to what the others were
+                    // told, and stay as it was for this one.
+                    if !known && creature.sent != Some(creature.view(0)) {
+                        between.push(id);
+                    }
                 } else if !near && known {
                     seen.remove(&id);
                     left.push(CreatureGone { id, died: false });
@@ -2427,13 +2438,18 @@ impl Server {
         self.creatures.seen.retain(|id, _| ids.contains(id));
         for creature in self.creatures.live.values_mut().filter(|c| c.changed) {
             if every_other {
-                if creature.sent.is_none_or(|last| creature.moved_since(&last)) {
+                if creature.tell_again || creature.sent.is_none_or(|last| creature.moved_since(&last)) {
                     creature.sent = Some(creature.view(0));
                 }
-                creature.changed = false;
+                (creature.changed, creature.tell_again) = (false, false);
             } else if posed(creature) {
                 // Sent: not again next tick unless it changes more.
                 creature.sent = Some(creature.view(0));
+            }
+        }
+        for id in between {
+            if let Some(creature) = self.creatures.live.get_mut(&id) {
+                (creature.tell_again, creature.changed) = (true, true);
             }
         }
     }
