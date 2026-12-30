@@ -42,7 +42,9 @@ mod drops;
 mod figures;
 mod emitters;
 mod fight;
+mod creature_anim;
 mod creature_motion;
+mod creature_rig;
 mod fight_fx;
 mod gate;
 mod held;
@@ -61,6 +63,7 @@ mod screenshot;
 mod session;
 mod settings;
 mod sfx;
+mod studio;
 mod slow_frames;
 mod textures;
 mod ui;
@@ -161,6 +164,10 @@ struct Options {
     repeat: bool,
     /// `--face-creature`: keep looking at the nearest creature.
     face_creature: bool,
+    /// `--studio`, `--view` and `--coat`: a creature by itself on a lawn (`studio`).
+    studio: Option<studio::Studio>,
+    view: Option<[f32; 3]>,
+    coat: Option<u8>,
     size: UVec2,
     scale_factor: f32,
     windowed: bool,
@@ -218,6 +225,9 @@ fn parse_options() -> Result<Options, String> {
         wear: Vec::new(),
         repeat: false,
         face_creature: false,
+        studio: None,
+        view: None,
+        coat: None,
         size: UVec2::new(1920, 1080),
         scale_factor: 1.0,
         windowed: false,
@@ -281,6 +291,12 @@ fn parse_options() -> Result<Options, String> {
             "--wear" => options.wear.push(value()?),
             "--repeat" => options.repeat = true,
             "--face-creature" => options.face_creature = true,
+            "--studio" => options.studio = Some(studio::Studio::parse(&value()?)?),
+            "--view" => {
+                let parts: Vec<f32> = value()?.split(',').map(str::parse).collect::<Result<_, _>>().map_err(|e| format!("--view: {e}"))?;
+                options.view = Some(parts.try_into().map_err(|_| "--view needs yaw,pitch,distance")?);
+            }
+            "--coat" => options.coat = Some(value()?.parse().map_err(|e| format!("--coat: {e}"))?),
             "--clip" => options.clip = Some(value()?.parse().map_err(|e| format!("--clip: {e}"))?),
             "--clip-join" => options.clip_join = true,
             "--clip-command" => options.clip_commands.push(value()?),
@@ -373,6 +389,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(name) = creature_motion.unknown_species(|name| content.creatures.find(name).is_some()).next() {
         return Err(format!("{}: gaits for `{name}`, which is no creature", creature_motion::FILE).into());
     }
+    let rigs = creature_rig::Rigs::load(&assets, &content.creatures)?;
     let look = hud::target::LookStyle::load(&content.files)?;
     let night_light = render::night_light::NightLight::load(&content.files)?;
     let player_look = figures::PlayerLook::load(&content.files)?;
@@ -559,7 +576,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         Screen::Title
     };
-    app.insert_resource(FirstScreen(first)).insert_resource(launch).insert_resource(interface).insert_resource(quest_look).insert_resource(menu_bar).insert_resource(combat_marks).insert_resource(fight_look).insert_resource(creature_motion).insert_resource(look).insert_resource(celebrations).insert_resource(night_light).insert_resource(player_look);
+    app.insert_resource(FirstScreen(first)).insert_resource(launch).insert_resource(interface).insert_resource(quest_look).insert_resource(menu_bar).insert_resource(combat_marks).insert_resource(fight_look).insert_resource(creature_motion).insert_resource(rigs).insert_resource(look).insert_resource(celebrations).insert_resource(night_light).insert_resource(player_look);
     app.insert_resource(creature_sounds::Checked(creature_bank));
     app.insert_resource(ambience::Checked(ambience, roof_patters));
     if options.loading {
@@ -616,6 +633,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::fs::create_dir_all(&dir)?;
         app.add_plugins(gate::GatePlugin { dir });
     } else if let Some(path) = options.capture {
+        if let Some(studio) = options.studio {
+            app.add_plugins(studio::StudioPlugin(studio::Studio { view: options.view, coat: options.coat, ..studio }));
+        }
         app.add_plugins(capture::CapturePlugin {
             path,
             pose: options.pose,
