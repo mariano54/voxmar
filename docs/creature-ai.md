@@ -296,6 +296,10 @@ sometimes, coins for the monsters, now and then a weapon or lockpicks, and a pag
 journal. The reckoning `a_leader_is_lost_by_trading_blows_and_won_by_dodging_the_heavy_ones`
 (engine/tests/first_fights.rs) holds the shape for a player a day or two in: trading blows
 loses or nearly, dodging the heavy ones wins with 20% to 85% of their health, in 8 to 32 s.
+On the clock (`first_age_fights_balanced`, 4 runs each), a brand-new player with a stone sword
+who never answers wins 2 in 4 against the scarred wolf and the bristleback, 1 in 4 against the
+hollow warden and never against the brood crawler; guarding alone wins all 8 against the first
+two and 2 in 8 against the others, whose heavy blow it does not stop. The bot does not dodge.
 Tests: `a_leader_comes_at_the_head_of_its_kind_after_the_first_day` (server); `leaders_probe`
 prints what spawns by biome on the first night, later nights and by day.
 
