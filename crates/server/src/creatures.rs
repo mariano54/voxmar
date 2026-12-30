@@ -85,6 +85,9 @@ const CELL: f32 = 16.0;
 const _: () = assert!(KIN_RANGE + 1.0 <= CELL && voxmar_engine::creature::husbandry::MATE_RANGE + 1.0 <= CELL);
 /// How far creatures look for food.
 const FOOD_RANGE: i32 = 6;
+/// Ticks a grazer leaves a plant it could not get to (grass past its fence, a tuft up a bank)
+/// and those beside it be, looking for others.
+const GRAZE_ELSEWHERE: u64 = 60 * TICKS_PER_SECOND as u64;
 /// Seconds a player must keep within `SETTLE_RADIUS` blocks of one spot before hunters
 /// there leave them be (RuneScape's ten minutes in 21 × 21 squares).
 pub(crate) const TOLERANCE: u64 = 600 * TICKS_PER_SECOND as u64;
@@ -230,6 +233,9 @@ pub struct Live {
     /// tick until which it leaves food there be (`Scavenge::give_up`), as a chase it found no
     /// way to win is given up (`brain::Memory::NoWay`). Not saved.
     pub no_scrap: Option<(Vec3, u64)>,
+    /// Plants it grazes that it found no way to, and the tick until which it leaves each,
+    /// and those beside it, be (`GRAZE_ELSEWHERE`). Not saved.
+    pub no_graze: Vec<(IVec3, u64)>,
     /// The last view each player was sent, to send only changes.
     sent: Option<CreatureView>,
     pub(crate) changed: bool,
@@ -983,7 +989,7 @@ impl Server {
                 let mate = self.mate_for(id, &neighbours);
                 let kin = self.kin_of(id, &neighbours);
                 // What it grazes, else, kept and hungry, a trough of its food by home.
-                let food = if species.eats.is_empty() { None } else { self.food_near(position, &species.eats, creature.seed) }.or_else(|| self.trough_for(id));
+                let food = if species.eats.is_empty() { None } else { self.food_near(position, &species.eats, creature.seed, &creature.no_graze) }.or_else(|| self.trough_for(id));
                 let situation = Situation {
                     position,
                     home: creature.home,
@@ -1153,8 +1159,9 @@ impl Server {
     }
 
     /// The nearest block of a creature's food within reach of `at`, if any: plants it
-    /// grazes, or the grass block under them.
-    fn food_near(&self, at: Vec3, eats: &[BlockId], seed: u64) -> Option<IVec3> {
+    /// grazes, or the grass block under them; not one it lately found no way to
+    /// (`passed`), nor one beside it.
+    fn food_near(&self, at: Vec3, eats: &[BlockId], seed: u64, passed: &[(IVec3, u64)]) -> Option<IVec3> {
         let feet = at.floor().as_ivec3();
         // A few rings out, starting at a side of its own (by its seed) so neighbours don't
         // all pick the same tuft.
@@ -1165,7 +1172,8 @@ impl Server {
                 let (dx, dz) = ring(r, (i + start * r.max(1)) % (8 * r).max(1));
                 for dy in [0, -1, 1] {
                     let cell = feet + IVec3::new(dx, dy, dz);
-                    if ground.block(cell).is_some_and(|b| eats.contains(&b)) {
+                    let given_up = || passed.iter().any(|&(past, until)| self.tick < until && (past - cell).abs().max_element() <= 1);
+                    if ground.block(cell).is_some_and(|b| eats.contains(&b)) && !given_up() {
                         return Some(cell);
                     }
                 }
@@ -1424,6 +1432,15 @@ impl Server {
                     && let (Some(goal), Some(scavenge)) = (decision.goal, &species.def.scavenge)
                 {
                     creature.no_scrap = Some((goal, self.tick + (scavenge.give_up * TICKS_PER_SECOND as f32) as u64));
+                }
+                // Stuck short of what it grazes: it looks for other grass a while. The
+                // nearest is the nearest still, and it tried for it over and over.
+                if doing_any(species, &creature.mind, &["graze"])
+                    && let Some(goal) = decision.goal
+                {
+                    let now = self.tick;
+                    creature.no_graze.retain(|&(_, until)| now < until);
+                    creature.no_graze.push((goal.floor().as_ivec3(), now + GRAZE_ELSEWHERE));
                 }
                 creature.decision.goal = None;
                 creature.mind.goal = None;
@@ -2014,6 +2031,7 @@ impl Server {
             climate_fit: 1.0,
             carrying: None,
             no_scrap: None,
+            no_graze: Vec::new(),
             sent: None,
             changed: true,
         };
@@ -7424,6 +7442,46 @@ mod review_tests {
             assert!(!ground.water_at(home) && !ground.water_at(home - IVec3::Y), "its home went over the water at {} (tick {t})", creature.home - c.as_vec3());
         }
         assert!(waded, "the fixture means it to be led through the pool: at {}", server.creatures.live[&id].body.position - c.as_vec3());
+    }
+
+    /// A grazer whose nearest grass it has no way to (a snail's up a block, a sheep's past
+    /// its fence) gives that up and goes to what it can reach: it picked the nearest again
+    /// each time, and pressed at the bank or the fence hungry for good.
+    #[test]
+    fn a_grazer_goes_to_grass_it_can_reach() {
+        for kind in ["base:garden_snail", "base:mouflon"] {
+            let mut server = crate::test_server();
+            let c = pen(&mut server, 7);
+            let (grass, stone) = (server.content.blocks.expect("base:short_grass"), server.content.blocks.expect("base:stone"));
+            // Two blocks off, up a block or in a box a block thick; and four off, in the open.
+            for d in -1..=1 {
+                for e in -1..=1 {
+                    let cell = c + IVec3::new(3 + d, 0, e);
+                    if kind == "base:garden_snail" || (d, e) != (0, 0) {
+                        server.set_block(cell, stone);
+                        server.set_block(cell + IVec3::Y, if kind == "base:garden_snail" { grass } else { stone });
+                    }
+                }
+            }
+            if kind != "base:garden_snail" {
+                server.set_block(c + IVec3::new(3, 0, 0), grass);
+            }
+            let open = c + IVec3::new(-4, 0, 0);
+            server.set_block(open, grass);
+            let species = server.content.creatures.id(kind).expect("a grazer");
+            let id = server.spawn_creature(species, c.as_vec3() + Vec3::new(0.5, 0.0, 0.5), 3).expect("room");
+            server.creatures.live.get_mut(&id).unwrap().owner = Some("test".into());
+            let ate = (0..90 * TICKS_PER_SECOND as u64).any(|_| {
+                server.tick += 1;
+                let grazer = server.creatures.live.get_mut(&id).unwrap();
+                grazer.mind.hunger = 1.0;
+                (grazer.fed, grazer.reckoned) = (server.day, server.day);
+                server.think_and_move();
+                server.creatures.live[&id].decision.eat == Some(open)
+            });
+            let at = server.creatures.live[&id].body.position - c.as_vec3();
+            assert!(ate, "a {kind} never got to the grass it could reach: it is at {at}, passing over {:?}", server.creatures.live[&id].no_graze);
+        }
     }
 
     /// Whether a grazed tuft goes for good is drawn by the world's count of rolls, never the

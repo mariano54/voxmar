@@ -87,7 +87,7 @@ Built now (`engine::creature::brain::modules`):
 | wander | idle | strolls about home, and with kin about, shorter and toward them by sociability; pause length by style and energy (cats and bears pause long, snails barely) |
 | look_around | idle | stands and turns its head; tires of it |
 | stand_to_look | social | rears up or lifts its head to watch a player; nervous ones more |
-| graze | drive | goes to its food and eats, head down; now and then a tuft is gone for good |
+| graze | drive | goes to its food and eats, head down; now and then a tuft is gone for good. Grass it found no way to (past its fence, up a bank) it leaves be for a minute, and what is beside it, looking for other grass (`Live::no_graze`) |
 | flee | danger | runs from a threat; hoppers zigzag; raises the alarm for kin (an alarmed one runs home, unless a player in sight who never hurt it holds its favourite food) |
 | freeze | danger | holds still and watches a threat just beyond fleeing distance, for as long as its nerve holds |
 | blink | reflex | supernatural: vanishes a few blocks away from a threat that comes too close |
