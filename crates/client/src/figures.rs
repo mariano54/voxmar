@@ -204,11 +204,12 @@ impl Fighting {
         self.striking = self.striking.filter(|(_, t)| *t < strike);
         self.loosed = self.loosed.map(|t| t + dt).filter(|t| *t < 0.7);
         let ease = 1.0 - (-14.0 * dt).exp();
-        self.drawing += (f32::from(u8::from(bow && view.swing.is_some())) - self.drawing) * ease;
+        // The string comes back with the hand, over the whole of the wind-up.
+        let wound = view.swing.map_or(0.0, |swing| (self.into / swing.windup.max(1e-3)).clamp(0.0, 1.0));
+        self.drawing += (if bow { wound } else { 0.0 } - self.drawing) * ease;
         self.guarding += (f32::from(u8::from(view.guard && view.swing.is_none())) - self.guarding) * ease;
         // A swing begun takes over from the last blow's gathering in.
-        if let Some(swing) = view.swing.filter(|_| self.into >= 0.0) {
-            let wound = (self.into / swing.windup.max(1e-3)).clamp(0.0, 1.0);
+        if view.swing.is_some() && self.into >= 0.0 {
             if bow {
                 return Show { stance: clips.draw.map(|clip| (clip, Some(wound * draws(clip)))), ..Default::default() };
             }
@@ -643,7 +644,7 @@ fn advance(figure: &mut Figure, view: &PlayerView, look: &PlayerLook, clips: &Cl
     figure.landed = figure.landed.map(|t| t + dt).filter(|t| *t < seconds(clips.land) && figure.pace < 2.0);
     figure.darted = figure.darted.map(|t| t + dt).filter(|t| *t < 1.0);
     let still = figure.pace < 0.35;
-    let mut act = None;
+    let (mut act, mut act_time) = (None, None);
     if wet(0.3) && wet(0.9) {
         act = if figure.pace > 0.5 { clips.swim } else { clips.tread };
     } else if climbs && !stands {
@@ -660,8 +661,8 @@ fn advance(figure: &mut Figure, view: &PlayerView, look: &PlayerLook, clips: &Cl
     // A stance is the whole body's standing, and only the arms' over anything else.
     let mut over = None;
     if let Some((clip, time)) = fight.stance {
-        if act.is_none() && still && time.is_none() {
-            act = Some(clip);
+        if act.is_none() && still {
+            (act, act_time) = (Some(clip), time);
         } else if Some(clip) != clips.ready {
             over = Some((clip, time));
         }
@@ -679,7 +680,7 @@ fn advance(figure: &mut Figure, view: &PlayerView, look: &PlayerLook, clips: &Cl
         spin: if still { figure.spin } else { 0.0 },
         blow: fight.blow,
         look: (-figure.drift, pitch),
-        act,
+        act: act.map(|clip| (clip, act_time)),
         over,
         ..Default::default()
     };

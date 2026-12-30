@@ -163,9 +163,9 @@ pub struct Frame {
     pub look: (f32, f32),
     /// Its keeper is near: it wags.
     pub glad: bool,
-    /// What it does in place of standing or going, if anything (a clip): it sits, works,
-    /// swims, falls.
-    pub act: Option<usize>,
+    /// What it does in place of standing or going, if anything: it sits, works, swims,
+    /// falls. A clip, and how far in it is (by its own time if unsaid).
+    pub act: Option<(usize, Option<f32>)>,
     /// What it does from the waist up over all that: a clip, and how far in it is (by its
     /// own time if unsaid).
     pub over: Option<(usize, Option<f32>)>,
@@ -401,7 +401,8 @@ impl Animator {
             time = Some(blow_time(rig, clip, blow));
             (fade, head_free) = (INTO_BLOW, matches!(blow, Blow::Winding(s) if s < 0.8));
             clip
-        } else if let Some(act) = now.act {
+        } else if let Some((act, at)) = now.act {
+            time = at;
             fade = if matches!(now.doing, Doing::Resting) { INTO_REST } else { INTO_GAIT };
             head_free = !matches!(now.doing, Doing::Resting) || moves.sleep != Some(act);
             act
@@ -626,6 +627,20 @@ impl Animator {
         self.scratch.0.0.clone_from(&self.pose.0);
         rig.clips[over.clip].sample(over.time, &mut self.scratch.0);
         let share = over.share * over.share * (3.0 - 2.0 * over.share);
+        // From the waist it faces as the clip has it, however the hips under it are turned: an
+        // archer still aims ahead.
+        if let Some(&waist) = moves.upper.first() {
+            let facing = |pose: &Pose| {
+                let (mut turn, mut up) = (Quat::IDENTITY, rig.bones[waist].parent);
+                while let Some(bone) = up {
+                    (turn, up) = (pose.0[bone].turn * turn, rig.bones[bone].parent);
+                }
+                turn
+            };
+            let (hips, meant) = (facing(&self.pose), facing(&self.scratch.0));
+            let local = &mut self.scratch.0.0[waist];
+            local.turn = (hips.inverse() * meant * local.turn).normalize();
+        }
         for &bone in &moves.upper {
             let (to, from) = (self.scratch.0.0[bone], &mut self.pose.0[bone]);
             let turn = if from.turn.dot(to.turn) < 0.0 { -to.turn } else { to.turn };
@@ -915,5 +930,26 @@ mod tests {
             }
             before = Some(animator.placed.clone());
         }
+    }
+
+    /// An archer on the move aims where they face: laid over a stride from the waist up, the
+    /// bow arm points as the clip has it, though the hips are the walk's.
+    #[test]
+    fn what_is_laid_over_a_stride_faces_as_it_is_meant_to() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/models/people/person.glb");
+        let rig = Rig::read(&std::fs::read(file).unwrap()).unwrap();
+        let moves = Moves::of(&rig).unwrap();
+        let (draw, arm, hand) = (rig.clip("draw").unwrap(), rig.bone("arm_l").unwrap(), rig.bone("hand_l").unwrap());
+        let aims = |frame: Frame| {
+            let mut animator = Animator::new(&rig, &moves, 1, false);
+            for _ in 0..60 {
+                animator.frame(&rig, &moves, &frame);
+            }
+            (animator.placed[hand].place - animator.placed[arm].place).normalize()
+        };
+        let still = aims(Frame { act: Some((draw, Some(0.9))), ..standing() });
+        let going = aims(Frame { over: Some((draw, Some(0.9))), pace: 2.0, went: 2.0 / 60.0, ..standing() });
+        assert!(still.z < -0.9, "standing, the bow arm points {still}");
+        assert!(going.dot(still) > 0.97, "on the move the bow arm points {going}, {still} standing");
     }
 }

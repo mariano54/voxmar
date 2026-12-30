@@ -144,7 +144,6 @@ impl Plugin for GatePlugin {
         let dir = self.dir.clone();
         app.insert_resource(Gate::new(dir))
             .init_resource::<UiClicks>()
-            .insert_resource(crate::creatures::InspectEyes)
             .insert_resource(crate::music::Rehearse)
             .add_systems(PostStartup, render_offscreen)
             .add_systems(PreUpdate, ui_clicks.after(bevy::ui::UiSystems::Focus))
@@ -13585,18 +13584,18 @@ fn creatures(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             if in_phase < 1.0 {
                 return;
             }
-            let eyes = world.resource::<crate::creatures::Creatures>().front_eyes(world.resource::<Launch>(), world.resource::<Assets<Image>>());
-            let Some(eyes) = eyes else {
+            let dressed = world.resource::<crate::creatures::Creatures>().dressed(world.resource::<Launch>(), "base:shambler");
+            let Some(dressed) = dressed else {
                 if gate.server_in_phase() <= 10.0 {
                     return;
                 }
-                gate.check("creature front eyes", Err("the front-eyed creature's painted skin never arrived".into()));
+                gate.check("creatures dressed", Err("the summoned shambler was never drawn".into()));
                 world.resource::<Net>().command("creatures remove shambler");
                 gate.next(Step::Strike, now);
                 return;
             };
             if gate.shot(world, "creatures").is_some() {
-                gate.check("creature front eyes", eyes);
+                gate.check("creatures dressed", dressed);
                 world.resource::<Net>().command("creatures remove shambler");
                 let shown = world.resource::<crate::creatures::Creatures>().alive();
                 gate.check("creatures shown", Ok(format!("{shown} creatures drawn on the test ground")));
@@ -17898,8 +17897,9 @@ fn others(world: &mut World, gate: &mut Gate) {
     let combat = &launch.content.combat;
     let fists = combat.wielded(None, |_| 1);
     let weapon = launch.content.blocks.ids().find(|&id| combat.wielded(Some(id), |_| 99).class != fists.class);
-    // A bow or sling, to be seen drawn (the weapon again, if none shoots).
-    let shooter = launch.content.blocks.ids().find(|&id| !combat.ammo(&combat.wielded(Some(id), |_| 99)).is_empty());
+    // A bow, to be seen drawn (the weapon again, if there is none).
+    let bow = combat.classes().iter().position(|class| class.name == "bow");
+    let shooter = launch.content.blocks.ids().find(|&id| bow.is_some() && combat.wielded(Some(id), |_| 99).class == bow);
     let Some(weapon) = weapon else {
         gate.check("others", Err("no item is wielded as a weapon".into()));
         gate.next(Step::Cook, now);
@@ -18067,7 +18067,7 @@ fn others(world: &mut World, gate: &mut Gate) {
         8 => {
             gate.puppet.1 = frames + 1;
             let at = walked(OTHER_WALK);
-            let swing = voxmar_protocol::SwingView { into: frames as f32 * PUPPET_STEP, windup: 60.0, shot: true };
+            let swing = voxmar_protocol::SwingView { into: frames as f32 * PUPPET_STEP, windup: OTHER_WINDUP, shot: true };
             world.resource_mut::<RemotePlayers>().puppet(fought(at, shooter, voxmar_protocol::FightView { swing: Some(swing), struck: 1, guard: false }));
             let Some(read) = read else { return fights_done(world, gate, Err("the stand-in was gone as it drew".into())) };
             if read.drawing > 0.95 && read.left > 1.1 && read.held_at.is_some() {

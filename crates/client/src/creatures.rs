@@ -160,11 +160,6 @@ const DRAWN_WITHIN: f32 = 96.0;
 
 pub struct CreaturesPlugin;
 
-/// The gate retains its eye fixture's CPU pixels after their upload to the GPU. Other
-/// skins give up their pixels as usual, so normal play pays no memory cost for the check.
-#[derive(Resource)]
-pub(crate) struct InspectEyes;
-
 impl Plugin for CreaturesPlugin {
     fn build(&self, app: &mut App) {
         load_shader_library!(app, "creature_light.wgsl");
@@ -724,50 +719,15 @@ impl Creatures {
         self.shown.values().filter(|s| s.dying.is_none()).map(|s| &s.view)
     }
 
-    /// The gate checks both eyes in the actual painted skin worn by a summoned shambler.
-    /// None means its body or asynchronous skin has not reached the client yet.
-    pub(crate) fn front_eyes(&self, launch: &Launch, images: &Assets<Image>) -> Option<Result<String, String>> {
-        let species = launch.content.creatures.find("base:shambler")?;
-        let shown = self.shown.values().find(|s| s.view.species == species && s.dying.is_none())?;
-        if shown.painting.is_some() {
-            return None;
-        }
-        let image = images.get(&shown.skin)?;
-        let pixels = image.data.as_ref()?;
-        let body = self.bodies.get(&species)?;
-        let head = shown.joints.iter().map(|(_, p)| p).find(|p| p.role == creature::Role::Head)?;
-        let def = &launch.content.creatures.get(species).def.body;
-        let Some(radius) = def.skin.eye.map(|r| r * def.scale) else {
-            return Some(Err("the front-eye fixture has no skin.eye radius".into()));
-        };
-        let [w, h, d] = body.dims.map(|n| n as usize);
-        let mut eyes = [[0usize; 3]; 2];
-        for (side, counts) in eyes.iter_mut().enumerate() {
-            let sign = if side == 0 { -1.0 } else { 1.0 };
-            let eye = Vec3::new(sign * head.size.x * 0.24, head.size.y * 0.1, -head.size.z * 0.5);
-            for z in 0..d {
-                for y in 0..h {
-                    for x in 0..w {
-                        let at = body.origin + (Vec3::new(x as f32, y as f32, z as f32) + 0.5) / skin::TEXELS;
-                        let local = head.rest.inverse() * (at - head.centre);
-                        let delta = (local - eye).abs();
-                        if delta.x > radius || delta.y > radius || delta.z > 1.0 / skin::TEXELS {
-                            continue;
-                        }
-                        let at = ((z * h + y) * w + x) * 4;
-                        let c = &pixels[at..at + 4];
-                        if c[3] == 0 {
-                            continue;
-                        }
-                        counts[0] += usize::from(c[..3].iter().all(|&v| v > 170) && c[0].abs_diff(c[2]) < 8);
-                        counts[1] += usize::from(c[1] > 140 && c[1] > c[0] && c[2] < 130);
-                        counts[2] += usize::from(c[..3].iter().all(|&v| v < 30));
-                    }
-                }
-            }
-        }
-        let detail = format!("sclera/catchlight, iris, pupil texels on each front eye: {eyes:?}");
-        Some(if eyes.iter().all(|counts| counts.iter().all(|&n| n > 0)) { Ok(detail) } else { Err(detail) })
+    /// Whether the monster in a person's shape summoned to be looked at (`people`) is drawn
+    /// as one: its own body on the people's skeleton. None until it is shown.
+    pub(crate) fn dressed(&self, launch: &Launch, name: &str) -> Option<Result<String, String>> {
+        let species = launch.content.creatures.find(name)?;
+        let shown = self.shown.values().find(|s| s.view.species == species)?;
+        Some(match &shown.model {
+            Some(Model { hide: Hide::Person(_), rig, .. }) => Ok(format!("{name} is drawn as a person: {} bones, {} triangles", rig.bones.len(), rig.mesh.indices.len() / 3)),
+            _ => Err(format!("{name} is not drawn as a person")),
+        })
     }
 
     /// The box a creature is drawn in, by its species' size and its own scale.
@@ -906,7 +866,7 @@ pub(crate) fn species_body(model: &creature::Model, parts: &[Part], meshes: &mut
 
 /// Paints an individual's skin through its species' body volume, off the main thread, so
 /// a herd coming into view never holds a frame: the body shows once its skin is ready.
-pub(crate) fn paint_skin(def: creature::BodyDef, parts: Vec<Part>, body: &SpeciesBody, seed: u32, inspect: bool) -> Task<Image> {
+pub(crate) fn paint_skin(def: creature::BodyDef, parts: Vec<Part>, body: &SpeciesBody, seed: u32) -> Task<Image> {
     let (shape, origin, dims) = (body.shape.clone(), body.origin, body.dims);
     AsyncComputeTaskPool::get().spawn(async move {
         let shell = shape.cell * 0.75 + 1.5 / skin::TEXELS;
@@ -914,8 +874,7 @@ pub(crate) fn paint_skin(def: creature::BodyDef, parts: Vec<Part>, body: &Specie
         let pixels = skin::paint_volume(&def, &parts, seed, origin, dims, shell, |p| shape.nearest(p).map(|(i, _)| (i, shape.distance(p))));
         let [w, h, d] = dims;
         let extent = Extent3d { width: w, height: h, depth_or_array_layers: d };
-        let usage = if inspect { RenderAssetUsages::all() } else { RenderAssetUsages::RENDER_WORLD };
-        let mut image = Image::new(extent, TextureDimension::D3, pixels, TextureFormat::Rgba8UnormSrgb, usage);
+        let mut image = Image::new(extent, TextureDimension::D3, pixels, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
         image.sampler = nearest();
         image
     })
@@ -926,7 +885,6 @@ pub(crate) fn paint_skin(def: creature::BodyDef, parts: Vec<Part>, body: &Specie
 struct Drawn<'w, 's> {
     visible: Query<'w, 's, &'static mut Visibility>,
     globals: Query<'w, 's, &'static GlobalTransform>,
-    inspect: Option<Res<'w, InspectEyes>>,
     /// How blows, strikes and deaths show (`combat_fx.ron`); without it, they show plainly.
     look: Option<Res<'w, crate::fight_fx::FightLook>>,
     /// How bodies walk, run, turn, stand about and flee (`creature_motion.ron`).
@@ -1423,7 +1381,7 @@ fn show(
             (body, Vec::new(), Some(Model { rig: rig.rig.clone(), moves: rig.moves.clone(), bones, hide: Hide::Coat(material), animator, size: species.def.body.rig_scale, drift: 0.0, back: Vec3::ZERO }), Handle::default(), None, Handle::default())
         } else {
             let body = creatures.bodies.entry(view.species).or_insert_with(|| species_body(&species.def.body.model, &species.parts, &mut dressing.meshes, &mut dressing.binds));
-            let painting = Some(paint_skin(species.def.body.with(&traits), species.parts.clone(), body, view.seed, drawn.inspect.is_some() && species.def.name == "base:shambler"));
+            let painting = Some(paint_skin(species.def.body.with(&traits), species.parts.clone(), body, view.seed));
             let skin = creatures.blank.get_or_insert_with(|| images.add(blank_skin())).clone();
             let size = Vec3::from_array(body.dims.map(|n| n as f32)) / skin::TEXELS;
             let frame = SkinFrame { origin: body.origin.extend(skin::TEXELS), size: size.extend(0.0) };
@@ -1949,7 +1907,7 @@ fn show(
             if let Hide::Person(person) = &mut model.hide {
                 let busy = shown.dying.is_some() || shown.view.pose == Pose::Attacking || shown.coiling.is_some() || shown.striking.is_some();
                 let life = if busy { default() } else { person.life.frame(&world, shown.view.pose, shown.view.position, speed > 0.25, now, dt) };
-                (frame.act, frame.over, frame.talks) = (life.act, life.over.map(|clip| (clip, None)), life.talks);
+                (frame.act, frame.over, frame.talks) = (life.act.map(|clip| (clip, None)), life.over.map(|clip| (clip, None)), life.talks);
                 // In bed they lie where the bed is; at the anvil they face it.
                 if let Some(yaw) = life.yaw {
                     let turn = Quat::from_rotation_y(yaw);
@@ -1958,7 +1916,7 @@ fn show(
                         root.translation = at;
                     }
                 }
-                let hold = frame.act.or(life.over).and_then(|clip| model.rig.clips[clip].meta.hold.clone()).or_else(|| person.carries.clone().filter(|_| !matches!(shown.view.pose, Pose::Resting) && frame.act.is_none_or(|a| !model.rig.clips[a].meta.busy)));
+                let hold = life.act.or(life.over).and_then(|clip| model.rig.clips[clip].meta.hold.clone()).or_else(|| person.carries.clone().filter(|_| !matches!(shown.view.pose, Pose::Resting) && life.act.is_none_or(|a| !model.rig.clips[a].meta.busy)));
                 if person.tool.as_ref().map(|(name, _)| name) != hold.as_ref() {
                     if let Some((_, entity)) = person.tool.take() {
                         commands.entity(entity).despawn();
