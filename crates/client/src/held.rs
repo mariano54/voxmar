@@ -65,13 +65,17 @@ impl Plugin for HeldPlugin {
             .init_resource::<Motion>()
             .init_resource::<HeldClock>()
             .add_systems(Update, crate::render::models::paint)
-            .add_systems(Update, show.after(crate::drops::shelf_things).after(crate::figures::show).after(crate::fight_fx::Reacted).run_if(in_state(Screen::InGame)))
+            .add_systems(Update, show.in_set(Moved).after(crate::drops::shelf_things).after(crate::figures::show).after(crate::fight_fx::Reacted).run_if(in_state(Screen::InGame)))
             .add_systems(OnExit(Screen::InGame), |mut motion: ResMut<Motion>, mut trail: ResMut<Trail>| {
                 *motion = Motion::default();
                 trail.swept.clear();
             });
     }
 }
+
+/// The hands moved this frame: what shows or sounds a blow by its stroke runs after.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Moved;
 
 /// The models of the hands and of every item that has one.
 #[derive(Resource, Default)]
@@ -383,7 +387,9 @@ fn show(
     let shown = pose(&motion, both, kind, handling, &bank, Limbs { hand, arm, palette }, bearing);
     motion.drawn = shown.models.len() + shown.item.is_some() as usize;
     let ribbon = handling.body.ribbon;
-    trail.colour = Vec3::from(if seen.flourish { ribbon.flourish } else { ribbon.colour });
+    // Of the metal that swings, but a flourish's its own.
+    let own = bearing.thing.map_or(Vec3::ONE, |(model, palette)| bank.sheen(model, palette));
+    trail.colour = if seen.flourish { Vec3::from(ribbon.flourish) } else { Vec3::from(ribbon.colour) * own };
     trail.swept = shown.swept;
     // First, not last: the renderer keeps the first of them, and when there are too many it
     // is the furthest thing on the ground that goes, not the hand.

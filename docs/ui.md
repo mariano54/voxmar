@@ -36,6 +36,7 @@ quiet until something happens; then it says so with movement and colour before w
 | `Tab`, `TabHover`, `TabOn` | the bar of screens |
 | `Well`, `WellHover`, `WellFocus` | what is typed or dragged in |
 | `Meter` with `BarHealth`, `Bar`, `BarGold`, `BarMagic` | health, progress of a thing, progress of a skill, prayer points |
+| `BossFrame` with `BarBoss`, `BossStone`, `BossStoneSpent` | a boss's health, and where its fight changes (`hud/boss.rs`) |
 | `KeyCap` | a key, beside what it does |
 | `Tooltip` | dark glass over anything, its rim tinted by rarity |
 | `Frame`, `Selection` | the hotbar and its chosen slot |
@@ -51,7 +52,7 @@ A pack redraws a piece by its texture's name; it keeps the size and slicing in `
   (4) inside small things, `GAP` (6) between things, `SECTION` (8) between groups, `OUTER`
   (12) inside a window.
 - Type has two sizes: `BODY` for reading and `LARGE` for a title or the one number that
-  matters. Headings are told apart by colour, not by more sizes.
+  matters (a boss's name, across the view as it is met, is the one thing twice that). Headings are told apart by colour, not by more sizes.
 - An item is 16 texels in a slot of 20; small icons beside words are 8 or 9.
 - Every screen fits a view of 1280×720 whole. Left on Auto, the interface grows with the window
   so the HUD takes about the same share of any screen (`ui::auto_scale`), and at any setting it
@@ -100,12 +101,19 @@ Calm: health and the hotbar at the foot, the crosshair, the quests followed at t
 first in full and the rest a line each, receding while nothing in them changes. Loud when it matters: experience and what came into the pack slide in and
 fade; a blow shows an arc toward who struck it and reddens the edges of the view; under a
 third of health the heart beats and the edges pulse with it. Buffs are icons only; tips are
-rare.
+rare, and stand at the left, where nothing else does (the right is the hand's), or in the
+corner under an open screen.
+
+A boss has an entrance the first time it is seen near or struck: two dark bands, its name and
+the line under it (`boss.NS.NAME.title` in a language file), three seconds and a half. Then its
+bar, while the fight lasts, with a stone wherever its RON's `phases` change the fight. In any
+fight, what was come upon (a land, a creature) waits to be announced until it is over.
 
 ## Pictures from the game's own models
 
-`portraits` draws a creature's real body, posed and lit in a few tones with a dark outline,
-into a small image on the CPU: the journal's portraits (a shape in brown ink until found) and
+`portraits` draws a creature's real body, posed, in a few tones with a dark outline
+(lit warm from the upper left, cool in the shade, with a line of ink wherever one thing passes
+before another) into a small image on the CPU: the journal's portraits (a shape in brown ink until found) and
 the player in the inventory and on the character screen, wearing and holding what they wear
 and hold. A picture is drawn once and kept; the player's is drawn thirty times a second, only
 while a screen shows it.

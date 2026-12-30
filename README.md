@@ -56,6 +56,8 @@ holding the button (reporting frame times, as `--flight` does), and `--mine` min
 the view that far (0..1, cracks and chips showing; 1 breaks it just before the screenshot).
 `--clip SECONDS` saves every frame of that much game time at 30 fps instead; `--clip-join` starts
 it the moment the player joins (to see what joining shows) rather than once the world settled, and
+`--clip-rate N` records N frames a second, `--play "0.1 left, 0.7 left, 1.5 dodge-left, 2 parry 6"` plays a fight through it
+(`left`, `right`, `dodge`, `dodge-left`, `dodge-right`, `parry`, each at its second and for as long as it says), and
 `--clip-command LINE` runs a console line as it starts (`--clip-command "/weather clear"` to watch
 the weather change); `--clip-open SCREEN` (`inventory`, `character`, `journal`, `quests` or
 `menu`) opens a screen a third of the way through and closes it two thirds through. Still shots also wait for the weather and the place's air to show.
@@ -86,7 +88,7 @@ machine. All are described in docs/quality.md.
 
 The title screen, over a slowly turning view of a demo world, leads to Singleplayer (saved
 worlds, most recently played first, to play, create or delete; one whose `world.ron` cannot
-be read is listed as damaged, with what can be done), Multiplayer (join by address; the last
+be read is listed as damaged, and restored from the copy of its last save if that is whole), Multiplayer (join by address; the last
 few servers are remembered) and Settings. A new world takes a name, an optional seed
 (a number, or any text, which is hashed; empty means random) and a game mode: Creative allows
 flight, Survival does not. Either way you are the world's admin, who can run commands.
@@ -320,6 +322,8 @@ Singleplayer worlds live in `voxmar/worlds/<name>/` next to the settings:
 
 - `world.ron`: name, seed, game mode, created and last played times, the generator id and
   version that made it, and the time of day.
+- `world.ron.bak`: a copy of `world.ron`, written with it at each save. The list of worlds offers
+  to restore a damaged one from it; by hand, copy it over `world.ron`.
 - `columns/<x>.<z>.bin`: each column a player has edited, as zlib-compressed postcard with the
   names of the blocks it uses, so a content change that renumbers blocks does not break saves.
   Untouched columns are not stored; generation recreates them exactly.

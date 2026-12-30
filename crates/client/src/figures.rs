@@ -450,7 +450,7 @@ pub(crate) fn show(
     remote: Res<RemotePlayers>,
     world: Res<ClientWorld>,
     pieces: Option<Res<crate::render::particles::TexturePieces>>,
-    atmosphere: Res<crate::render::atmosphere::SharedAtmosphere>,
+    (lamps, atmosphere): (Res<crate::render::lamps::Lamps>, Res<crate::render::atmosphere::SharedAtmosphere>),
     mut wardrobe: ResMut<Wardrobe>,
     mut figures: ResMut<Figures>,
     (mut models, mut modelled, things): (ResMut<ItemModels>, ResMut<ModelInstances>, Things),
@@ -552,7 +552,7 @@ pub(crate) fn show(
         // Lit as the ground it stands on, as creatures are.
         let cell = (figure.position + Vec3::Y * 0.5).floor().as_ivec3();
         let (sky, block) = (sky_light(&world, cell), block_light(&world, cell));
-        let lit = BodyLight::new(sky, block, false);
+        let lit = BodyLight::new(sky, block, false).by_lamp(&lamps, figure.position);
         if made.materials.get(&figure.material).is_some_and(|m| m.extension.light != lit)
             && let Some(mut material) = made.materials.get_mut(&figure.material)
         {

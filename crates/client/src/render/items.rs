@@ -229,8 +229,8 @@ fn init_gpu(mut commands: Commands, device: Res<RenderDevice>, asset_server: Res
                 (2, storage_buffer_read_only_sized(false, None)),
                 // The air and light, at the binding lighting.wgsl expects.
                 (6, uniform_buffer::<Atmosphere>(false)),
-                // Each texture layer's overlay, at the terrain's binding.
-                (7, texture_2d(TextureSampleType::Float { filterable: false })),
+                // Each texture's layer and overlay, at the terrain's binding.
+                (7, texture_2d(TextureSampleType::Uint)),
             ),
         ),
     );

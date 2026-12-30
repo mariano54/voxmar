@@ -23,7 +23,7 @@
 #else
 #import bevy_pbr::mesh_view_bindings::{view, globals, fog}
 #import voxmar::clouds::{value_noise, value_noise3}
-#import voxmar::lighting::{NORMALS, shade, shade_normal, apply_fog, sun_direction, sun_color, sun_shadow, grass_patch, weathered, wet_sheen, self_glow, light_curve}
+#import voxmar::lighting::{NORMALS, shade, shade_normal, apply_fog, sun_direction, sun_color, sun_shadow, grass_patch, atmosphere, snow_on, SNOW, weathered, wet_sheen, self_glow, light_curve}
 #ifdef TRANSLUCENT
 #import voxmar::water_surface::shade_water
 #endif
@@ -53,12 +53,11 @@ const CARDS_FROM: u32 = 8u;
 #else
 const CARDS_FROM: u32 = 6u;
 #endif
+// What each block texture shows, by its number (render/mod.rs, `layer_table`): its layer, that
+// of an overlay drawn over it, tinted (a grass block side's fringe), how it varies and glows,
+// and the colour it is dyed.
+@group(2) @binding(7) var block_layers: texture_2d<u32>;
 #ifndef PREPASS_PIPELINE
-// Each texture layer's overlay and glow (render/mod.rs, `layer_table`): r and g the layer
-// of an overlay drawn over it, tinted (a grass block side's fringe), plus one (0 for
-// none), b the overlay's tint, a how brightly the layer glows by itself (its low seven
-// bits) and whether it glows by the block light through it (`THROUGH`), a lit window.
-@group(2) @binding(7) var block_layers: texture_2d<f32>;
 // The tint byte's bits for a layer whose texture is a strip of frames, and for one its
 // pack gives other drawings of.
 const ANIMATED: u32 = 32u;
@@ -624,11 +623,10 @@ fn face_uv(local: vec3<f32>, face: u32) -> vec2<f32> {
 // the dappled shade under a crown stays put as the cascades move with the camera, instead
 // of sparkling as each move samples the leaf texture at new points. (The mips keep each
 // texture's coverage, so crowns cast as much shade far away as near.)
-fn alpha_test(uv: vec2<f32>, surface: u32, solid: u32) {
+fn alpha_test(uv: vec2<f32>, layer: u32, solid: u32) {
     if solid != 0u {
         return;
     }
-    let layer = i32(surface & 0xFFFu);
     var alpha: f32;
     if view.clip_from_view[3][3] == 1.0 {
         // Orthographic: a shadow cascade. Blocks per shadow texel, and texels per block.
@@ -649,7 +647,7 @@ struct VertexOutput {
     @builtin(position) position: vec4<f32>,
 #ifdef CUTOUT
     @location(0) uv: vec2<f32>,
-    @location(1) @interpolate(flat) surface: u32,
+    @location(1) @interpolate(flat) layer: u32,
     // Skips the alpha test: a leaf face with leaves behind it shades solidly.
     @location(2) @interpolate(flat) solid: u32,
 #endif
@@ -669,7 +667,8 @@ fn vertex(in: Vertex) -> VertexOutput {
 #ifdef CUTOUT
     out.solid = select(0u, 1u, face_of(in.packed.x) < FACE_PLANT && (in.packed.x & FLAG_BACKED) != 0u);
     out.uv = vertex_uv(in.packed.x, in.packed.y);
-    out.surface = surface_of(in.packed.x, in.packed.y);
+    // The layer alone is looked up here, once a corner rather than once a texel.
+    out.layer = textureLoad(block_layers, vec2(i32(surface_of(in.packed.x, in.packed.y) & 0xFFFu), 0), 0).r;
 #endif
     return out;
 }
@@ -678,7 +677,7 @@ fn vertex(in: Vertex) -> VertexOutput {
 @fragment
 fn fragment(in: VertexOutput) -> @builtin(frag_depth) f32 {
 #ifdef CUTOUT
-    alpha_test(in.uv, in.surface, in.solid);
+    alpha_test(in.uv, in.layer, in.solid);
 #endif
     return in.unclipped_depth;
 }
@@ -686,7 +685,7 @@ fn fragment(in: VertexOutput) -> @builtin(frag_depth) f32 {
 @fragment
 fn fragment(in: VertexOutput) {
 #ifdef CUTOUT
-    alpha_test(in.uv, in.surface, in.solid);
+    alpha_test(in.uv, in.layer, in.solid);
 #endif
 }
 #endif
@@ -849,15 +848,21 @@ const CLUMP_BULGE: f32 = 1.7;
 
 fn leaf_clump(world: vec3<f32>, face: u32) -> Clump {
     let p = world / CLUMP_SIZE;
-    let turn = vec3(value_noise3(p + 3.1), value_noise3(p + 19.7), value_noise3(p + 41.3)) - 0.5;
+    let fold = value_noise3(p * 1.7 + 7.7);
+    let turn = vec3(value_noise3(p + 3.1), value_noise3(p + 19.7), fold) - 0.5;
     var out: Clump;
     out.normal = normalize(NORMALS[face] + turn * CLUMP_BULGE + vec3(0.0, 0.2, 0.0));
-    out.hollow = smoothstep(0.2, 0.75, value_noise3(p * 1.7 + 7.7) * 0.7 + (turn.y + 0.5) * 0.3);
+    out.hollow = smoothstep(0.2, 0.75, fold * 0.7 + (turn.y + 0.5) * 0.3);
     return out;
 }
 
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
+}
+
+// The colour a texture is dyed, from its entry in the layer table (render/mod.rs, `layer_table`).
+fn dye(bits: u32) -> vec3<f32> {
+    return srgb_to_linear(vec3(f32(bits & 31u) / 31.0, f32((bits >> 5u) & 63u) / 63.0, f32(bits >> 11u) / 31.0));
 }
 
 // The biome colour a surface is tinted with, from the colours of the block column its face
@@ -890,15 +895,12 @@ fn biome_colour(kind: u32, colours: u32, world: vec3<f32>, face: u32) -> vec3<f3
 }
 
 #ifndef PREPASS_PIPELINE
-// The layer showing now for an animated layer: its frames, from the layer table's second
-// row (render/mod.rs, `layer_table`), each for its time, the layer itself first.
-fn animation_frame(layer: i32) -> i32 {
-    let animation = textureLoad(block_layers, vec2(layer, 1), 0);
-    let first = u32(animation.r * 255.0 + 0.5) | (u32(animation.g * 255.0 + 0.5) << 8u);
-    let frames = max(u32(animation.b * 255.0 + 0.5), 1u);
-    let ticks = max(animation.a * 255.0, 1.0);
-    let frame = u32(floor(globals.time * 20.0 / ticks)) % frames;
-    return select(i32(first + frame) - 1, layer, frame == 0u);
+// The layer an animated texture shows now: its frames, from the layer table's second row
+// (render/mod.rs, `layer_table`), each for its time, its own `layer` first.
+fn animation_frame(texture: i32, layer: i32) -> i32 {
+    let animation = textureLoad(block_layers, vec2(texture, 1), 0);
+    let frame = u32(floor(globals.time * 20.0 / f32(max(animation.b, 1u)))) % max(animation.g, 1u);
+    return select(i32(animation.r + frame) - 1, layer, frame == 0u);
 }
 
 // Texture coordinates within one block's piece of a drawing several blocks across. A piece does
@@ -915,16 +917,16 @@ fn within_piece(look: Laid, at: vec3<f32>, cell: vec3<i32>, face: u32) -> vec2<f
     return clamp(uv, inset, 1.0 - inset);
 }
 
-// The drawing of a layer with others (render/mod.rs, `layer_table`) the block at `cell`
-// shows on `face`: the layer itself or one of the others, by the block's position; or its
+// The drawing of a texture with others (render/mod.rs, `layer_table`) the block at `cell`
+// shows on `face`: its own `layer` or one of the others, by the block's position; or its
 // piece of a drawing several blocks across, laid as the face's texture coordinates run
 // (`face_uv`), each plane of blocks set off from the next so parallel walls differ. With it,
 // 1 if that is such a piece.
-fn variant_layer(layer: i32, cell: vec3<i32>, face: u32) -> vec2<i32> {
-    let variants = textureLoad(block_layers, vec2(layer, 1), 0);
-    let first = u32(variants.r * 255.0 + 0.5) | (u32(variants.g * 255.0 + 0.5) << 8u);
-    let count = max(u32(variants.b * 255.0 + 0.5), 1u);
-    let across = i32(variants.a * 255.0 + 0.5);
+fn variant_layer(texture: i32, layer: i32, cell: vec3<i32>, face: u32) -> vec2<i32> {
+    let variants = textureLoad(block_layers, vec2(texture, 1), 0);
+    let first = variants.r;
+    let count = max(variants.g, 1u);
+    let across = i32(variants.b);
     if across > 1 {
         let back = -1 - cell;
         var at: vec3<i32>;
@@ -973,18 +975,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
         return vec4(water, 1.0);
     }
 #endif
-    var layer = i32(surface_id & 0xFFFu);
-    // The layer's overlay, tint, variety and glow (render/mod.rs, `layer_table`).
-    let entry = textureLoad(block_layers, vec2(layer, 0), 0);
-    let tint_byte = u32(entry.b * 255.0 + 0.5);
+    let texture = i32(surface_id & 0xFFFu);
+    // The layer the texture shows, its overlay, tint, variety and glow (render/mod.rs, `layer_table`).
+    let entry = textureLoad(block_layers, vec2(texture, 0), 0);
+    var layer = i32(entry.r);
+    let tint_byte = entry.b & 255u;
     if (tint_byte & ANIMATED) != 0u {
-        layer = animation_frame(layer);
+        layer = animation_frame(texture, layer);
     }
     var look = Laid(in.uv, duv_dx, duv_dy);
     if tint_byte >= VARIED {
         let cell = vec3<i32>(floor(in.world_position - NORMALS[face_in] * 0.5));
         if (tint_byte & VARIED) != 0u {
-            let drawing = variant_layer(layer, cell, face_in);
+            let drawing = variant_layer(texture, layer, cell, face_in);
             layer = drawing.x;
             if drawing.y != 0 {
                 look.uv = within_piece(look, in.world_position, cell, face_in);
@@ -1005,6 +1008,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
 #endif
     }
     var albedo = textureSampleGrad(block_textures, block_sampler, look.uv, layer, look.dx, look.dy);
+    albedo = vec4(albedo.rgb * dye(entry.a), albedo.a);
 #ifdef FRINGE
     if !card_mask(in.uv, in.card, length(fwidth(in.uv)) * 16.0) {
         discard;
@@ -1044,7 +1048,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
 #ifndef TRANSLUCENT
     // A tinted overlay, as the fringe of grass on a grass block's side has, takes the
     // biome colour the top has.
-    var overlay = u32(entry.r * 255.0 + 0.5) | (u32(entry.g * 255.0 + 0.5) << 8u);
+    var overlay = entry.g;
 #ifdef FRINGE
     // A card shows its block's overlay (fruit among the leaves) only over the block itself,
     // not repeated across the cluster around it.
@@ -1093,8 +1097,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
     var color: vec3<f32>;
     if leaves {
         let clump = leaf_clump(in.world_position, face);
+        if atmosphere.ground.z > 0.0 {
+            // Snow lies on the shoulders of the clumps.
+            surface = vec4(mix(surface.rgb, SNOW, snow_on(in.world_position, vec3(0.0, saturate(0.5 * clump.normal.y + 0.6 * NORMALS[face].y), 0.0)) * smoothstep(0.7, 1.0, in.light.y)), surface.a);
+        }
         // Each clump its own shade, and every few trees their own hue, from cool to sunny.
-        let tone = value_noise3(vec3(in.world_position.xz / 11.0, 5.0)) - 0.5;
+        let tone = value_noise(in.world_position.xz / 11.0) - 0.5;
         let hue = 1.0 + tone * vec3(0.34, 0.12, -0.3);
         let ambient_shade = mix(0.7, 1.05, saturate(0.5 + 0.5 * clump.normal.y));
         let ao = in.light.x * mix(0.74, 1.0, clump.hollow);
@@ -1103,11 +1111,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
         color = shade(surface.rgb, shadow_at, face, in.light.y, in.light.z, in.light.x, plant, !plant);
     }
 #ifndef TRANSLUCENT
-    color = wet_sheen(color, in.world_position, NORMALS[face], surface.a, in.light.y);
+    color = wet_sheen(color, in.world_position, NORMALS[face], surface.a, in.light.y, in.light.z);
 #endif
     // A window glows by the light of the room behind it (the light reaching its face has
     // come through it): warm panes in a lit home, standing out at night as a lantern does.
-    let glow_byte = u32(entry.a * 255.0 + 0.5);
+    let glow_byte = entry.b >> 8u;
     var glow = f32(glow_byte & 127u) / 127.0;
     if (glow_byte & THROUGH) != 0u {
         glow = max(glow, THROUGH_GLOW * light_curve(in.light.z));

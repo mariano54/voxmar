@@ -140,7 +140,7 @@ impl Plugin for TerrainPlugin {
     }
 }
 
-/// The block texture array, and each texture layer's overlay and glow (`LayerInfo`).
+/// The block texture array, and each texture's layer, overlay and glow (`LayerInfo`).
 #[derive(Resource, Clone, ExtractResource)]
 pub struct TerrainTextures {
     pub textures: Handle<Image>,
@@ -1943,9 +1943,9 @@ fn init_pipelines(mut commands: Commands, asset_server: Res<AssetServer>) {
                 uniform_buffer::<WindUniform>(false),
                 // Biome colours of columns, by block.
                 storage_buffer_read_only_sized(false, None),
-                // The air and light (lighting.wgsl), and each texture layer's overlay and glow.
+                // The air and light (lighting.wgsl), and each texture's layer, overlay and glow.
                 uniform_buffer::<Atmosphere>(false),
-                texture_2d(TextureSampleType::Float { filterable: false }),
+                texture_2d(TextureSampleType::Uint),
             ),
         ),
     );

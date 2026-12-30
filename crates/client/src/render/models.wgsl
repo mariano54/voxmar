@@ -2,7 +2,7 @@
 // of the model's poses, its skin a ramp and a shade a texel, coloured by a palette.
 
 #import bevy_pbr::mesh_view_bindings::{view, lights}
-#import voxmar::lighting::{lamp_light, shade_normal, apply_fog, sun_direction, sun_color, sun_shadow}
+#import voxmar::lighting::{lamp_glint, shade_normal, apply_fog, sun_direction, sun_color, sun_shadow}
 #import voxmar::view_model::view_clip
 
 struct Vertex {
@@ -118,11 +118,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
         if open > 0.0 && glint > 0.01 {
             color += sun_color() * open * glint * shine * 0.55 * sun_shadow(in.world_position, normal, false) * (0.3 + paint.rgb);
         }
-        // A flame or lamp near by catches on it too.
-        color += lamp_light(block, in.world_position) * block * shine * 0.09 * smoothstep(-0.2, 0.9, dot(mirrored, key));
+        // A flame or lamp near by catches on it too, from where it stands.
+        color += lamp_glint(in.world_position, normal, to_eye, block) * shine * (0.3 + paint.rgb);
     }
     if glows {
+        // Its colour kept, as a glowing block's is (voxel.wgsl, `GLOW_PEAK`): brighter still,
+        // the display transform rolls a flame's orange to salmon.
         color = max(color, paint.rgb * 2.6);
+        color *= min(1.0, 1.15 / max(color.r, max(color.g, color.b)));
     }
     if (model.flags & IN_VIEW) != 0u {
         color += paint.rgb * NEVER_BLACK * (0.6 + 0.4 * ambient);

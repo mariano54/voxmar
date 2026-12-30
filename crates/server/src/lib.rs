@@ -21,6 +21,8 @@ mod doors;
 #[cfg(test)]
 mod fuzz;
 #[cfg(test)]
+mod together;
+#[cfg(test)]
 mod leaving;
 #[cfg(test)]
 mod seats;
@@ -28,8 +30,10 @@ mod guests;
 mod hearth;
 mod journal;
 mod lairs;
+mod laps;
 mod machines;
 mod quests;
+mod searches;
 mod blaze;
 mod coat;
 mod regrow;
@@ -63,7 +67,7 @@ use std::collections::VecDeque;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -456,6 +460,7 @@ pub struct ServerHandle {
     ticks: Arc<AtomicU64>,
     lagging: Arc<AtomicBool>,
     hurried: Arc<AtomicU32>,
+    unsaved: Arc<AtomicUsize>,
     /// The tick the server may tick up to, in lockstep (`ServerConfig::lockstep`).
     leash: Option<Arc<Leash>>,
 }
@@ -531,6 +536,13 @@ impl ServerHandle {
     /// on a busy machine keeps, where wall-clock seconds do not.
     pub fn ticks(&self) -> u64 {
         self.ticks.load(Ordering::Acquire)
+    }
+
+    /// How many of those who left no save holds yet as they left: usually none by the time
+    /// the others are told, but one who leaves after several others within a second waits for
+    /// the next save (`LEAVING_SAVES`). Whoever reads their file waits for this to be none.
+    pub fn leavers_unsaved(&self) -> usize {
+        self.unsaved.load(Ordering::Acquire)
     }
 
     /// Whether a server made to run behind (`ServerConfig::lag`) does so from now on: it
@@ -623,9 +635,10 @@ pub fn spawn(mut config: ServerConfig, content: Content) -> std::io::Result<Serv
     let ticks = Arc::new(AtomicU64::new(0));
     let lagging = Arc::new(AtomicBool::new(true));
     let hurried = Arc::new(AtomicU32::new(1));
+    let unsaved = Arc::new(AtomicUsize::new(0));
     let leash = config.lockstep.then(|| Arc::new(Leash::default()));
     let thread = {
-        let (stop, tick_times, ticks, lagging, hurried, leash) = (stop.clone(), tick_times.clone(), ticks.clone(), lagging.clone(), hurried.clone(), leash.clone());
+        let (stop, tick_times, ticks, lagging, hurried, unsaved, leash) = (stop.clone(), tick_times.clone(), ticks.clone(), lagging.clone(), hurried.clone(), unsaved.clone(), leash.clone());
         std::thread::Builder::new()
             .name("server".into())
             .spawn(move || {
@@ -635,11 +648,12 @@ pub fn spawn(mut config: ServerConfig, content: Content) -> std::io::Result<Serv
                 server.generation_changed = generation_changed;
                 server.lagging = lagging;
                 server.hurried = hurried;
+                server.unsaved = unsaved;
                 server.leash = leash;
                 server.run(&stop, &tick_times, &ticks)
             })?
     };
-    Ok(ServerHandle { connections, console, stop, thread: Some(thread), tick_times, ticks, lagging, hurried, leash })
+    Ok(ServerHandle { connections, console, stop, thread: Some(thread), tick_times, ticks, lagging, hurried, unsaved, leash })
 }
 
 /// Puts the server's thread in the class of a game client's frame threads on macOS (the
@@ -683,6 +697,9 @@ fn open_world(config: &mut ServerConfig) -> std::io::Result<(Option<WorldSave>, 
             meta.draw_key = config.draw_key.unwrap_or_else(save::random_key);
         }
         meta
+    } else if save.has_land() {
+        // Never a new world over the land of one whose `world.ron` is lost.
+        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{} holds land but no world.ron: put one back, as a copy of its world.ron.bak", dir.display())));
     } else {
         let name = dir.file_name().map_or_else(|| "world".into(), |name| name.to_string_lossy().into_owned());
         let meta = keyed(WorldMeta::new(name, config.seed, new_mode));
@@ -755,6 +772,10 @@ pub(crate) struct Server {
     config: ServerConfig,
     /// Whether its players' land is missing, as it last said (taken back with the server).
     land_missing: voxmar_engine::jobs::LandMissing,
+    /// Places being looked for (`/locate`).
+    searches: searches::Searches,
+    /// What a slow tick was doing, for the log.
+    laps: laps::Laps,
     meta: WorldMeta,
     /// The last save generation begun, whether or not it counted: none is begun twice, so
     /// files a failed save left can never pass for a later one's.
@@ -770,6 +791,8 @@ pub(crate) struct Server {
     /// until a save holding them counts, since until then their file is older than what they
     /// left in chests and on the ground. One who joins again before then takes this.
     leavers: FxHashMap<String, (String, SavedPlayer)>,
+    /// How many there are, for whoever holds the server (`ServerHandle::leavers_unsaved`).
+    unsaved: Arc<AtomicUsize>,
     content: Content,
     generator: Arc<dyn Generator>,
     /// The same generator, for what commands ask about the land.
@@ -975,6 +998,8 @@ impl Server {
         let finds = Arc::new(finds::Finds::load(&content.files, &content).expect("checked by load_content"));
         let mut server = Self {
             config,
+            searches: Default::default(),
+            laps: Default::default(),
             land_missing: Default::default(),
             tick,
             day: meta.day.unwrap_or(tick) as f64,
@@ -986,6 +1011,7 @@ impl Server {
             leaving_paid: 0,
             save_failing: false,
             leavers: FxHashMap::default(),
+            unsaved: Arc::default(),
             content,
             generator,
             overworld,
@@ -1147,8 +1173,10 @@ impl Server {
             // In lockstep, the tick its player allows, read before its messages: what the
             // player sent before allowing it is then handled before the tick.
             let allowed = self.leash.as_ref().map(|leash| leash.allowed.load(Ordering::Acquire));
+            self.laps.begin();
             self.accept_connections();
             self.receive_generated();
+            self.laps.mark("land arriving");
             // Timed actions due by now complete after the messages that came before now,
             // which may have cancelled them.
             let now = Instant::now();
@@ -1157,6 +1185,8 @@ impl Server {
             while let Ok(line) = self.console.try_recv() {
                 self.console(&line);
             }
+            self.tell_found();
+            self.laps.mark("messages");
             let now = Instant::now();
             let held = allowed.is_some_and(|allowed| ticks.load(Ordering::Relaxed) >= allowed);
             if held {
@@ -1167,6 +1197,9 @@ impl Server {
             }
             if now >= next_tick {
                 self.tick();
+                if let Some(slow) = self.laps.end() {
+                    tracing::info!("{slow}");
+                }
                 // Released after the tick's messages are sent: whoever reads this count
                 // finds them waiting (`ServerHandle::ticks`).
                 ticks.fetch_add(1, Ordering::Release);
@@ -1292,10 +1325,17 @@ impl Server {
             if self.save.is_some() {
                 let saved = player.saved(&self.content.skills, &self.content.effects);
                 self.leavers.insert(player_key(&player.name), (player.name.clone(), saved));
+                self.count_leavers();
                 self.save_wanted = true;
             }
         }
         self.players.remove(&id);
+    }
+
+    /// Says how many who left are not saved yet: before the others are told they are gone, so
+    /// one told so who then reads none knows a save holds them.
+    pub(crate) fn count_leavers(&self) {
+        self.unsaved.store(self.leavers.len(), Ordering::Release);
     }
 
     /// Saves the world for those who left, unless it was saved for leavers too often of late:
@@ -1336,16 +1376,23 @@ impl Server {
         self.regrow();
         self.tick_felled(false);
         self.look_around();
+        self.laps.mark("finds and fires");
         self.check_quests();
+        self.laps.mark("quests");
         self.tick_items();
+        self.laps.mark("items");
         self.tick_creatures();
         self.tick_fights();
         self.ping_players();
         self.tick_prayers();
+        self.laps.mark("fights");
         self.flow();
+        self.laps.mark("water");
         self.blaze();
+        self.laps.mark("blazes");
         self.watch_stores();
         self.replicate_owned_traits();
+        self.laps.mark("stores");
         // Loading again around any player whose land is missing (one just come, or gone
         // beyond their view): every worker streams until it has come (voxmar_engine::jobs).
         let missing = self.players.values().any(|p| p.joined && self.land_missing_around(p.position));
@@ -1356,6 +1403,7 @@ impl Server {
         }
         self.unload_columns();
         self.broadcast_players();
+        self.laps.mark("streaming");
         if self.tick.is_multiple_of(TICKS_PER_SECOND as u64) {
             self.broadcast(self.time_message());
             self.first_dusk();
@@ -1364,10 +1412,12 @@ impl Server {
             }
             self.send_fires();
         }
+        self.laps.mark("news of the world");
         if self.tick.is_multiple_of(SAVE_INTERVAL) {
             self.save();
         }
         self.save_leavers();
+        self.laps.mark("saving");
         if self.tick.is_multiple_of(60 * TICKS_PER_SECOND as u64) {
             self.forget_old_kits();
         }
@@ -1503,6 +1553,7 @@ impl Server {
                 // into place are written again next time.
                 if moved {
                     self.leavers.clear();
+                    self.count_leavers();
                     self.dirty.retain(|pos| !written.contains(pos));
                 }
             }

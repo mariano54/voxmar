@@ -113,6 +113,9 @@ fn leaf_flutter(world: vec3<f32>) -> vec3<f32> {
     let phase = world.x * 0.7 + world.z * 0.5 + world.y * 0.3;
     let t = wind.flutter;
     let flutter = vec3(sin(t * 1.6 + phase), sin(t * 2.3 + phase * 1.3) * 0.5, cos(t * 1.9 + phase));
-    let lean = wind_direction() * strength * gust(world.xz) * 0.08;
-    return flutter * (0.015 + 0.04 * strength) + vec3(lean.x, 0.0, lean.y);
+    // In a wind whole boughs heave with the gusts, a crown's one side after the other's.
+    let g = gust(world.xz);
+    let heave = sin(t * 0.55 + world.x * 0.21 + world.z * 0.17 + world.y * 0.12 + g * 3.0);
+    let lean = wind_direction() * strength * (0.1 * g + strength * (0.16 * g + 0.09 * heave));
+    return flutter * (0.015 + 0.04 * strength) + vec3(lean.x, 0.05 * strength * strength * heave, lean.y);
 }

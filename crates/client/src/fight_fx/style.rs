@@ -273,6 +273,9 @@ pub struct CameraLook {
     pub vignette_seconds: f32,
     pub block_shake: f32,
     pub block_jolt: f32,
+    /// How big the marks are where a blow meets the guard (blocks): a block's and a perfect
+    /// one's.
+    pub guard_marks: (f32, f32),
     pub recoil: f32,
     pub punch_seconds: f32,
     /// Degrees the view is carried along with a blow that lands.
@@ -280,6 +283,8 @@ pub struct CameraLook {
     pub perfect_sparks: Burst,
     /// Degrees the view leans into a dodge, and the seconds it takes.
     pub dodge_lean: f32,
+    /// How much louder and how much higher (under 1, lower) a flourish's swing is heard.
+    pub flourish_swing: (f32, f32),
     pub dodge_seconds: f32,
 }
 
@@ -454,6 +459,10 @@ impl FightLook {
             ("camera.recoil", camera.recoil),
             ("camera.punch_seconds", camera.punch_seconds),
             ("camera.push", camera.push),
+            ("camera.guard_marks", camera.guard_marks.0),
+            ("camera.guard_marks", camera.guard_marks.1),
+            ("camera.flourish_swing", camera.flourish_swing.0),
+            ("camera.flourish_swing", camera.flourish_swing.1),
             ("camera.dodge_lean", camera.dodge_lean),
             ("camera.dodge_seconds", camera.dodge_seconds),
         ];

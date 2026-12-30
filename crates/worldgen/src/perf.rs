@@ -320,7 +320,7 @@ const GOLDEN: [(u64, [(i32, i32); 8]); 6] = [
 ];
 
 /// The hash of `GOLDEN`'s columns per seed, as generation makes them now.
-const EXPECTED: [u64; 6] = [0x6fe0c486f705eed6, 0x07e39c2961008711, 0xf315e242d3aba9c3, 0x122ab8840270cd6a, 0xe1e02ed3215f490e, 0xee605fccb7cebada];
+const EXPECTED: [u64; 6] = [0x3d69ce90a07692f1, 0x6f55ed50c37eff8e, 0x289b16a84557f13e, 0xa17dbe68dbba03bd, 0xc462d4125ca91b82, 0x73f123c7a65b3bb3];
 
 /// Generation's output stays exactly as it was: performance work must not change a block.
 /// When a change to the output is deliberate (new terrain, a biome's colours), replace
@@ -349,7 +349,7 @@ fn output_is_unchanged() {
 
 /// The hash of the light over four 3×3 areas, one per seed of `GOLDEN`'s first four, as
 /// lighting makes it now.
-const LIGHT: u64 = 0x2923024e18114411;
+const LIGHT: u64 = 0xf2b09d78eb641416;
 
 /// Lighting stays exactly as it was too: the light of the centre column of a 3×3 area on
 /// each of `GOLDEN`'s first four seeds, with the border the mesher reads. When generation changes on
@@ -386,7 +386,7 @@ fn golden_areas(registry: &Arc<BlockRegistry>) -> Vec<[Arc<Column>; 9]> {
 
 /// The hash of the meshes of the centre columns of `golden_areas`, at every level of
 /// detail, as meshing makes them now.
-const MESH: u64 = 0xa47f06363bb410ad;
+const MESH: u64 = 0x110174236178c6bf;
 
 /// Meshing stays exactly as it was: every vertex, index, grass blade and the connectivity
 /// of each chunk of the centre columns of `golden_areas`, at every level of detail. When

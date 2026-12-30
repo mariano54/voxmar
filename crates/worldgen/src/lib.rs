@@ -28,6 +28,7 @@ mod generated_water;
 mod geology;
 mod growth;
 mod hue;
+mod lanes;
 mod lattice;
 mod levels;
 mod noise;
@@ -1028,8 +1029,8 @@ impl Sampler<'_> {
             .map(|(tree, cover)| (self.world.terrain.leaves(tree), cover));
         let byte = |c: [f32; 3]| c.map(|v| v.round().clamp(0.0, 255.0) as u8);
         let (climate, n) = self.climate_colors(&site, x, z);
-        let [grass, foliage, water_color] = self.biome_colors(climate, n, &pick, Biomes::blend(pick.edge, site.fertility)).map(byte);
-        let colors = BiomeColors { grass, foliage, water: water_color };
+        let [grass, foliage, water_color] = self.biome_colors(climate, n, &pick, Biomes::blend(pick.edge, site.fertility));
+        let colors = BiomeColors { grass: hue::grass_of(&[(1.0, grass)]), foliage: byte(foliage), water: byte(water_color) };
         SurfaceSample { height, ground, water, water_level: site.water, canopy, climate: site.tint(), colors }
     }
 
@@ -1049,10 +1050,11 @@ impl Sampler<'_> {
         let cell = p.div_euclid(IVec2::splat(biome::CELL));
         let f = (p - cell * biome::CELL).as_vec2() / biome::CELL as f32;
         let mut sum = [[0.0f32; 3]; 3];
+        let mut grass = [(0.0, [0.0; 3]); 4];
         // Corners of the same biomes at the same share have the same colours (all four,
         // inside a biome), worked out once.
         let mut last: Option<((BiomeId, BiomeId, u32), [[f32; 3]; 3])> = None;
-        for (dx, dz, w) in [(0, 0, (1.0 - f.x) * (1.0 - f.y)), (1, 0, f.x * (1.0 - f.y)), (0, 1, (1.0 - f.x) * f.y), (1, 1, f.x * f.y)] {
+        for (i, (dx, dz, w)) in [(0, 0, (1.0 - f.x) * (1.0 - f.y)), (1, 0, f.x * (1.0 - f.y)), (0, 1, (1.0 - f.x) * f.y), (1, 1, f.x * f.y)].into_iter().enumerate() {
             let at = (cell + IVec2::new(dx, dz)) * biome::CELL;
             let pick = self.pick(at.x, at.y);
             let share = Biomes::blend(pick.edge, site.fertility);
@@ -1062,14 +1064,15 @@ impl Sampler<'_> {
                 _ => self.biome_colors(climate, n, &pick, share),
             };
             last = Some((key, colors));
-            for (total, c) in sum.iter_mut().zip(colors) {
+            grass[i] = (w, colors[0]);
+            for (total, c) in sum.iter_mut().zip(colors).skip(1) {
                 for k in 0..3 {
                     total[k] += w * c[k];
                 }
             }
         }
         let byte = |c: [f32; 3]| c.map(|v| v.round().clamp(0.0, 255.0) as u8);
-        BiomeColors { grass: byte(sum[0]), foliage: byte(sum[1]), water: byte(sum[2]) }
+        BiomeColors { grass: hue::grass_of(&grass), foliage: byte(sum[1]), water: byte(sum[2]) }
     }
 
     /// The climate's colours at a site (grass, foliage, water), and the palette noise there.
@@ -1082,7 +1085,7 @@ impl Sampler<'_> {
     }
 
     /// Colours from the climate's and the biomes of `pick`, the neighbour's taking `share`:
-    /// grass, foliage and water.
+    /// grass (before it is softened, `hue::grass_of`), foliage and water.
     fn biome_colors(&self, climate: [[f32; 3]; 3], n: f32, pick: &Pick, share: f32) -> [[f32; 3]; 3] {
         let own = |biome: BiomeId| {
             let colors = &self.world.biomes.get(biome).colors;
@@ -1095,9 +1098,7 @@ impl Sampler<'_> {
             own
         };
         let (home, neighbour) = (own(pick.home), own(pick.neighbour));
-        let mut colors: [[f32; 3]; 3] = std::array::from_fn(|i| mix3(home[i], neighbour[i], share));
-        colors[0] = hue::soften_grass(colors[0]);
-        colors
+        std::array::from_fn(|i| mix3(home[i], neighbour[i], share))
     }
 
     /// The biome picker's fields and the rock province at (x, z), for cave biomes.

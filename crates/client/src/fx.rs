@@ -585,7 +585,7 @@ mod tests {
             }
         }
         world.set_block(IVec3::new(0, 69, 0), stone);
-        let solid = crate::render::particles::TexturePieces::new(&[crate::textures::Rgba { width: 16, height: 16, pixels: vec![255; 1024] }], &[]);
+        let solid = crate::render::particles::TexturePieces::new(&crate::block_layers::BlockLayers::plain(vec![crate::textures::Rgba { width: 16, height: 16, pixels: vec![255; 1024] }]));
         let effect = &fx.effects["settle"];
         let settle = burst_particles(&burst("settle", None), &world, &content.blocks, Some(&solid), 1.0, &mut dice);
         assert!(!settle.is_empty());

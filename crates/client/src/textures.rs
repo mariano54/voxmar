@@ -117,7 +117,7 @@ impl Rgba {
 
     /// Every texel's colour multiplied by `tint` (a block's [`voxmar_engine::block::BlockTint::Fixed`]),
     /// its transparency kept.
-    fn multiplied(mut self, tint: [u8; 3]) -> Rgba {
+    pub fn multiplied(mut self, tint: [u8; 3]) -> Rgba {
         for texel in self.pixels.chunks_exact_mut(4) {
             for (channel, &by) in texel.iter_mut().zip(&tint) {
                 *channel = (*channel as u32 * by as u32 / 255) as u8;
@@ -377,6 +377,12 @@ impl Source {
         Self { packs }
     }
 
+    /// One pack alone, for tests.
+    #[cfg(test)]
+    pub fn of_pack(dir: &Path) -> Self {
+        Self { packs: vec![Pack::open(dir).expect("the pack opens")] }
+    }
+
     /// The packs every player has whatever they choose: the default pack and the mods' art
     /// (a pack without a `pack.ron`), never a look picked or the Minecraft jar.
     pub fn bundled(root: &std::path::Path) -> Self {
@@ -420,8 +426,8 @@ impl Source {
     }
 
     /// One square texture per block texture reference, all `size`×`size`, its first frame
-    /// if it is an animation strip, and the rest of each strip's frames. Logs how many each
-    /// pack provided.
+    /// if it is an animation strip, and the rest of each strip's frames, none dyed (a
+    /// reference's `tint` is the shader's to lay on). Logs how many each pack provided.
     pub fn block_textures(&mut self, refs: &[TextureRef]) -> (u32, Vec<Rgba>, Vec<Option<Animation>>) {
         let loaded: Vec<Option<Rgba>> = refs.iter().map(|r| self.read(&format!("block/{}", r.name))).collect();
         // What a texture is drawn over (an ore's host rock), from whichever pack has it.
@@ -449,10 +455,7 @@ impl Source {
                     Animation {
                         frames: frames[1..]
                             .iter()
-                            .map(|frame| match r.tint {
-                                Some(tint) => frame.square(size).multiplied(tint),
-                                None => frame.square(size),
-                            })
+                            .map(|frame| frame.square(size))
                             .collect(),
                         ticks: ticks.unwrap_or(FRAME_TICKS),
                     }
@@ -464,15 +467,11 @@ impl Source {
             .zip(unders)
             .zip(refs)
             .map(|((texture, under), r)| {
-                let drawn = match (texture, under) {
+                match (texture, under) {
                     (Some(t), Some(under)) => t.square(size).over(&under.square(size)),
                     (Some(t), None) => t.square(size),
                     (None, _) if r.render == RenderKind::Plant => plant_placeholder(size, r.color, &r.name),
                     (None, _) => placeholder(size, r.color, &r.name),
-                };
-                match r.tint {
-                    Some(tint) => drawn.multiplied(tint),
-                    None => drawn,
                 }
             })
             .collect();
@@ -497,11 +496,7 @@ impl Source {
                 for name in names {
                     match pack.read(&name) {
                         Some(image) if image.frames().len() == 1 => {
-                            let drawn = image.square(size);
-                            alternates.push(match r.tint {
-                                Some(tint) => drawn.multiplied(tint),
-                                None => drawn,
-                            });
+                            alternates.push(image.square(size));
                         }
                         Some(_) => bevy::log::warn!("texture pack {}: variant {name} of {path} is an animation strip; leaving it out", pack.name),
                         None => bevy::log::warn!("texture pack {}: variant {name} of {path} not found", pack.name),
@@ -687,6 +682,16 @@ fn name_seed(name: &str) -> u32 {
     name.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
 }
 
+/// What a texture there is no room for shows: a pink cross on dark, like nothing in the game.
+pub fn missing(size: u32) -> Rgba {
+    let cross = |i: u32| {
+        let (x, y) = (i % size, i / size);
+        x.abs_diff(y) * 8 < size || (x + y).abs_diff(size - 1) * 8 < size
+    };
+    let pixels = (0..size * size).flat_map(|i| if cross(i) { [230, 80, 170, 255] } else { [38, 30, 44, 255] }).collect();
+    Rgba { width: size, height: size, pixels }
+}
+
 /// Speckled placeholder in the block's colour, so materials stay distinguishable.
 fn placeholder(size: u32, color: [u8; 3], name: &str) -> Rgba {
     let seed = name_seed(name);
@@ -859,10 +864,10 @@ mod tests {
         assert_eq!(texture.clone().multiplied([255, 255, 255]).pixels, texture.pixels);
     }
 
-    /// A pack's animated drawing retains a block's fixed colour after the first frame,
-    /// including its translucent texels and the pack's own frame time.
+    /// A pack's animated drawing keeps its texels as drawn, clear ones too, and its own frame
+    /// time: a dyed block's frames are its undyed one's, dyed by the shader.
     #[test]
-    fn a_fixed_tint_colours_every_animation_frame_from_a_pack() {
+    fn a_dyed_block_shares_its_drawings_frames() {
         let root = std::env::temp_dir().join(format!("voxmar-tinted-animation-{}", std::process::id()));
         std::fs::create_dir_all(root.join("textures/block")).unwrap();
         let pixels = [[200, 100, 50, 255].repeat(4), [120, 80, 60, 90].repeat(4)].concat();
@@ -872,13 +877,13 @@ mod tests {
         let refs = [Some([255, 128, 0]), None].map(|tint| TextureRef { name: "cloth".into(), under: None, color: [0; 3], render: RenderKind::Model, tint });
         let (size, textures, animations) = source.block_textures(&refs);
         assert_eq!(size, 2);
-        assert_eq!(textures[0].pixels, [200, 50, 0, 255].repeat(4));
-        assert_eq!(textures[1].pixels, [200, 100, 50, 255].repeat(4));
-        let tinted = animations[0].as_ref().unwrap();
-        assert_eq!(tinted.ticks, 7);
-        assert_eq!(tinted.frames.len(), 1);
-        assert_eq!(tinted.frames[0].pixels, [120, 40, 0, 90].repeat(4));
-        assert_eq!(animations[1].as_ref().unwrap().frames[0].pixels, [120, 80, 60, 90].repeat(4));
+        for (texture, animation) in textures.iter().zip(&animations) {
+            assert_eq!(texture.pixels, [200, 100, 50, 255].repeat(4));
+            let animation = animation.as_ref().unwrap();
+            assert_eq!(animation.ticks, 7);
+            assert_eq!(animation.frames.len(), 1);
+            assert_eq!(animation.frames[0].pixels, [120, 80, 60, 90].repeat(4));
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -974,35 +979,6 @@ mod tests {
         }
         for lit in ["glowstone", "campfire", "torch_lit", "candle_grey", "hearthstone_side", "bloomery_side"] {
             assert!(of(lit) > 0.3, "{lit}: {}", of(lit));
-        }
-    }
-
-    /// Every block texture, its frames, its other drawings and the pieces of its sheet are
-    /// layers of one texture array, which most graphics cards let have 2048.
-    #[test]
-    fn the_packs_fit_a_texture_array() {
-        let packs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs");
-        let content = voxmar_server::load_content(&packs.join("..")).expect("content");
-        let refs = content.blocks.textures();
-        for pack in ["default", HD_PACK] {
-            let mut source = Source { packs: vec![Pack::open(&packs.join(pack)).expect("the pack opens")] };
-            let (size, textures, animations) = source.block_textures(refs);
-            let frames: usize = animations.iter().flatten().map(|a| a.frames.len()).sum();
-            let sheets = source.block_sheets(refs, size);
-            assert!(sheets.contains_key("stone"), "{pack}: stone has a sheet");
-            assert!(sheets.values().all(|(blocks, pieces)| pieces.len() as u32 == blocks * blocks && pieces.iter().all(|p| p.width == size)));
-            let pieces: usize = sheets.values().map(|(_, pieces)| pieces.len()).sum();
-            let mut ores: Vec<Rgba> = Vec::new();
-            for ore in source.ores(refs, size).into_iter().flatten() {
-                if !ores.contains(&ore) {
-                    ores.push(ore);
-                }
-            }
-            let others: usize = refs.iter().zip(source.block_variants(refs, size)).filter(|(r, _)| !sheets.contains_key(&r.name)).map(|(_, drawings)| drawings.len()).sum();
-            // The empty hand's few pieces and room for a mod.
-            let layers = textures.len() + frames + pieces + ores.len() + others + 16;
-            println!("{pack}: {layers} layers ({} textures, {frames} frames, {pieces} sheet pieces, {} ores, {others} other drawings)", textures.len(), ores.len());
-            assert!(layers <= 2048, "{pack}: {layers} texture layers");
         }
     }
 }

@@ -4,8 +4,8 @@
 {
     "block/stone": (texture: "block/stone_sheet", blocks: 4),
     "block/deepslate": (texture: "block/deepslate_sheet", blocks: 4),
-    "block/dirt": (texture: "block/dirt_sheet", blocks: 4),
-    "block/cobblestone": (texture: "block/cobblestone_sheet", blocks: 4),
+    "block/dirt": (texture: "block/dirt_sheet", blocks: 3),
+    "block/cobblestone": (texture: "block/cobblestone_sheet", blocks: 3),
     "block/sand": (texture: "block/sand_sheet", blocks: 3),
     "block/gravel": (texture: "block/gravel_sheet", blocks: 3),
     "block/slate": (texture: "block/slate_sheet", blocks: 3),

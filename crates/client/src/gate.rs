@@ -853,6 +853,8 @@ struct Gate {
     /// The tarn visit and the two peers' positions before it, for returning to the gorge
     /// before the settlement lookup uses the observer's position.
     tarn: Option<TarnVisit>,
+    /// The look for the tarn, off the frame.
+    tarn_search: Option<std::thread::JoinHandle<Option<IVec3>>>,
     /// Where `/locate ore` found a sample of ore.
     ore: IVec3,
     /// The Mining level before the ore step raised it, to put back (none when it did not).
@@ -1201,6 +1203,7 @@ impl Gate {
             gorge: IVec3::ZERO,
             gorge_reached: false,
             tarn: None,
+            tarn_search: None,
             settlement: IVec3::ZERO,
             settlement_reply: String::new(),
             town: IVec3::ZERO,
@@ -14337,8 +14340,11 @@ impl SwingWatch {
 
 /// The gate's frame for the watched swing (game seconds).
 const SWING_FRAME: f32 = 1.0 / 60.0;
-/// Server seconds the watched swing has to play out and be answered.
+/// Server seconds the watched swing has to begin and be answered, and to play out once begun:
+/// it plays a frame of its own at each one drawn, some sixty in all, which a machine running
+/// every track's tests beside the gate can take over five seconds to draw.
 const SWING_WAIT: f32 = 4.0;
+const SWING_PLAY: f32 = 16.0;
 
 /// Watches the weapon step's first swing: pressed once the bear is in reach and aimed at,
 /// then followed each frame until its stroke is back at rest and the server has answered
@@ -14389,7 +14395,9 @@ fn watch_swing(world: &mut World, gate: &mut Gate, far: bool, now: f32) -> bool 
                 world.resource_mut::<crate::held::HeldClock>().step = Some(SWING_FRAME);
             }
             let answered = world.resource::<crate::creatures::Creatures>().blows > gate.swing_watch.pressed.1;
-            if (gate.swing_watch.ended && answered) || gate.server_now - gate.swing_watch.pressed.0 > SWING_WAIT {
+            let playing = !gate.swing_watch.ended && !gate.swing_watch.frames.is_empty();
+            let wait = if playing { SWING_PLAY } else { SWING_WAIT };
+            if (gate.swing_watch.ended && answered) || gate.server_now - gate.swing_watch.pressed.0 > wait {
                 judge_swing(world, gate, answered);
             }
             true
@@ -14445,8 +14453,8 @@ fn judge_swing(world: &mut World, gate: &mut Gate, answered: bool) {
         Some((_, connect, _)) if !(-1e-4..=buffer + 1e-4).contains(&(connect - windup)) => Err(format!("the swing was timed to connect {connect:.3} s in, not at the wind-up of {windup:.3} s nor within the {buffer:.2} s a click is held for the beat")),
         Some((at, connect, _)) if (at - connect).abs() > SWING_FRAME + 1e-3 => Err(format!("the swing peaked {at:.3} s in, where the server judges its blow at {connect:.3} s")),
         Some((_, _, weight)) if weight < 0.9 => Err(format!("the swing went only {weight:.2} of the way out")),
-        Some(_) if !watch.ended => Err(format!("the swing never came back to rest in {SWING_WAIT} server s ({} frames)", watch.frames.len())),
-        Some(_) if !answered => Err(format!("the server answered no blow for the swing in {SWING_WAIT} s")),
+        Some(_) if !watch.ended => Err(format!("the swing never came back to rest in {SWING_PLAY} server s ({} frames)", watch.frames.len())),
+        Some(_) if !answered => Err(format!("the server had answered no blow for the swing {SWING_WAIT} s in or by its end")),
         Some(_) if !watch.shot => Err("the swing was never shot as it connected".to_string()),
         Some(_) if watch.drawn != models || models == 0 => Err(format!("the hand was drawn with {} models as it connected, where it takes {models}", watch.drawn)),
         Some((at, _, weight)) => Ok(format!(
@@ -20925,16 +20933,25 @@ fn return_teleport(at: Vec3) -> String {
 fn tarns(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
     match gate.phase {
         0 => {
-            let generator = world.resource::<crate::render::lod::WorldGenerator>().get().cloned();
-            let at = generator.and_then(|g| {
-                // The first highland can lie below the tarn floor. Try a bounded spread
-                // of alpine districts, so the gate visits suitable high ground in this world.
-                [IVec2::ZERO, IVec2::new(24000, 8000), IVec2::new(-8000, 24000), IVec2::new(-24000, -8000), IVec2::new(8000, -24000)].into_iter().find_map(|offset| {
-                    let alpine = g.locate_biome("alpine_meadow", gate.feet.xz() + offset, 60000)?;
-                    g.locate_tarn(alpine, 4096)
-                })
-            });
-            let Some(at) = at else {
+            // Off the frame: a look over so much land froze the game for 1.7 s, which the
+            // gate's own report of its frames then gave as the game's.
+            let Some(search) = gate.tarn_search.take_if(|search| search.is_finished()) else {
+                if gate.tarn_search.is_none() {
+                    let generator = world.resource::<crate::render::lod::WorldGenerator>().get().cloned();
+                    let from = gate.feet.xz();
+                    gate.tarn_search = Some(std::thread::spawn(move || {
+                        let g = generator?;
+                        // The first highland can lie below the tarn floor. Try a bounded spread
+                        // of alpine districts, so the gate visits suitable high ground in this world.
+                        [IVec2::ZERO, IVec2::new(24000, 8000), IVec2::new(-8000, 24000), IVec2::new(-24000, -8000), IVec2::new(8000, -24000)].into_iter().find_map(|offset| {
+                            let alpine = g.locate_biome("alpine_meadow", from + offset, 60000)?;
+                            g.locate_tarn(alpine, 4096)
+                        })
+                    }));
+                }
+                return;
+            };
+            let Some(at) = search.join().ok().flatten() else {
                 gate.check("tarns", Err("no visible generated tarn in the sampled alpine highlands".into()));
                 // Sent home, its way back kept: its position still lags the return, and the
                 // settlement step takes `observer_home` as home over that.

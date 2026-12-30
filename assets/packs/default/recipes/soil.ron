@@ -6,7 +6,7 @@
     palettes: {
         "dirt": ["#594332", "#6b523d", "#7d6148", "#8c6f53", "#9b7e60", "#ac906f"],
         "grass_grey": ["#747671", "#82847d", "#8f918a", "#9c9e96", "#a9aba1", "#b8baae"],
-        "snow": ["#c9d6e4", "#d9e4ee", "#e6eef5", "#f0f5f9", "#f8fbfc", "#ffffff"],
+        "snow": ["#b6c9e2", "#c5d6ec", "#d2e1f4", "#dce9f8", "#e6f0fb", "#f4f9ff"],
         "sand": ["#c6b083", "#d1bc8e", "#dac999", "#e1d1a4", "#e8d9b0", "#f0e4c1"],
         "red_sand": ["#955432", "#a4603a", "#b16c43", "#bc784e", "#c7865b", "#d2966c"],
         "gravel": ["#625e5d", "#75706e", "#87827f", "#97928e", "#a8a39e", "#bab5ae"],

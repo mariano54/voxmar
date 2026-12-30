@@ -1841,6 +1841,28 @@ impl PartialOrd for Node {
 }
 
 #[cfg(test)]
+impl Villagers {
+    /// What does not add up in who is whose, just after a look at the towns (`scan_towns`):
+    /// a body two people share, one nobody has that is still listed, or a person whose body
+    /// is not listed as theirs.
+    pub(crate) fn muddled(&self) -> Option<String> {
+        let mut bodies = BTreeMap::new();
+        for (&town, t) in &self.towns {
+            for (i, person) in t.people.iter().enumerate() {
+                let Some(c) = person.creature else { continue };
+                if let Some(other) = bodies.insert(c, (town, i)) {
+                    return Some(format!("{other:?} and {:?} are both creature {c}", (town, i)));
+                }
+                if self.by_creature.get(&c) != Some(&(town, i)) {
+                    return Some(format!("{:?} is creature {c}, listed as {:?}'s", (town, i), self.by_creature.get(&c)));
+                }
+            }
+        }
+        self.by_creature.iter().find(|(c, _)| !bodies.contains_key(c)).map(|(c, who)| format!("creature {c} is listed as {who:?}'s, who has another"))
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use voxmar_engine::block::BlockId;
