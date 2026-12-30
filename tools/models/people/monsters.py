@@ -168,7 +168,7 @@ def _limbs(m):
 
 def warden(m):
     """Plate gone dull and split, a great helm with a light behind its bars, a rag of a
-    cloak, and one gauntlet grown over a club of its own iron."""
+    cloak. What it strikes with is `tools.warden_blade`."""
     m.begin("warden")
     trunk(m, "gorget", [1.325, 1.37, 1.425, 1.470], lambda y: 0.052 if y < 1.40 else 0.040)
     trunk(m, "plate", [1.035, 1.10, 1.20, 1.28, 1.350], lambda y: 0.050 if y > 1.1 else 0.034)

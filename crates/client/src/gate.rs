@@ -17045,6 +17045,7 @@ fn creature_motion(world: &mut World, gate: &mut Gate, stage: u32) {
         ready: false,
         trust: 0,
         genes: [0; voxmar_engine::genes::MOST],
+        folk: 0,
     };
     // Walking across the view, then running straight away from the player.
     let (across, away) = (Vec3::X, Vec3::Z);
@@ -17179,6 +17180,7 @@ fn boss_tells(world: &mut World, gate: &mut Gate) {
         ready: false,
         trust: 0,
         genes: [0; voxmar_engine::genes::MOST],
+        folk: 0,
     };
     let say = |world: &mut World, pose: Pose, tell: u8| world.resource_mut::<Creatures>().receive(vec![view(pose, tell)], vec![]);
     let asked = |world: &World, name: &str| world.resource::<Heard>().asked.get(name).copied().unwrap_or(0);
@@ -17316,6 +17318,7 @@ fn ranged_feel(world: &mut World, gate: &mut Gate) {
                 ready: false,
                 trust: 0,
                 genes: [0; voxmar_engine::genes::MOST],
+                folk: 0,
             };
             let mut creatures = world.resource_mut::<Creatures>();
             creatures.receive(vec![view], vec![]);
@@ -17522,6 +17525,7 @@ fn first_fights(world: &mut World, gate: &mut Gate) {
         ready: false,
         trust: 0,
         genes: [0; voxmar_engine::genes::MOST],
+        folk: 0,
     };
     let asked = |world: &World, name: &str| world.resource::<Heard>().asked.get(name).copied().unwrap_or(0);
     let before = |gate: &Gate, name: &str| gate.feel_asked.get(name).copied().unwrap_or(0);
@@ -17713,6 +17717,7 @@ fn shot_cancel(world: &mut World, gate: &mut Gate) {
         ready: false,
         trust: 0,
         genes: [0; voxmar_engine::genes::MOST],
+        folk: 0,
     };
     let frames = gate.puppet.1;
     match gate.phase {
@@ -17909,7 +17914,7 @@ fn others(world: &mut World, gate: &mut Gate) {
     let pace = OTHER_PACE;
     // Facing the eye, so its front and its right fist show.
     let shooter = shooter.unwrap_or(weapon);
-    let fought = |at: Vec3, held: voxmar_engine::block::BlockId, fight: voxmar_protocol::FightView| voxmar_protocol::PlayerView { id: OTHER, name: Some("Gate".into()), position: at, yaw: 0.0, pitch: OTHER_PITCH, held: Some(held), worn: Default::default(), fight };
+    let fought = |at: Vec3, held: voxmar_engine::block::BlockId, fight: voxmar_protocol::FightView| voxmar_protocol::PlayerView { id: OTHER, name: Some("Gate".into()), position: at, yaw: 0.0, pitch: OTHER_PITCH, held: Some(held), worn: Default::default(), fight, busy: Default::default() };
     let view = |at: Vec3| fought(at, weapon, Default::default());
     let walked = |frames: u32| start + Vec3::X * pace * PUPPET_STEP * frames as f32;
     let done = |world: &mut World, gate: &mut Gate, result: Result<String, String>| {

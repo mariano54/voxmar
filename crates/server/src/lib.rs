@@ -926,6 +926,7 @@ impl Server {
         incoming: Receiver<ServerConnection>,
         console: Receiver<String>,
     ) -> Self {
+        let callings = villagers::Callings::of(&content);
         let overworld = Overworld::shared_loading(meta.seed, &content).expect("checked by load_content");
         let climate = overworld.clone();
         let temperature = Field::new("core:temperature", move |x, z| climate.site(x, z).temperature);
@@ -1015,7 +1016,7 @@ impl Server {
             arrival: Instant::now(),
             heard: None,
             creatures: creatures::Creatures::default(),
-            villagers: villagers::Villagers::restore(state.villagers),
+            villagers: villagers::Villagers::restore(state.villagers, callings),
             wandering: Default::default(),
             lairs,
             survival,
@@ -1545,7 +1546,7 @@ impl Server {
     /// a creature they keep shows its keeper), and those gone or out of sight named once as
     /// gone. One already told of goes out of sight only past `players_seen_margin` more.
     fn broadcast_players(&mut self) {
-        let views: Vec<voxmar_protocol::PlayerView> = self.players.values().filter(|p| p.joined).map(|p| voxmar_protocol::PlayerView { fight: self.fight_view(p.id), ..p.view() }).collect();
+        let views: Vec<voxmar_protocol::PlayerView> = self.players.values().filter(|p| p.joined).map(|p| voxmar_protocol::PlayerView { fight: self.fight_view(p.id), busy: self.busy(p.id), ..p.view() }).collect();
         let (seen, margin) = (self.config.limits.players_seen, self.config.limits.players_seen_margin);
         for player in self.players.values_mut().filter(|p| p.joined) {
             let near: Vec<&voxmar_protocol::PlayerView> = views

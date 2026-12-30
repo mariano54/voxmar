@@ -48,10 +48,10 @@ Client flags: `--seed N` (for worlds `--world` creates, and captures), `--name N
 frame rate), `--language CODE` (`en` or `ja`; captures are in English without it), `--weather KIND[:INTENSITY]` (show a kind of weather from `weather.ron`, such as
 `cumulus`, `storm`, `rain:0.3` or `snow:heavy`, instead of the server's), `--command LINE` (run a console line once in game, such as
 `--command "/time set noon"`; repeatable, and handy with captures), and
-`--capture out.png [--pose dx,dy,dz,yaw,pitch | --flight SECONDS | --dig SECONDS] [--hold ITEM] [--repeat] [--face-creature] [--studio CREATURE:SCENES --view YAW,PITCH,DISTANCE] [--time FRACTION] [--mine PROGRESS] [--flicker | --flicker-still] [--menu | --inventory | --character | --loading | --screen title|worlds|create|join|settings]`,
+`--capture out.png [--pose dx,dy,dz,yaw,pitch | --flight SECONDS | --dig SECONDS] [--hold ITEM] [--repeat] [--face-creature] [--bare] [--studio CREATURE:SCENES --view YAW,PITCH,DISTANCE] [--time FRACTION] [--mine PROGRESS] [--flicker | --flicker-still] [--menu | --inventory | --character | --loading | --screen title|worlds|create|join|settings]`,
 which runs headless, waits for the world (an unsaved one unless `--world` or `--connect` is
 given) or the menu backdrop to load, logs frame time and saves a screenshot; `--time` holds the
-time of day (a fraction of the day, 0 at sunrise), `--hold` selects the hotbar slot holding an item once it is there (after a `/give`), `--claim` takes a finished quest's reward a second into the clip, `--repeat` clicks `--press`'s button every 0.4 s through the clip instead of holding it, `--face-creature` keeps the eye on the nearest creature, `--dig` digs straight down for that many seconds
+time of day (a fraction of the day, 0 at sunrise), `--hold` selects the hotbar slot holding an item once it is there (after a `/give`), `--claim` takes a finished quest's reward a second into the clip, `--repeat` clicks `--press`'s button every 0.4 s through the clip instead of holding it, `--face-creature` keeps the eye on the nearest creature (`--clip-command "/creatures visit smith"` stands it before one of a settlement's people), `--bare` leaves the interface and the hand out, `--dig` digs straight down for that many seconds
 holding the button (reporting frame times, as `--flight` does), and `--mine` mines the block in the middle of
 the view that far (0..1, cracks and chips showing; 1 breaks it just before the screenshot).
 `--clip SECONDS` saves every frame of that much game time at 30 fps instead; `--clip-join` starts
@@ -69,9 +69,9 @@ the world, with no grass, hand or interface in the way, in the game's own light:
 or with `--clip SECONDS` several scenes in turn (`wolf:warn+attack+hit+death`, `=SECONDS` after one to
 set its length). Scenes: `idle`, `look`, `walk`, `run`, `amble`, `turn`, `stalk`, `circle`, `eat`, `sleep`,
 `alert`, `warn`, `attack`, `move1` on (a boss's moves), `hit`, `stagger`, `death`, and `herd` (60 walking,
-to measure); a villager has `work`, `talk`, `greet`, `bed` and `seat` too, and `crowd` is 48 people of every
-calling. `--studio player/iron_shield,chainmail_coif,iron_sword:attack` is another player by what they wear and
-hold (also `walk`, `run`, `strafe`, `back`, `jump`, `guard`, `draw`). `--view YAW,PITCH,DISTANCE` puts the eye round it (yaw 0 behind it, 90 at its right, 180 before
+to measure); a villager has `work`, `talk`, `greet`, `bed`, `seat`, `meal`, `trade`, `cower` and `cheer` too, and
+`crowd` is 48 people of every calling and culture (`villager@hanami` dresses them all as one). `--studio player/iron_shield,chainmail_coif,iron_sword:attack` is another player by what they wear and
+hold (also `walk`, `run`, `strafe`, `back`, `jump`, `guard`, `draw`, `meal`, `mine`). `--view YAW,PITCH,DISTANCE` puts the eye round it (yaw 0 behind it, 90 at its right, 180 before
 it), `--coat N` gives it the N-th allele of each gene. See docs/models.md.
 `--gate DIR` plays a scripted session headless and checks it, saving its shots and report in
 DIR, and `--server-lag MS` makes every tick of the integrated server take that much longer,

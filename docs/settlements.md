@@ -427,7 +427,22 @@ shape: a baker's puffed cap, a farmer's straw brim, a smith's long apron and gau
 guard's kettle hat, tabard and spear. The server says when they are at their work
 (`Pose::Working`) or talking (`Talking`); the client picks what that looks like by what is
 about them, with the tool for it in hand (`villager_life.rs`). Their voice is the synthesized
-`person` (`creature_sounds.ron`), higher for a child. Clothing by culture is not there yet.
+`person` (`creature_sounds.ron`), higher for a child.
+
+**Dress by culture.** Each family of `cultures.ron` may give a `dress` (engine
+`creature::people::Folk`): the cloth of its shirts and trousers, its `trims` (a town's guards
+wear the first two on their tabards), `swaps` (what its people wear for a garment of
+`people.ron`: a kilt for trousers, a wide felt hat for a cap), `wear` (what any of them may
+wear besides) and the clip they greet with (a bow for a wave). A creature's view carries its
+people's number (`CreatureView::folk`, in the order the packages give the families). A calling
+that is `uniform` (guards, bakers) keeps its own cut in every land. A family without a `dress`
+wears what `people.ron` says.
+
+**Stations.** Each of a calling's `works` in `people.ron` may name blocks (`at`, by name or
+tag): the server stands them beside one, or across a counter from it, turned to it, no two at
+one spot (`Server::station`), the first kind of block there is; the smith at the anvil, the
+priest at the altar, the baker at the oven, the woodcutter at the logs, the farmer at the
+crops. With none about, they work where the building has room.
 
 The server keeps them only near players (`crates/server/src/villagers.rs`, every number
 in `people.live`): a settlement comes to life within `active` blocks of a player, its
@@ -498,9 +513,14 @@ holding it) they take it, say thanks and go back to their day, wanting another n
 why. A child coming to food is not counted as a lured creature. The content test that keeps
 stall wants taught also keeps every villager's favourite taught by a nomad or farm quest.
 
+One a monster frightens runs home (2.6 times their walk) and cowers there till it is over; rain
+hurries them in. At a trade they turn to the player and hand it over. On the square some sit on
+its benches, and at the inn they eat and drink, sat down where there is a seat no one has
+(`Pose::Eating`, `Trading`, `Cowering`).
+
 People sit at their own tables: `people.sit` of their stays about the house (0.4) are spent
 on a seat of their own (`Building::seats`, one for each of the home's people in the order
-they live there), resting and turned to the table beside it; one with no seat to sit on, or
+they live there), resting or at a meal and turned to the table beside it; one with no seat to sit on, or
 whose seat is gone, stays on their feet about the room. At bedtime each lies on a bed of
 their own (`Building::beds`, the same way), and one with none sleeps about the room. Nobody
 is sent to a seat a player sits on or a bed a player lies in, and one resting on a seat or a

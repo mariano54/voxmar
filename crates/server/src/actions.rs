@@ -35,7 +35,7 @@ use voxmar_engine::skill::SkillId;
 use voxmar_engine::glam::{IVec2, IVec3, Vec3};
 use voxmar_engine::traits;
 use voxmar_engine::lang::Words;
-use voxmar_protocol::{ChatKind, PlayerId, ServerMessage, TICKS_PER_SECOND};
+use voxmar_protocol::{Busy, ChatKind, PlayerId, ServerMessage, TICKS_PER_SECOND};
 
 use crate::Server;
 
@@ -96,9 +96,16 @@ impl Server {
     /// Whether `player` is part way through a timed action that eats (a bite of food). A bite
     /// the client has shown done early still runs to its time, so it still counts.
     pub(crate) fn eating(&self, player: PlayerId) -> bool {
-        self.executor.timed.iter().any(|t| {
-            t.agent == player && self.content.actions.get(t.action).is_some_and(|def| def.effects.contains(&Effect::EatHeld))
-        })
+        self.busy(player) == Busy::Eating
+    }
+
+    /// What `player` is part way through, as others see it.
+    pub(crate) fn busy(&self, player: PlayerId) -> Busy {
+        let mut timed = self.executor.timed.iter().filter(|t| t.agent == player).peekable();
+        if timed.peek().is_none() {
+            return Busy::Nothing;
+        }
+        if timed.any(|t| self.content.actions.get(t.action).is_some_and(|def| def.effects.contains(&Effect::EatHeld))) { Busy::Eating } else { Busy::Working }
     }
 }
 

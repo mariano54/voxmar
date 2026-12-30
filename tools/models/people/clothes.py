@@ -245,9 +245,9 @@ def apron_waist(m):
     m.stuff("lap_in", dark(-0.3))
 
 
-def cloak(m):
+def cloak(m, name="cloak"):
     """Pinned at the collar, falling from the shoulders to the calf."""
-    m.begin("cloak", ["hair_long/low_fall", "hair_braid/low_braid"])
+    m.begin(name, ["hair_long/low_fall", "hair_braid/low_braid"])
     rows = []
     for y, w, f, bk, bones in (
         (1.405, 0.085, 0.062, 0.110, {"chest": 1}), (1.365, 0.200, 0.090, 0.160, {"chest": 1}), (1.280, 0.285, 0.060, 0.185, {"chest": 0.8, "cape1": 0.2}), (1.10, 0.305, 0.010, 0.215, {"cape1": 1}),

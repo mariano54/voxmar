@@ -38,6 +38,7 @@ def paint(b, skin):
         # At the viewer's left its right eye, the outer corner first.
         skin.paint_decal(f"body/white_{side}", flip(["vww", "wwv"]), LEGEND)
         skin.paint_decal(f"body/iris_{side}", ["k", "i"], LEGEND)
+        skin.paint_decal(f"body/hood_{side}", ["ddd"], LEGEND)
         skin.paint_decal(f"body/lid_{side}", ["ddd", "lll"], LEGEND)
     skin.paint_decal("body/mouth", ["ttt", "MmM"], LEGEND)
     b.put(b.on("body/brow", "face_fine/brow", "face_heavy/brow", "face_long/brow"), "brow", 1.0)

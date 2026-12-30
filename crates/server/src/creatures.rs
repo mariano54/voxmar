@@ -128,6 +128,8 @@ pub struct Live {
     pub decision: Decision,
     /// Its size against its species'.
     pub scale: f32,
+    /// The people it is of, a settlement's person (`CreatureView::folk`).
+    pub folk: u8,
     pub seed: u64,
     /// Rolls of its own drawn so far (each thought's, each product's timing), so its next
     /// is numbered by them, never by the tick it falls on. Saved with a kept one.
@@ -237,7 +239,7 @@ pub struct Live {
 
 impl Live {
     /// Its pose as players see it: attacking all through a wind-up.
-    fn pose(&self) -> brain::Pose {
+    pub(crate) fn pose(&self) -> brain::Pose {
         if self.winding || self.charging.is_some() { brain::Pose::Attacking } else { self.decision.pose }
     }
 
@@ -272,6 +274,7 @@ impl Live {
             young: self.grows_up.is_some(),
             ready: self.ready_until > 0,
             trust: if self.owner.is_some() { 0 } else { (self.trust * 100.0).clamp(0.0, 100.0) as u8 },
+            folk: self.folk,
             genes: genes::pack(&self.genome),
         }
     }
@@ -1955,6 +1958,7 @@ impl Server {
             home: at,
             decision: Decision::default(),
             scale,
+            folk: 0,
             seed,
             rolls: 0,
             hurt_by: None,

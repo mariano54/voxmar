@@ -870,10 +870,10 @@
             (name: "worker", slots: [
                 (until: 0.03, go: [(place: Sleep)]),
                 (until: 0.28, go: [(place: Work)]),
-                (until: 0.34, go: [(place: Square, weight: 2.0), (place: Home), (place: Inn, weight: 0.8, lean: {"wealth": 0.5}), (place: Well, weight: 0.6)]),
+                (until: 0.34, go: [(place: Square, weight: 4.0), (place: Home), (place: Inn, weight: 0.8, lean: {"wealth": 0.5}), (place: Well, weight: 0.6)]),
                 (until: 0.58, go: [(place: Work)]),
                 (until: 0.74, go: [
-                    (place: Square, weight: 2.0), (place: Inn, weight: 1.5, lean: {"wealth": 0.5}), (place: Shrine, weight: 0.6, lean: {"age": 0.5, "order": 0.3}),
+                    (place: Square, weight: 3.5), (place: Inn, weight: 1.5, lean: {"wealth": 0.5}), (place: Shrine, weight: 0.6, lean: {"age": 0.5, "order": 0.3}),
                     (place: Neighbour, lean: {"crowding": 0.4}), (place: Yard), (place: Wander, weight: 0.8, lean: {"order": -0.3}),
                 ]),
                 (until: 0.78, go: [(place: Home)]),
@@ -901,7 +901,7 @@
             (name: "keeper", slots: [
                 (until: 0.02, go: [(place: Sleep)]),
                 (until: 0.36, go: [(place: Work)]),
-                (until: 0.40, go: [(place: Yard), (place: Square), (place: Well, weight: 0.5)]),
+                (until: 0.40, go: [(place: Yard), (place: Square, weight: 2.0), (place: Well, weight: 0.5)]),
                 (until: 0.72, go: [(place: Work)]),
                 (until: 0.78, go: [(place: Home, weight: 2.0), (place: Neighbour, weight: 0.6), (place: Inn, weight: 0.5)]),
                 (until: 1.0, go: [(place: Sleep)]),
@@ -927,9 +927,9 @@
             (name: "homebody", slots: [
                 (until: 0.04, go: [(place: Sleep)]),
                 (until: 0.30, go: [(place: Yard, weight: 2.0), (place: Home, weight: 1.5), (place: Well), (place: Square), (place: Neighbour), (place: Wander, lean: {"order": -0.3})]),
-                (until: 0.36, go: [(place: Home, weight: 2.0), (place: Square)]),
+                (until: 0.36, go: [(place: Home, weight: 1.5), (place: Square, weight: 2.5)]),
                 (until: 0.60, go: [(place: Yard), (place: Wander), (place: Square), (place: Neighbour), (place: Shrine, weight: 0.3, lean: {"age": 0.6})]),
-                (until: 0.74, go: [(place: Square, weight: 2.0), (place: Inn, lean: {"wealth": 0.5}), (place: Neighbour), (place: Home)]),
+                (until: 0.74, go: [(place: Square, weight: 3.5), (place: Inn, lean: {"wealth": 0.5}), (place: Neighbour), (place: Home)]),
                 (until: 0.78, go: [(place: Home)]),
                 (until: 1.0, go: [(place: Sleep)]),
             ]),

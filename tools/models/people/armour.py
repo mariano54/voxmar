@@ -315,19 +315,32 @@ def copper_feet(m):
 
 # --- Bronze scale -------------------------------------------------------------------------
 
+def _beside(s, y, z, out):
+    """A point on the side `s` of the head at that height and depth, `out` from it."""
+    ring = head_ring(y, out) - SKULL
+    right = ring[(ring[:, 0] >= 0)]
+    right = right[np.argsort(right[:, 2])]
+    return AT(s * float(np.interp(z, right[:, 2], right[:, 0])), y, z)
+
+
+def _nasal(m, top):
+    """A bar down the nose, as thick as it is wide."""
+    plate(m, "nasal", [AT(0.018, top, -0.170), AT(-0.018, top, -0.170), AT(-0.013, 0.128, -0.186), AT(0.013, 0.128, -0.186)], 0.026, HEAD, 0.003)
+
+
 def _open_helm(m, name, seed):
     """A skull with a band, a comb, a bar down the nose and cheeks that leave the face open."""
     m.begin(name, ["*/top", "*/low_side", "hair_curly/low", "hair_bun/low_knot", "body/ear"])
     whole = [0.262, 0.256, 0.205, 0.110, 0.055, 0.050]
     whole = [*whole, *whole[-2:0:-1]]
     ring = lambda k, o: np.array([head_ring(y + (0.316 - y) * k, o)[i] + V(0, 0.018 * k, 0) for i, y in enumerate(whole)])
-    m.ring_loft("skull", [ring(0, 0.022), ring(0.0, 0.034), ring(0.42, 0.036), ring(0.80, 0.032), head_ring(0.320, 0.018) + V(0, 0.030, 0)], [HEAD] * 5, (False, True))
+    # Its rim is padded in to the brow, so no light comes between.
+    m.ring_loft("skull", [ring(0.03, -0.004), ring(0, 0.018), ring(0.0, 0.034), ring(0.42, 0.036), ring(0.80, 0.032), head_ring(0.320, 0.018) + V(0, 0.030, 0)], [HEAD] * 6, (False, True))
     for s in (-1, 1):
-        c = [AT(s * 0.186, 0.215, -0.080), AT(s * 0.192, 0.180, 0.050), AT(s * 0.165, 0.020, 0.010), AT(s * 0.134, 0.012, -0.120)]
-        plate(m, "cheek", c if s > 0 else [c[1], c[0], c[3], c[2]], 0.012, HEAD, 0.010)
+        c = [_beside(s, 0.215, -0.095, 0.012), _beside(s, 0.180, 0.050, 0.018), _beside(s, 0.030, 0.005, 0.012), _beside(s, 0.022, -0.118, 0.004)]
+        plate(m, "cheek", c if s > 0 else [c[1], c[0], c[3], c[2]], 0.016, HEAD, 0.006)
     ridge(m, 0.034, 0.016, 0.052)
-    c = [AT(0.018, 0.282, -0.186), AT(-0.018, 0.282, -0.186), AT(-0.013, 0.120, -0.206), AT(0.013, 0.120, -0.206)]
-    plate(m, "nasal", c, 0.010, HEAD, 0.004)
+    _nasal(m, 0.282)
     m.stuff("", metal(seed))
     m.stuff("skull", lambda b, k: b.light(k & (b.z < -0.05) & (b.y < SKULL[1] + 0.292), 0.16))
     m.stuff("skull", lambda b, k: b.light(k & (np.floor(b.y * TEXELS) == np.floor((SKULL[1] + 0.300) * TEXELS)), -0.22))
@@ -382,23 +395,26 @@ def coif(m, name="chain_head"):
     """Mail over the head and shoulders, a steel cap over it with a bar down the nose."""
     m.begin(name, ["*/top", "*/low", "body/ear", "body/neck"])
     def arc(z, w, high, low, foot):
-        f = float(np.interp(z, [0.0, 0.13], [0.50, 0.0]))
+        f = float(np.interp(z, [0.0, 0.13], [0.50, -0.05]))
         return [AT(w * s, y, z) for s, y in ((f, foot), (0.92, low), (1.0, (low + high) * 0.52), (0.70, high * 0.95), (0.0, high), (-0.70, high * 0.95), (-1.0, (low + high) * 0.52), (-0.92, low), (-f, foot))]
 
     grid = [arc(-0.158, 0.160, 0.268, 0.050, -0.052), arc(-0.110, 0.172, 0.318, 0.030, -0.065), arc(0.010, 0.180, 0.338, 0.030, -0.070), arc(0.120, 0.150, 0.310, 0.030, -0.070), arc(0.178, 0.080, 0.250, 0.030, -0.060), arc(0.184, 0.0, 0.180, 0.080, 0.040)]
     sheet(m, "mail", grid, lambda p: HEAD if p[1] > SKULL[1] + 0.02 else {"head": 0.5, "chest": 0.5}, 0.012)
+    # What it is padded with, in to the cheeks.
+    sheet(m, "pad", [arc(-0.120, 0.136, 0.262, 0.040, -0.030), arc(-0.156, 0.158, 0.270, 0.048, -0.050)], lambda p: HEAD, 0.006)
     cowl(m, "cowl", -0.02)
     m.ring_loft("throat", [np.array([V(x, y, z + 0.012) for x, z in ((w * 0.5, -f), (w, -f * 0.45), (w, b * 0.45), (w * 0.5, b), (-w * 0.5, b), (-w, b * 0.45), (-w, -f * 0.45), (-w * 0.5, -f))]) for y, w, f, b in ((1.390, 0.105, 0.105, 0.090), (1.425, 0.090, 0.115, 0.080), (1.450, 0.078, 0.128, 0.070))], [{"chest": 1}, {"neck": 1}, HEAD], (False, False))
     whole = [0.272, 0.262, 0.240, 0.225, 0.220, 0.220]
     whole = [*whole, *whole[-2:0:-1]]
     ring = lambda k, o: np.array([head_ring(y + (0.316 - y) * k, o)[i] + V(0, 0.020 * k, 0) for i, y in enumerate(whole)])
-    m.ring_loft("cap", [ring(0, 0.026), ring(0.0, 0.040), ring(0.45, 0.040), ring(0.85, 0.032), head_ring(0.320, 0.012) + V(0, 0.038, 0)], [HEAD] * 5, (False, True))
+    m.ring_loft("cap", [ring(0, 0.026), ring(0.0, 0.040), ring(0.45, 0.050), ring(0.85, 0.044), head_ring(0.320, 0.016) + V(0, 0.050, 0)], [HEAD] * 5, (False, True))
     ridge(m, 0.036, 0.014, 0.014, 0.290)
-    plate(m, "nasal", [AT(0.018, 0.285, -0.190), AT(-0.018, 0.285, -0.190), AT(-0.013, 0.118, -0.208), AT(0.013, 0.118, -0.208)], 0.010, HEAD, 0.004)
+    _nasal(m, 0.285)
     m.stuff("", mail(90))
     for part in ("cap", "ridge", "nasal"):
         m.stuff(part, metal(91))
     m.stuff("mail_in", dark(-0.35))
+    m.stuff("pad", leather("leather", 92))
     band = np.floor((SKULL[1] + 0.300) * TEXELS)
     m.stuff("cap", lambda b, k: b.light(k & (np.floor(b.y * TEXELS) == band), -0.25))
     m.stuff("cap", rivets(SKULL[1] + 0.275, 3))
@@ -520,10 +536,16 @@ def _cross(b, m):
 
 
 def _rays(b, m):
-    b.plate(m, "metal", 113)
-    a = np.floor((np.arctan2(b.z, b.y - 0.855) / (2 * np.pi) + 0.5) * 16)
-    b.light(m & (a % 2 == 0), -0.20)
-    b.light(m & (np.abs(np.hypot(b.z, b.y - 0.855) - 0.115) < 0.5 / TEXELS), 0.25)
+    """Bronze beaten to a dome: a star of four rays from the boss inside a sunk ring, eight
+    studs outside it, the upper half in the light. All in whole texels, the same all round."""
+    x, y = np.floor(b.z * TEXELS) + 0.5, np.floor((b.y - 0.855) * TEXELS) + 0.5
+    r, ax, ay = np.hypot(x, y), np.abs(x), np.abs(y)
+    b.put(m, "metal", np.where(y > 2, 1.0, np.where(y > -4, 0.90, 0.80)))
+    star = m & (r < 5.6) & ((np.abs(ax - ay) < 0.6) | (np.minimum(ax, ay) < 1.0))
+    b.put(star, "metal", 1.10)
+    b.put(m & (np.abs(r - 6.1) < 0.55), "metal", 0.70)
+    studs = m & (r > 6.6) & (r < 8.0) & ((np.minimum(ax, ay) < 1.0) | (np.abs(ax - ay) < 0.6))
+    b.put(studs, "rivet", 0.95)
 
 
 KITE = [(0.105, 0.225), (0.185, 0.155), (0.205, 0.060), (0.180, -0.065), (0.120, -0.200), (0.045, -0.315), (-0.045, -0.315), (-0.120, -0.200), (-0.180, -0.065), (-0.205, 0.060), (-0.185, 0.155), (-0.105, 0.225)]
@@ -531,7 +553,7 @@ SHIELDS = (
     _shield("shield_hide", 0.175, _both(leather("leather", 111), stitches(5, 6)), lambda b, m: b.put(m, "rope", np.where((b.u + b.v) % 3 == 0, 0.7, 0.95)), (0.050, 0.020)),
     _shield("shield_wood", 0.255, _both(_planks, _studs(0.185, 8)), leather("leather", 112), (0.070, 0.026)),
     _shield("shield_copper", 0.255, _both(_planks, lambda b, m: b.put(m & (np.hypot(b.y - 0.855, b.z) > 0.15), "metal", 0.96), _studs(0.175, 10)), metal(115), (0.085, 0.026)),
-    _shield("shield_bronze", 0.265, _rays, metal(116), (0.070, 0.026), dome=0.045),
+    _shield("shield_bronze", 0.265, _rays, metal(116), (0.070, 0.030), dome=0.062),
     _shield("shield_iron", 1.0, _cross, metal(117), (0.055, 0.028), outline=KITE),
 )
 

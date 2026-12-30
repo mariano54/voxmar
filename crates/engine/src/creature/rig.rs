@@ -143,6 +143,8 @@ pub struct ClipMeta {
     pub additive: bool,
     /// Done now and then, standing about.
     pub fidget: bool,
+    /// Only the waist up means anything in it: it is laid over whatever else they do.
+    pub upper: bool,
     /// A bow: seconds in when it is fully drawn.
     pub drawn: Option<f32>,
     /// What is in the hand meanwhile: a piece (`super::people`).

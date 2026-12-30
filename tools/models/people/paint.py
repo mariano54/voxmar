@@ -23,7 +23,7 @@ PALETTE = [
     _of("lips", "skin", (0.80, 0.60, 0.58)),
     _of("hair", "hair"),
     _of("brow", "hair", (0.72, 0.70, 0.72)),
-    {"name": "white", "rgb": [236, 232, 222]},
+    {"name": "white", "rgb": [212, 206, 194]},
     _of("iris", "iris"),
     {"name": "pupil", "rgb": [26, 22, 28]},
     {"name": "mouth", "rgb": [92, 34, 38]},
@@ -39,7 +39,7 @@ PALETTE = [
     _of("strap", "apron", (0.66, 0.62, 0.62)),
     _of("metal", "metal", shine=1.0),
     _of("rivet", "metal", (1.18, 1.17, 1.15), 0.6),
-    _of("mail", "metal", (0.86, 0.87, 0.90), 0.5),
+    _of("mail", "metal", (0.82, 0.83, 0.87), 0.3),
     _of("gap", "metal", (0.34, 0.33, 0.36)),
     _of("trim", "trim"),
     _of("stitch", "trim", (1.35, 1.30, 1.18)),
@@ -47,7 +47,7 @@ PALETTE = [
     {"name": "rope", "rgb": [186, 158, 112]},
     {"name": "dark", "rgb": [38, 32, 36]},
     {"name": "bone", "rgb": [196, 184, 152]},
-    {"name": "rust", "rgb": [134, 78, 48]},
+    {"name": "rust", "rgb": [112, 68, 46]},
     # Shining by itself, whatever the light: `shine` past 1.
     _of("glow", "iris", shine=2.0),
 ]
@@ -123,11 +123,16 @@ class Brush:
         self.put(m, slot, 1.0 + 0.11 * dent + np.where(r > 0.965, 0.18, 0) - np.where(r < 0.03, 0.14, 0) + 0.06 * self.n[:, 1])
 
     def rings(self, m, seed=0):
-        """Mail: rows of rings, each a light texel over a dark, staggered row by row."""
-        a = (self.u + self.v) % 2
-        r = self.rnd(110 + seed)
-        self.put(m, "mail", np.where(a == 0, 1.05, 0.78) + np.where(r > 0.9, 0.14, 0) + 0.04 * clumps(self.p, 6, 8))
-        self.put(m & (a == 1) & (r < 0.16), "gap", 1.15)
+        """Mail: rows of small rings, each hanging between two of the row over it. A ring is
+        four texels round and two deep: light along the top where it turns to the sky, its
+        opening a little darker below. Soft, so that it is one cloth a few steps off."""
+        row = np.floor(self.v / 2)
+        k = (self.u + np.where(row % 2 == 0, 0, 2)) % 4
+        top = self.v % 2 == 1
+        # Whole steps of shade and nothing by chance: a pattern read a few steps off is an
+        # even one.
+        shade = np.where(top, np.where(k == 0, 0.90, 1.10), np.where(k == 0, 1.0, np.where(k == 2, 0.80, 0.90)))
+        self.put(m, "mail", shade)
 
     def scales(self, m, seed=0):
         """Overlapping scales, four across and three deep, each lit at its top and dark

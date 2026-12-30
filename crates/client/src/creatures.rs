@@ -636,6 +636,13 @@ impl Creatures {
         self.barks.push((id, bark));
     }
 
+    /// The person `id` cheers, if they are shown (the studio's).
+    pub fn cheers(&mut self, id: u32) {
+        if let Some(Model { hide: Hide::Person(person), .. }) = self.shown.get_mut(&id).and_then(|s| s.model.as_mut()) {
+            person.life.cheers();
+        }
+    }
+
     /// The barks to hear now, of creatures shown; those of creatures told of but not yet
     /// built (with their first view, or behind the spawns a frame allows) wait for them,
     /// and those of creatures not here at all are dropped.
@@ -890,6 +897,9 @@ struct Drawn<'w, 's> {
     /// How bodies walk, run, turn, stand about and flee (`creature_motion.ron`).
     motion: Res<'w, Motion>,
 }
+
+/// How near a monster's end is cheered, in blocks.
+const CHEER_WITHIN: f32 = 20.0;
 
 /// How much of a flinch's push and tip the whole of a modelled body takes, its clip bending
 /// the rest of it.
@@ -1188,10 +1198,14 @@ fn show(
     let registry = &launch.content.creatures;
 
     let creatures = &mut *creatures;
+    let mut downed = Vec::new();
     for gone in std::mem::take(&mut creatures.left) {
         creatures.waiting.retain(|view| view.id != gone.id);
         match creatures.shown.get_mut(&gone.id) {
             Some(shown) if gone.died => {
+                if registry.get(shown.view.species).def.kind == creature::Kind::Monster {
+                    downed.push(shown.position);
+                }
                 (shown.dying, shown.since_death) = (Some(0.0), 0.0);
                 // The killing blow freezes it a moment, flashing, before it tips over.
                 if let Some(look) = drawn.look.as_deref() {
@@ -1214,6 +1228,16 @@ fn show(
             None => {}
         }
     }
+    // Folk who see a monster struck down near them cheer it.
+    for at in downed {
+        for shown in creatures.shown.values_mut().filter(|s| s.dying.is_none() && s.position.distance(at) < CHEER_WITHIN) {
+            if let Some(Model { hide: Hide::Person(person), .. }) = shown.model.as_mut()
+                && registry.get(shown.view.species).def.kind == creature::Kind::Villager
+            {
+                person.life.cheers();
+            }
+        }
+    }
     let cried = std::mem::take(&mut creatures.cries);
     for &id in &cried {
         if let Some(shown) = creatures.shown.get(&id) {
@@ -1222,10 +1246,13 @@ fn show(
     }
     for (id, bark) in creatures.barks_heard() {
         if let Some(shown) = creatures.shown.get_mut(&id) {
-            if bark == creature::Bark::Greet
-                && let Some(Model { hide: Hide::Person(person), .. }) = shown.model.as_mut()
-            {
-                person.life.greets();
+            if let Some(Model { hide: Hide::Person(person), .. }) = shown.model.as_mut() {
+                match bark {
+                    creature::Bark::Greet => person.life.greets(),
+                    // A child who has been given a treat.
+                    creature::Bark::Content if registry.get(shown.view.species).def.body.person.as_deref() == Some("child") && shown.view.pose == Pose::Talking => person.life.cheers(),
+                    _ => {}
+                }
             }
             sounds.push(sound(Sound::of_bark(bark), id, &shown.view, shown.position, 0.0));
         }
@@ -1285,7 +1312,7 @@ fn show(
                     Pose::Resting => Some(Sound::Rest),
                     Pose::Attacking => Some(Sound::Attack),
                     Pose::Warning => Some(Sound::Warn),
-                    Pose::Idle | Pose::Crouched | Pose::Working | Pose::Talking => None,
+                    Pose::Idle | Pose::Crouched | Pose::Working | Pose::Talking | Pose::Eating | Pose::Trading | Pose::Cowering => None,
                 };
                 if let Some(kind) = kind {
                     sounds.push(sound(kind, view.id, &view, shown.position, 0.0));
@@ -1357,7 +1384,7 @@ fn show(
         let traits = voxmar_engine::genes::express(genes, &voxmar_engine::genes::unpack(genes, &view.genes));
         let entity = commands.spawn((Transform::from_translation(view.position), Visibility::default(), DespawnOnExit(Screen::InGame))).id();
         let modelled = species.def.body.rig.as_ref().and_then(|name| Some((name, rigs.get_mut(name)?)));
-        let person = species.def.body.person.as_ref().and_then(|kind| Some((kind, dressing.wardrobe.people.villager(kind, &species.def.body.colours, &traits, view.seed)?)));
+        let person = species.def.body.person.as_ref().and_then(|kind| Some((kind, dressing.wardrobe.people.villager(kind, &species.def.body.colours, &traits, view.seed, view.folk)?)));
         let (body, joints, model, material, painting, skin) = if let Some((kind, look)) = person {
             let made = dressing.wardrobe.dress(&look, &mut dressing.meshes, &mut dressing.binds);
             let material = dressing.wardrobe.material(&look, &mut images, &atmosphere);
@@ -1365,8 +1392,9 @@ fn show(
             let bones: Vec<Entity> = made.rig.bones.iter().map(|_| commands.spawn((Transform::default(), ChildOf(entity))).id()).collect();
             let skinned = SkinnedMesh { inverse_bindposes: made.binds.clone(), joints: bones.clone() };
             let body = commands.spawn((Mesh3d(made.mesh.clone()), MeshMaterial3d(material.clone()), skinned, Transform::default(), Visibility::default(), ChildOf(entity))).id();
-            let def = &dressing.wardrobe.people.kinds[kind];
-            let life = Life::new(&made.rig, &def.works, view.seed);
+            let people = &dressing.wardrobe.people;
+            let def = &people.kinds[kind];
+            let life = Life::new(&made.rig, &def.works, people.greeting(kind, view.folk), def.loads, view.seed);
             let hide = Hide::Person(Box::new(Person { material, mesh: made.mesh, binds: made.binds, build: look.build, life, carries: def.holds.clone(), tool: None }));
             let animator = Animator::new(&made.rig, &made.moves, view.seed, false);
             (body, Vec::new(), Some(Model { rig: made.rig, moves: made.moves, bones, hide, animator, size: made.size * species.def.body.scale, drift: 0.0, back: Vec3::ZERO }), Handle::default(), None, Handle::default())
@@ -1662,7 +1690,7 @@ fn show(
             Pose::Resting => (0.35, 0.18),
             Pose::Crouched => (0.1, 0.25),
             Pose::Attacking => (0.3, 0.05),
-            Pose::Idle | Pose::Working | Pose::Talking => (0.0, 0.0),
+            Pose::Idle | Pose::Working | Pose::Talking | Pose::Eating | Pose::Trading | Pose::Cowering => (0.0, 0.0),
             // Warning a player off: its kind's stance (`creature::Warn`), rearing included.
             Pose::Warning => registry.get(shown.view.species).def.warn.map_or((0.0, 0.0), |w| (w.stance.nod, w.stance.crouch)),
         };
@@ -1916,7 +1944,9 @@ fn show(
                         root.translation = at;
                     }
                 }
-                let hold = life.act.or(life.over).and_then(|clip| model.rig.clips[clip].meta.hold.clone()).or_else(|| person.carries.clone().filter(|_| !matches!(shown.view.pose, Pose::Resting) && life.act.is_none_or(|a| !model.rig.clips[a].meta.busy)));
+                let doing = [life.act, life.over];
+                let meta = |clip: usize| &model.rig.clips[clip].meta;
+                let hold = doing.into_iter().flatten().find_map(|clip| meta(clip).hold.clone()).or_else(|| person.carries.clone().filter(|_| !matches!(shown.view.pose, Pose::Resting) && !doing.into_iter().flatten().any(|clip| meta(clip).busy)));
                 if person.tool.as_ref().map(|(name, _)| name) != hold.as_ref() {
                     if let Some((_, entity)) = person.tool.take() {
                         commands.entity(entity).despawn();
@@ -2536,6 +2566,7 @@ mod tests {
             young: false,
             ready: false,
             trust: 0,
+            folk: 0,
             genes: [0; voxmar_engine::genes::MOST],
         }
     }
@@ -2648,6 +2679,7 @@ mod tests {
             young: false,
             ready: false,
             trust: 0,
+            folk: 0,
             genes: [0; voxmar_engine::genes::MOST],
         };
         let mut creatures = Creatures::default();

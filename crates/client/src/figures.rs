@@ -17,7 +17,7 @@ use voxmar_engine::combat::CombatRegistry;
 use voxmar_engine::content::ContentFile;
 use voxmar_engine::creature::people::PersonLook;
 use voxmar_engine::creature::pose::Local;
-use voxmar_protocol::{FightView, PlayerId, PlayerView, WORN_SEEN};
+use voxmar_protocol::{Busy, FightView, PlayerId, PlayerView, WORN_SEEN};
 
 use crate::breaking::sky_light;
 use crate::creature_anim::{Animator, Blow, Frame};
@@ -114,6 +114,8 @@ struct Clips {
     climb: Option<usize>,
     sit: Option<usize>,
     hold: Option<usize>,
+    eat: Option<usize>,
+    mine: Option<usize>,
 }
 
 impl Clips {
@@ -138,6 +140,8 @@ impl Clips {
             climb: clip("climb"),
             sit: clip("sit"),
             hold: clip("hold"),
+            eat: clip("eat"),
+            mine: clip("mine"),
         }
     }
 
@@ -259,6 +263,8 @@ struct Figure {
     landed: Option<f32>,
     darted: Option<f32>,
     fight: Fighting,
+    /// Seconds they have been at what keeps their hand busy: a bite, or a block to break.
+    busy: f32,
     held_at: Option<Vec3>,
 }
 
@@ -507,6 +513,7 @@ pub(crate) fn show(
                 landed: None,
                 darted: None,
                 fight: Fighting { struck: view.fight.struck, since: f32::MAX, ..Default::default() },
+                busy: 0.0,
                 held_at: None,
             }
         });
@@ -666,6 +673,19 @@ fn advance(figure: &mut Figure, view: &PlayerView, look: &PlayerLook, clips: &Cl
         } else if Some(clip) != clips.ready {
             over = Some((clip, time));
         }
+    }
+    // A bite taken, or a block being broken: blow after blow, or mouthful after mouthful.
+    let busy = match view.busy {
+        Busy::Nothing => None,
+        Busy::Eating => clips.eat,
+        Busy::Working => clips.mine,
+    };
+    figure.busy = if busy.is_some() { figure.busy + dt } else { 0.0 };
+    if let Some(clip) = busy.filter(|_| over.is_none() && fight.blow.is_none()) {
+        if act == clips.ready {
+            act = None;
+        }
+        over = Some((clip, Some(figure.busy % rig.clips[clip].seconds.max(0.1))));
     }
     // Something in the hand is held up before them, unless they run.
     if over.is_none() && fight.blow.is_none() && act.is_none() && view.held.is_some() && figure.pace < 3.0 {
@@ -827,5 +847,16 @@ mod tests {
         view = FightView { swing: None, struck: 1, guard: false };
         let loosed = run(&mut fight, &clips, "bow", false, &mut view, 1);
         assert!(loosed.blow.is_none() && loosed.stance.is_some_and(|(c, _)| Some(c) == clips.loose), "a shot loosed: {loosed:?}");
+    }
+
+    /// A bite taken and a block broken show in the arm, over and over, whatever the legs do.
+    #[test]
+    fn eating_and_mining_show() {
+        let (_, wardrobe) = shipped();
+        let clips = Clips::of(&wardrobe);
+        for clip in [clips.eat, clips.mine] {
+            let clip = clip.expect("a clip for it");
+            assert!(wardrobe.rig.clips[clip].meta.upper, "it holds the legs still");
+        }
     }
 }

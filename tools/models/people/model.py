@@ -3,7 +3,7 @@
 from kit.model import Model
 from kit.skin import Skin
 
-from . import armour, body, clips, clothes, frame, hair, monsters, skin, tools
+from . import armour, body, clips, clothes, folk, frame, hair, monsters, skin, tools
 from .paint import COLOURS, DYES, PALETTE, Brush
 from .shape import Dress
 
@@ -15,6 +15,7 @@ def make():
     body.faces(mesh)
     hair.make(mesh)
     clothes.make(mesh)
+    folk.make(mesh)
     armour.make(mesh)
     tools.make(mesh)
     monsters.make(mesh)

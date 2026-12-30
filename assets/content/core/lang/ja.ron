@@ -1468,6 +1468,8 @@
     "command.creatures.bark_what": "bark は greet、alarm、content のどれですか？",
     "command.creatures.barked": "{reach}ブロック以内でいちばん近い集落の人が {bark} をしました。",
     "command.creatures.no_one_to_bark": "{reach}ブロック以内に {bark} をする集落の人がいません。",
+    "command.creatures.no_one_to_visit": "そばに立てる {who} の集落の人が近くにいません。",
+    "command.creatures.visited": "いちばん近い {who} の集落の人のそばへ来ました。",
     "command.creatures.done.other": "8ブロック以内の{count}体に行いました。",
     "command.skill.what": "どのスキルを、何レベルにしますか？",
     "command.skill.unknown": "「{name}」というスキルはありません。",

@@ -437,6 +437,9 @@ struct FamilyFile {
     palette: PaletteFile,
     #[serde(default)]
     quirks: BTreeMap<String, f32>,
+    /// How its people dress: read by those who draw them (`creature::people`).
+    #[serde(default, rename = "dress")]
+    _dress: voxmar_engine::creature::people::Folk,
     names: NamesFile,
 }
 
