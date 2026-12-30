@@ -383,7 +383,7 @@ copied.
   vegetation; atmosphere without losing readability. Mariano's notes on a screenshot of its
   grass (a fine, soft grass top with light yellow-green speckle, thin pale blades, flowers
   as dense clumps of tiny blossoms, muted warm tones) became the pack's style guide.
-- Where: `docs/voxmar-hd.md` and `assets/packs/voxmar_hd/`.
+- Where: `docs/textures.md` and `assets/packs/voxmar_hd/`.
 
 ### Hue-shifted ramps (pixel-art practice)
 
@@ -391,9 +391,19 @@ copied.
   (https://www.slynyrd.com/blog/2018/1/10/pixelblog-1-color-palettes)
 - Licence: an article; the idea only.
 - What we took: ramps whose shadows turn towards blue and highlights towards yellow, with
-  chroma highest in the middle shades, which is how Voxmar HD warms its stone, earth and wood.
-- Where: the `Ramp` palettes in `assets/packs/voxmar_hd/recipes/` (the ramp builder itself is
+  chroma highest in the middle shades, which is how every material in both packs is lit.
+- Where: the palettes in `assets/packs/default/recipes/` (the ramp builder itself is
   `crates/texgen/src/colour.rs`).
+
+### Scale2x
+
+- Author: Andrea Mazzoleni
+- Link: https://www.scale2x.it/algorithm
+- Licence: the published rule only; the code is ours.
+- What we took: the rule that doubles a pixel drawing without blurring it, a corner taking its
+  neighbours' colour where two of them agree, which draws our 16×16 sprites at 32×32 for
+  Voxmar HD.
+- Where: `crates/texgen/src/scale.rs`.
 
 ## Sound and ambience
 

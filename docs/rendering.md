@@ -1022,6 +1022,13 @@ texture coordinates' per-pixel changes the same way so mip levels stay right acr
 edges. It costs a hash and a 2×2 matrix per pixel on the blocks that ask for it. Stone,
 dirt, gravel, sand and grass blocks ask for both.
 
+A pack can go further and give a texture several drawings (`variants.ron`): each block shows
+one, picked by its position, for one more texture-table read per pixel. Those drawings share
+their edges (`variant` in a recipe, [textures.md](textures.md)), so any runs on into any other,
+and they are lit from one side, so a texture with other drawings is neither turned nor
+mirrored. Our packs draw the ground, rock, wood and leaves this way; leaves' shadows use the
+first drawing's holes for all.
+
 An ore names the block it lies in (`host: "stone"`): each of its faces is the host's
 texture with its own drawn over it by alpha, composed as the textures load, from
 whichever pack draws the host (`TextureRef::under`, `Rgba::over` in textures.rs). So the

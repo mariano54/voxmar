@@ -72,6 +72,10 @@ pub struct Recipe {
     pub size: Option<(u32, u32)>,
     /// Seeds every random choice. Unless inherited or given, derived from the name.
     pub seed: Option<u32>,
+    /// Another drawing of `base` for a pack's `variants.ron`, by number: what touches the
+    /// texture's edge stays as the base has it and everything inside is drawn anew, so any
+    /// of a texture's drawings runs on into any other without a seam.
+    pub variant: Option<u32>,
     pub palettes: BTreeMap<String, Palette>,
     pub layers: Vec<Layer>,
 }
@@ -97,6 +101,7 @@ pub enum Layer {
     Paint(Paint),
     Grid(Grid),
     Clusters(Clusters),
+    Scatter(Scatter),
     Shift(Shift),
     Cut(Cut),
     Stamp(Stamp),
@@ -137,8 +142,10 @@ impl Default for Paint {
 }
 
 /// A text sprite. Each character of `rows` looks itself up in `legend`:
-/// `#rrggbb[aa]` paints a colour, `name:3` a palette shade (0 darkest), `+1` or `-2`
-/// lightens or darkens what is beneath by shades, and `clear` makes it transparent.
+/// `#rrggbb[aa]` paints a colour, `name:3` a palette shade (0 darkest; `name:1.5`
+/// is halfway between two), `+1` or `-2`
+/// lightens or darkens what is beneath by shades, `clear` makes it transparent and `line`
+/// draws an outline that takes its colour from what it goes round.
 /// Characters not in the legend (conventionally `.`) leave the texel as it is.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -171,6 +178,50 @@ pub struct Stamp {
     /// take a recipe's size from the texture it stamps first when it gives none: a
     /// template that stamps a flower twice works for 16×16 and 32×32 flowers alike.
     pub relative: bool,
+}
+
+/// Hand-drawn sprites strewn over the texture, each over the ones before it, wrapping round
+/// the edges: leaves on a crown, needles on a forest floor, chips in a rubble. The first
+/// strewn lie deepest, so with `rise` a heap of leaves goes from shadow to light.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Scatter {
+    /// As a [`Grid`]'s.
+    pub legend: BTreeMap<char, String>,
+    /// The sprites' rows; each spot takes one of them at random.
+    pub sprites: Vec<Vec<String>>,
+    pub count: u32,
+    /// Least distance between two sprites' centres, in texels.
+    pub spacing: f32,
+    /// Mirror about half of them left to right. (Light from the top left suits drawings
+    /// lit along the top.)
+    pub mirror: bool,
+    /// Shades the palette shades of the last strewn are lifted by over the first's.
+    pub rise: f32,
+    /// Shades darker (negative) for the texels just below and right of each sprite.
+    pub shadow: i32,
+    /// Draw only over texels already painted.
+    pub inside: bool,
+    /// Keep sprites this far from the texture's edges (0 lets them wrap round).
+    pub margin: u32,
+    pub seed: u32,
+}
+
+impl Default for Scatter {
+    fn default() -> Self {
+        Self {
+            legend: BTreeMap::new(),
+            sprites: Vec::new(),
+            count: 8,
+            spacing: 3.0,
+            mirror: false,
+            rise: 0.0,
+            shadow: 0,
+            inside: false,
+            margin: 0,
+            seed: 0,
+        }
+    }
 }
 
 /// Small blobs of a palette scattered over the texture (ore, pebbles, lichen, petals).
@@ -357,12 +408,16 @@ pub struct Cells {
     /// Stretches every cell across and down: (1, 3) makes tall strips (bark plates),
     /// (3, 1) wide ones.
     pub stretch: (f32, f32),
+    /// The first row and column of cells sit across the texture's edge rather than beside
+    /// it, which leaves other drawings of the texture (`Recipe::variant`) the most cells to
+    /// vary.
+    pub straddle: bool,
     pub seed: u32,
 }
 
 impl Default for Cells {
     fn default() -> Self {
-        Self { count: (3, 3), jitter: 0.8, value: 0.3, edge: -0.4, width: 1.0, bevel: 0.3, lip: None, round: 0.0, warp: 0.0, stretch: (1.0, 1.0), seed: 0 }
+        Self { count: (3, 3), jitter: 0.8, value: 0.3, edge: -0.4, width: 1.0, bevel: 0.3, lip: None, round: 0.0, warp: 0.0, stretch: (1.0, 1.0), straddle: false, seed: 0 }
     }
 }
 
@@ -400,12 +455,15 @@ pub struct Boards {
     pub bevel: f32,
     /// A nail hole near each joint, this much darker.
     pub nails: f32,
+    /// Chance that a board runs right through with no joint, so it goes on into the next
+    /// block's (with other drawings of the texture, boards of many lengths).
+    pub through: f32,
     pub seed: u32,
 }
 
 impl Default for Boards {
     fn default() -> Self {
-        Self { height: 4, seam: -0.45, joint: -0.35, value: 0.15, bevel: 0.1, nails: 0.0, seed: 0 }
+        Self { height: 4, seam: -0.45, joint: -0.35, value: 0.15, bevel: 0.1, nails: 0.0, through: 0.0, seed: 0 }
     }
 }
 

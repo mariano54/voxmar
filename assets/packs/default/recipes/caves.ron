@@ -90,41 +90,15 @@
             "......dc.fh.....",
             ".......c........",
         ])]),
+        // Leafy crusts spilling over each other, their rims glowing.
         "block/glow_lichen": (base: "shape/plant", palettes: {"leaf": "lichen", "glow": "lichen_glow"}, layers: [Grid(rows: [
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "....v.....u.....",
-            "...vwv...uvu.v..",
-            "..dvwvd.duvud...",
-            ".dcdvdcddcvcdcd.",
-            "..cdcdcdcdcdcd..",
-            ".cbcbcbcbcbcbcb.",
-            "bcbcbcbcbcbcbcbc",
+            "................", "................", "................", "................", "................", "................", "................",
+            ".....uv.........", "....vwwu...uv...", "...uddcv..vwwu..", "..uwccbcu.ucdcv.", ".vwdcbbabvwdcbcu", "uddccbabuddccbab", "cdcbbabcdcbcbbab", "bcbabbabcbbabbaa", "abbaabaabbaabaab",
         ])]),
+        // Low cushions of moss, lit on their crowns.
         "block/moss_carpet": (base: "shape/plant", palettes: {"leaf": "moss"}, layers: [Grid(rows: [
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "...e......e.....",
-            "..ede.e..ede..e.",
-            ".edcdede.dcde.de",
-            "edcdcdcdcdcdcdcd",
-            "cdcbcdcbcdcbcdcb",
-            "bcbcbcbcbcbcbcbc",
+            "................", "................", "................", "................", "................", "................", "................", "................", "................",
+            "....ee..........", "..eeddde...eee..", ".edddcdce.eddde.", "eddccbccdeddccde", "dccbcbbcddccbccd", "cbbabbabccbbabbc", "bababaabbaababab",
         ])]),
         "block/hanging_roots": (base: "shape/plant", palettes: {"wood": "root"}, layers: [Grid(rows: [
             "..lmlk.klml.mlk.",
@@ -169,11 +143,8 @@
         ]),
         // Volcanic glass: near-black conchoidal facets with violet glints.
         "block/obsidian": (palettes: {"main": "obsidian"}, layers: [
-            Paint(palette: "main", base: 0.38, shade: [
-                Cells(count: (3, 3), jitter: 1.0, value: 0.25, edge: -0.15, bevel: 0.55, round: -0.2, warp: 1.2),
-                Grain(0.15),
-            ], clean: true),
-            Paint(palette: "main", base: 0.95, mask: [Speckle(chance: 0.05, amount: 1.0)]),
+            Paint(palette: "main", base: 0.24, shade: [Noise(cells: (3, 3), octaves: 2, amount: 0.4)], clean: true),
+            Scatter(legend: {'h': "main:5", 'l': "main:4", 'm': "main:3", 'd': "main:0"}, sprites: [["..hl", ".lm.", "lm..", "d..."], ["hll.", ".mmd"], ["lm", ".d"], ["..l", ".m.", "m.."], ["ddd", ".dd"], ["h"]], count: 12, spacing: 3.4),
         ]),
         // Crusted lava: dark plates over glowing cracks.
         "block/magma": (palettes: {"main": "magma"}, layers: [

@@ -354,7 +354,7 @@ install unless Settings → Video → Minecraft assets is on (a settings file fr
 setting reads it as on when a jar is found, so an existing player's game is unchanged). With it
 on, the jar also fills names our pack lacks. Settings → Video → Textures picks "Voxmar",
 "Voxmar HD", our own 32×32 look (`assets/packs/voxmar_hd`, style guide in
-[docs/voxmar-hd.md](docs/voxmar-hd.md)), or, with Minecraft assets on, "Minecraft first"; it
+[docs/textures.md](docs/textures.md)), or, with Minecraft assets on, "Minecraft first"; it
 takes effect the next time the game starts. A pack folder with a `pack.ron` is such a whole
 look: it names the packs it builds on (`extends`), whose images and recipes it takes for everything it
 does not draw itself, and the resolution its block and item textures are drawn at (recipes
