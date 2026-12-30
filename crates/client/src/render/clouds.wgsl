@@ -103,7 +103,7 @@ fn cloud_body(p: vec2<f32>, t: f32) -> f32 {
 
 // The body's value above which there is cloud, for a fraction `cover` of the sky.
 fn cloud_threshold(cover: f32) -> f32 {
-    return mix(0.72, 0.0, pow(cover, 1.3));
+    return mix(0.72, 0.0, pow(cover, 1.65));
 }
 
 // Billows and wisps, 0..1, that shape only the edges of cloud.

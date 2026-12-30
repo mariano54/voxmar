@@ -27,19 +27,25 @@ const KNEE: f32 = 0.8;
 const DESATURATION: f32 = 0.15;
 
 const LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
-// Contrast pivots around this linear grey (about 46% in display terms).
-const MID_GREY: f32 = 0.18;
+// Contrast pivots around this linear grey (0.18^(1/2.2), about 46% in display terms).
+const PIVOT: f32 = 0.45865645;
+const INV_PIVOT: f32 = 1.0 / PIVOT;
+const ONE_MINUS_PIVOT: f32 = 1.0 - PIVOT;
+const INV_ONE_MINUS_PIVOT: f32 = 1.0 / ONE_MINUS_PIVOT;
 
 // The pack's contrast, as an S-curve in display terms around mid grey: below it exactly a
 // power of the linear value (as before), above it rolling into white instead of past it,
 // so bright clouds and snow keep their shading rather than blowing out.
 fn contrast(display: vec3<f32>) -> vec3<f32> {
-    let pivot = pow(MID_GREY, 1.0 / 2.2);
-    let p = pow(saturate(display), vec3(1.0 / 2.2));
     let k = settings.contrast;
-    let low = pivot * pow(p / pivot, vec3(k));
-    let high = 1.0 - (1.0 - pivot) * pow(max((1.0 - p) / (1.0 - pivot), vec3(0.0)), vec3(k));
-    return pow(select(high, low, p < vec3(pivot)), vec3(2.2));
+    if abs(k - 1.0) < 1e-4 {
+        return saturate(display);
+    }
+    let p = pow(saturate(display), vec3(1.0 / 2.2));
+    let below = p < vec3(PIVOT);
+    let norm = select(max((1.0 - p) * INV_ONE_MINUS_PIVOT, vec3(0.0)), p * INV_PIVOT, below);
+    let curved = pow(norm, vec3(k));
+    return pow(select(1.0 - ONE_MINUS_PIVOT * curved, PIVOT * curved, below), vec3(2.2));
 }
 
 // The pack's colour grading on the display image: contrast, warmth that leaves highlights
@@ -55,15 +61,15 @@ fn grade(display: vec3<f32>) -> vec3<f32> {
     return max(mix(vec3(luma), color, boost), vec3(0.0));
 }
 
-// The bloom chain's top level, upsampled with a 3x3 tent (as bloom.wgsl's `tent`).
+// The bloom chain's top level, upsampled with a 4-tap bilinear tent (as bloom.wgsl's `tent`).
 fn bloom_at(uv: vec2<f32>) -> vec3<f32> {
-    let t = 1.0 / vec2<f32>(textureDimensions(bloom));
-    var sum = textureSample(bloom, screen_sampler, uv).rgb * 0.25;
-    sum += (textureSample(bloom, screen_sampler, uv + vec2(0.0, t.y)).rgb + textureSample(bloom, screen_sampler, uv - vec2(t.x, 0.0)).rgb
-        + textureSample(bloom, screen_sampler, uv + vec2(t.x, 0.0)).rgb + textureSample(bloom, screen_sampler, uv - vec2(0.0, t.y)).rgb) * 0.125;
-    sum += (textureSample(bloom, screen_sampler, uv + vec2(-t.x, t.y)).rgb + textureSample(bloom, screen_sampler, uv + t).rgb
-        + textureSample(bloom, screen_sampler, uv - t).rgb + textureSample(bloom, screen_sampler, uv + vec2(t.x, -t.y)).rgb) * 0.0625;
-    return sum;
+    let h = 0.5 / vec2<f32>(textureDimensions(bloom));
+    return (
+        textureSample(bloom, screen_sampler, uv + vec2(-h.x, -h.y)).rgb
+        + textureSample(bloom, screen_sampler, uv + vec2(h.x, -h.y)).rgb
+        + textureSample(bloom, screen_sampler, uv + vec2(-h.x, h.y)).rgb
+        + textureSample(bloom, screen_sampler, uv + vec2(h.x, h.y)).rgb
+    ) * 0.25;
 }
 
 @fragment

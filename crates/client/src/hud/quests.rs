@@ -34,7 +34,7 @@ use super::HudImages;
 use super::inventory::InterfaceStyle;
 use super::quest_look::{Look, QuestLook};
 use super::SLOT;
-use super::screens::{GameScreen, ScreenSystems, mark_screen};
+use super::screens::{GameScreen, mark_screen};
 use crate::lang::{Locale, Localized, TightLine};
 use crate::menu::Screen;
 use crate::net::Net;
@@ -66,7 +66,7 @@ impl Plugin for QuestsPlugin {
                     shown.set_if_neq(Visibility::Hidden);
                 }
             })
-            .add_systems(Update, ((open_start, choose_on_open, show, pick, show_card, go_to_path, claim, turn_ways, keep_web_in_range, drag_web, zoom_web, go_to_current, draw).chain().after(ScreenSystems), (fit_lines.after(crate::ui::widgets::scroll_lists), run_light, swell, breathe, lay_ground).chain().after(draw).run_if(book_shown), (seed_pins, retire, track, measure_room, squeeze).chain(), hear_quests).run_if(in_state(Screen::InGame)));
+            .add_systems(Update, ((open_start, choose_on_open, show, pick, show_card, go_to_path, claim, turn_ways, keep_web_in_range, drag_web, zoom_web, go_to_current, draw).chain().after(crate::ui::prune::PruneWakeSystems), (fit_lines.after(crate::ui::widgets::scroll_lists), run_light, swell, breathe, lay_ground).chain().after(draw).run_if(book_shown), (seed_pins, retire, track, measure_room, squeeze).chain(), hear_quests).run_if(in_state(Screen::InGame)));
     }
 }
 
@@ -739,7 +739,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, style: Res<InterfaceStyle>) 
     // down from under the bar of the screens' keys to the HUD's foot (`screens::clear_of_hud`
     // keeps it clear of both). The bar names the screen, so the book needs no heading.
     let (root, backdrop) = screen(SCRIM);
-    commands.spawn((QuestScreen, root, backdrop, Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
+    commands.spawn((QuestScreen, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Quests), root, backdrop, Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
         let (mut card, image) = panel(0.0);
         card.width = Val::Percent(style.book_width);
         card.flex_grow = 1.0;
@@ -807,7 +807,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, style: Res<InterfaceStyle>) 
     });
 }
 
-fn show(ui: Res<UiState>, mut root: Query<&mut Visibility, With<QuestScreen>>) {
+fn show(ui: Res<UiState>, mut root: Query<&mut Visibility, (With<QuestScreen>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>) {
     if let Ok(mut visibility) = root.single_mut() {
         visibility.set_if_neq(if book_shown(ui) { Visibility::Inherited } else { Visibility::Hidden });
     }

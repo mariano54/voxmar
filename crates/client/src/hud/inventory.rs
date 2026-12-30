@@ -52,7 +52,7 @@ impl Plugin for InventoryPlugin {
             .add_systems(PostStartup, spawn)
             .add_systems(
                 Update,
-                ((toggle, fit_grid, fit_store, click, find_near, craft, number_keys, put_away, preview).chain().in_set(InventorySystems).after(super::screens::ScreenSystems), (follow_pointer, tooltip, tap, hover_item, show_worn_glyphs).after(InventorySystems))
+                ((toggle, fit_grid, fit_store, click, find_near, craft, number_keys, put_away, preview).chain().in_set(InventorySystems).after(crate::ui::prune::PruneWakeSystems), (follow_pointer, tooltip, tap, hover_item, show_worn_glyphs).after(InventorySystems))
                     .run_if(in_state(Screen::InGame)),
             )
             .add_systems(OnExit(Screen::InGame), |mut gesture: ResMut<Gesture>, mut tips: Query<&mut Visibility, With<Tooltip>>| {
@@ -289,7 +289,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
     let columns = HOTBAR_SLOTS as f32;
     let grid_width = columns * SLOT + (columns - 1.0) * PX;
-    commands.spawn((InventoryScreen, screen(SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
+    commands.spawn((InventoryScreen, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Inventory), screen(SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
         // Room for the worn wells, two across, beside the crafting square.
         let worn_width = 2.0 * SLOT + PX + space::SECTION;
         let mut card = panel(grid_width + 76.0 * PX + worn_width);
@@ -652,7 +652,7 @@ fn toggle(
     net: Res<Net>,
     actions: Res<Actions>,
     mut gesture: ResMut<Gesture>,
-    mut root: Query<&mut Visibility, With<InventoryScreen>>,
+    mut root: Query<&mut Visibility, (With<InventoryScreen>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>,
     mut was_open: Local<bool>,
 ) {
     if player.dead {

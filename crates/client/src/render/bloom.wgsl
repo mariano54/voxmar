@@ -68,13 +68,15 @@ fn downsample_13(uv: vec2<f32>, first: bool) -> vec3<f32> {
     return (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (e + j + k + l + m) * 0.125;
 }
 
-// The 3x3 tent upsample (slide 162), in texels of the level read.
+// Bilinear 4-tap tent upsample (equivalent to the 3x3 tent filter at half-texel offsets).
 fn tent(uv: vec2<f32>) -> vec3<f32> {
-    let texel = 1.0 / vec2<f32>(textureDimensions(input));
-    var sum = tap(uv, vec2(0.0, 0.0), texel) * 0.25;
-    sum += (tap(uv, vec2(0.0, 1.0), texel) + tap(uv, vec2(-1.0, 0.0), texel) + tap(uv, vec2(1.0, 0.0), texel) + tap(uv, vec2(0.0, -1.0), texel)) * 0.125;
-    sum += (tap(uv, vec2(-1.0, 1.0), texel) + tap(uv, vec2(1.0, 1.0), texel) + tap(uv, vec2(-1.0, -1.0), texel) + tap(uv, vec2(1.0, -1.0), texel)) * 0.0625;
-    return sum;
+    let half_texel = 0.5 / vec2<f32>(textureDimensions(input));
+    return (
+        tap(uv, vec2(-1.0, -1.0), half_texel)
+        + tap(uv, vec2(1.0, -1.0), half_texel)
+        + tap(uv, vec2(-1.0, 1.0), half_texel)
+        + tap(uv, vec2(1.0, 1.0), half_texel)
+    ) * 0.25;
 }
 
 // The texel this invocation writes, and its centre in uv, or nothing past the level's edge.
