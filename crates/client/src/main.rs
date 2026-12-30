@@ -56,6 +56,7 @@ mod menu;
 mod mix;
 mod music;
 mod net;
+mod people;
 mod player;
 mod portraits;
 mod priority;
@@ -69,6 +70,7 @@ mod slow_frames;
 mod textures;
 mod timber;
 mod ui;
+mod villager_life;
 mod weather;
 mod workers;
 mod world;
@@ -403,6 +405,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("{}: gaits for `{name}`, which is no creature", creature_motion::FILE).into());
     }
     let rigs = creature_rig::Rigs::load(&assets, &content.creatures)?;
+    let wardrobe = people::Wardrobe::load(&assets, &content.files)?;
     let look = hud::target::LookStyle::load(&content.files)?;
     let day_light = render::day_light::DayLight::load(&content.files)?;
     let night_light = render::night_light::NightLight::load(&content.files)?;
@@ -590,7 +593,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         Screen::Title
     };
-    app.insert_resource(FirstScreen(first)).insert_resource(launch).insert_resource(interface).insert_resource(quest_look).insert_resource(menu_bar).insert_resource(combat_marks).insert_resource(fight_look).insert_resource(creature_motion).insert_resource(rigs).insert_resource(look).insert_resource(celebrations).insert_resource(day_light).insert_resource(night_light).insert_resource(player_look);
+    app.insert_resource(FirstScreen(first)).insert_resource(launch).insert_resource(interface).insert_resource(quest_look).insert_resource(menu_bar).insert_resource(combat_marks).insert_resource(fight_look).insert_resource(creature_motion).insert_resource(rigs).insert_resource(wardrobe).insert_resource(look).insert_resource(celebrations).insert_resource(day_light).insert_resource(night_light).insert_resource(player_look);
     app.insert_resource(creature_sounds::Checked(creature_bank));
     app.insert_resource(ambience::Checked(ambience, roof_patters));
     if options.loading {

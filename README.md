@@ -69,7 +69,9 @@ the world, with no grass, hand or interface in the way, in the game's own light:
 or with `--clip SECONDS` several scenes in turn (`wolf:warn+attack+hit+death`, `=SECONDS` after one to
 set its length). Scenes: `idle`, `look`, `walk`, `run`, `amble`, `turn`, `stalk`, `circle`, `eat`, `sleep`,
 `alert`, `warn`, `attack`, `move1` on (a boss's moves), `hit`, `stagger`, `death`, and `herd` (60 walking,
-to measure). `--view YAW,PITCH,DISTANCE` puts the eye round it (yaw 0 behind it, 90 at its right, 180 before
+to measure); a villager has `work`, `talk`, `greet`, `bed` and `seat` too, and `crowd` is 48 people of every
+calling. `--studio player/iron_shield,chainmail_coif,iron_sword:attack` is another player by what they wear and
+hold (also `walk`, `run`, `strafe`, `back`, `jump`, `guard`, `draw`). `--view YAW,PITCH,DISTANCE` puts the eye round it (yaw 0 behind it, 90 at its right, 180 before
 it), `--coat N` gives it the N-th allele of each gene. See docs/models.md.
 `--gate DIR` plays a scripted session headless and checks it, saving its shots and report in
 DIR, and `--server-lag MS` makes every tick of the integrated server take that much longer,

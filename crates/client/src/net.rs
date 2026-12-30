@@ -639,7 +639,7 @@ mod tests {
     #[test]
     fn others_are_told_as_they_change() {
         let mut players = RemotePlayers::default();
-        let view = |name: Option<&str>, x: f32| PlayerView { id: 9, name: name.map(str::to_owned), position: Vec3::new(x, 0.0, 0.0), yaw: 0.0, pitch: 0.0, held: None, fight: Default::default() };
+        let view = |name: Option<&str>, x: f32| PlayerView { id: 9, name: name.map(str::to_owned), position: Vec3::new(x, 0.0, 0.0), yaw: 0.0, pitch: 0.0, held: None, worn: Default::default(), fight: Default::default() };
         players.told(vec![view(Some("Ada"), 0.0)], vec![], vec![]);
         players.told(vec![view(None, 1.0)], vec![], vec![]);
         assert_eq!((players.name(9), players.position(9)), (Some("Ada"), Some(Vec3::X)));
@@ -657,7 +657,7 @@ mod tests {
     #[test]
     fn a_puppet_stays_through_the_servers_lists_until_forgotten() {
         let mut players = RemotePlayers::default();
-        let view = |id, name: &str| PlayerView { id, name: Some(name.to_owned()), position: Vec3::ZERO, yaw: 0.0, pitch: 0.0, held: None, fight: Default::default() };
+        let view = |id, name: &str| PlayerView { id, name: Some(name.to_owned()), position: Vec3::ZERO, yaw: 0.0, pitch: 0.0, held: None, worn: Default::default(), fight: Default::default() };
         players.puppet(view(7, "Gate"));
         players.told(vec![view(9, "Ada")], vec![], vec![]);
         players.told(vec![view(9, "Ada")], vec![], vec![]);
@@ -674,7 +674,7 @@ mod tests {
     #[test]
     fn a_player_is_looked_at_within_range_and_aim() {
         let mut players = RemotePlayers::default();
-        let view = PlayerView { id: 9, name: Some("Ada".to_owned()), position: Vec3::new(0.0, 0.0, -10.0), yaw: 0.0, pitch: 0.0, held: None, fight: Default::default() };
+        let view = PlayerView { id: 9, name: Some("Ada".to_owned()), position: Vec3::new(0.0, 0.0, -10.0), yaw: 0.0, pitch: 0.0, held: None, worn: Default::default(), fight: Default::default() };
         players.players.insert(9, view);
         let eye = Vec3::new(0.0, 1.62, 0.0);
         let (who, distance) = players.looked_at(eye, Vec3::NEG_Z, 24.0, |_| None).unwrap();

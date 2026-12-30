@@ -1,23 +1,26 @@
 //! The player as others see them, in the inventory and on the character screen: the body
-//! their name gives them (`figures::PlayerLook`), wearing what they wear and holding what
-//! they hold. They breathe, look at the pointer, and turn when dragged round. Drawn by
-//! `portraits`, thirty times a second and only while a screen shows them.
+//! their name gives them (`people`), wearing what they wear and holding what they hold. They
+//! stand about as people do (`creature_anim`), look at the pointer, and turn when dragged
+//! round. Drawn by `portraits`, thirty times a second and only while a screen shows them.
+
+use std::sync::Arc;
 
 use bevy::asset::uuid::Uuid;
-use bevy::math::{EulerRot, Mat4, Quat, Vec3};
+use bevy::math::{Mat4, Quat, Vec3};
 use bevy::prelude::*;
-use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, futures_lite::future};
 use bevy::ui::UiGlobalTransform;
 use bevy::window::PrimaryWindow;
 use voxmar_engine::block::BlockId;
 use voxmar_engine::combat::Slot;
-use voxmar_engine::creature::{Part, Role, Swing};
+use voxmar_engine::creature::pose::Local;
 
 use super::HudImages;
+use crate::creature_anim::{Animator, Frame, Moves};
 use crate::figures::PlayerLook;
 use crate::menu::Screen;
+use crate::people::Wardrobe;
 use crate::player::{LocalPlayer, UiState};
-use crate::portraits::{self, Figure, Finish, Held, Outfit, TEXEL, View, about, dressed, icon_colour};
+use crate::portraits::{self, Finish, Held, Model, Paint, TEXEL, View};
 use crate::session::Launch;
 use crate::settings::Settings;
 use crate::ui::skin::PX;
@@ -73,10 +76,9 @@ impl Plugin for DollPlugin {
 /// What the figure was last dressed in, and the figure.
 #[derive(Resource, Default)]
 struct Dressed {
-    /// What is worn, by slot, as the figure (or the one being made) shows it.
+    /// What is worn, by slot, as the figure shows it.
     worn: Option<[Option<BlockId>; Slot::ALL.len()]>,
-    figure: Option<Figure>,
-    making: Option<Task<Figure>>,
+    figure: Option<(Model, Arc<Moves>, Animator)>,
     /// How far it has been dragged round, and when it was last drawn.
     dragged: f32,
     drawn_at: f32,
@@ -87,25 +89,17 @@ fn on_show(ui: &UiState) -> bool {
     (ui.inventory_open || ui.character_open) && !ui.recipes_open
 }
 
-/// Makes the figure again when what is worn changes, off the frame's thread and before any
-/// screen asks for it: the old one stands until the new one is dressed.
-fn dress(player: Res<LocalPlayer>, launch: Res<Launch>, look: Res<PlayerLook>, icons: Res<HudImages>, images: Res<Assets<Image>>, mut state: ResMut<Dressed>) {
-    if let Some(task) = &mut state.making
-        && let Some(figure) = block_on(future::poll_once(task))
-    {
-        state.figure = Some(figure);
-        state.making = None;
-        state.drawn_at = 0.0;
-    }
+/// Dresses the figure again when what is worn changes; it goes on standing as it stood.
+fn dress(player: Res<LocalPlayer>, launch: Res<Launch>, wardrobe: Res<Wardrobe>, mut state: ResMut<Dressed>) {
     let worn: [Option<BlockId>; Slot::ALL.len()] = std::array::from_fn(|i| player.inventory.worn.get(i).copied().flatten().map(|stack| stack.item));
     if !player.joined || state.worn == Some(worn) {
         return;
     }
-    let colour = |slot: Slot| art(&icons, &images, worn[slot.index()]?).map(|(pixels, _)| icon_colour(pixels));
-    let outfit = Outfit { head: colour(Slot::Head), body: colour(Slot::Body), legs: colour(Slot::Legs), hands: colour(Slot::Hands), feet: colour(Slot::Feet) };
-    let (body, parts) = dressed(&look.body_of(&launch.name), &outfit);
-    state.worn = Some(worn);
-    state.making = Some(AsyncComputeTaskPool::get().spawn(async move { Figure::new(&body, parts, 1) }));
+    let look = crate::figures::look_of(&wardrobe, &launch.content.blocks, &launch.name, &worn);
+    let (rig, moves, dyed) = wardrobe.sitter(&look);
+    let animator = state.figure.take().map_or_else(|| Animator::new(&rig, &moves, 1, false), |(.., animator)| animator);
+    state.figure = Some((Model { rig, paint: Paint::Person(dyed), glows: false }, moves, animator));
+    (state.worn, state.drawn_at) = (Some(worn), 0.0);
 }
 
 /// An item's icon, its pixels and its side in texels.
@@ -132,7 +126,7 @@ fn draw(
     player: Res<LocalPlayer>,
     look: Res<PlayerLook>,
     settings: Res<Settings>,
-    icons: Res<HudImages>,
+    (icons, things): (Res<HudImages>, crate::figures::Things),
     mut images: ResMut<Assets<Image>>,
     window: Query<&Window, With<PrimaryWindow>>,
     scale: Res<UiScale>,
@@ -144,7 +138,8 @@ fn draw(
         return;
     }
     let state = &mut *state;
-    let Some(figure) = &state.figure else { return };
+    let Some((model, moves, animator)) = &mut state.figure else { return };
+    let dt = (now - state.drawn_at).clamp(0.0, 0.1);
     state.drawn_at = now;
     // Where the pointer is from the figure's eyes, in its own heights; ahead without one.
     let toward = window.single().ok().and_then(Window::cursor_position).and_then(|at| {
@@ -153,47 +148,38 @@ fn draw(
         Some((at / scale.0 - middle) / (node.size().y * node.inverse_scale_factor()).max(1.0) + Vec2::new(0.0, 0.32))
     });
     let gaze = toward.unwrap_or(Vec2::ZERO).clamp(Vec2::splat(-1.2), Vec2::splat(1.2));
-    let breath = if settings.reduce_motion { 0.0 } else { (now * 1.7).sin() };
     let holding = player.inventory.get(player.selected).map(|stack| stack.item);
-    let guard = player.inventory.worn.get(Slot::Shield.index()).copied().flatten().map(|stack| stack.item);
     let yaw = TURNED + state.dragged;
-    let pose: Vec<Mat4> = figure.parts().iter().map(|part| posed(part, holding.is_some(), guard.is_some(), breath, gaze, yaw, &look)).collect();
-    let arm = |right: bool| figure.parts().iter().position(|p| p.role == Role::Arm && (p.pivot.x > 0.0) == right);
-    let shoulder = |part: usize| Mat4::from_translation(figure.parts()[part].pivot);
+    // Turned away, they look ahead; else to the pointer, from however they stand.
+    let away = (yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    let aside = if away.abs() < 1.9 { (away + gaze.x * 1.1).clamp(-1.1, 1.1) } else { 0.0 };
+    let frame = Frame {
+        dt: if settings.reduce_motion { 0.0 } else { dt },
+        look: (aside, (-gaze.y * 0.7).clamp(-0.5, 0.5)),
+        over: holding.and_then(|_| model.rig.clip("hold")).map(|clip| (clip, None)),
+        ..default()
+    };
+    animator.frame(&model.rig, moves, &frame);
     let mut held = Vec::new();
-    if let (Some(part), Some((pixels, side))) = (arm(true), holding.and_then(|item| art(&icons, &images, item))) {
-        let hand = &look.hand;
-        let (x, y, z) = hand.at;
-        let (tx, ty, tz) = hand.turn;
-        let turn = Quat::from_euler(EulerRot::XYZ, tx.to_radians(), ty.to_radians(), tz.to_radians());
-        held.push(Held { pixels, side, part, place: shoulder(part) * Mat4::from_scale_rotation_translation(Vec3::splat(hand.flat), turn, Vec3::new(x, y, z)) });
+    let grip = |name: &str| {
+        let bone = model.rig.bone(name)?;
+        let at = animator.placed[bone];
+        Some(Local { turn: at.turn * model.rig.bones[bone].inverse_bind.to_scale_rotation_translation().1, ..at })
+    };
+    if let Some((instance, bow)) = holding.and_then(|item| things.held(item))
+        && let Some(at) = grip(if bow { "grip_l" } else { "grip_r" })
+    {
+        held.push(Held::Thing(&things.bank, instance(at, 1.0)));
+    } else if let (Some((pixels, side)), Some(at)) = (holding.and_then(|item| art(&icons, &images, item)), grip("grip_r")) {
+        // Its art runs from its foot at the lower left to its head: laid along the haft.
+        let laid = at.turn * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_z(-std::f32::consts::FRAC_PI_4);
+        held.push(Held::Art { pixels, side, place: Mat4::from_scale_rotation_translation(Vec3::splat(look.flat), laid, at.place + at.turn * Vec3::NEG_Z * look.flat * 0.34) });
     }
-    if let (Some(part), Some((pixels, side))) = (arm(false), guard.and_then(|item| art(&icons, &images, item))) {
-        let turn = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2 + 0.5);
-        held.push(Held { pixels, side, part, place: shoulder(part) * Mat4::from_scale_rotation_translation(Vec3::splat(0.62), turn, Vec3::new(-0.12, -0.36, -0.12)) });
-    }
+    let globals: Vec<_> = animator.placed.iter().map(|at| at.affine()).collect();
     // Framed the same whatever is worn or held, so nothing shifts as they dress.
     let view = View { yaw, pitch: 0.12, size: SIZE, frame: Some((Vec3::new(0.0, 0.94, 0.0), 1.03)) };
-    let pixels = figure.draw(&pose, &held, &view, Finish::Painted);
+    let pixels = model.draw(&globals, &held, &view, Finish::Painted);
     if let Some(mut image) = images.get_mut(&PICTURE) {
         image.data = Some(pixels);
-    }
-}
-
-/// How a part stands: arms easy at the sides (one forward with something in it), breathing,
-/// and the head turned to what they look at.
-fn posed(part: &Part, holding: bool, guard: bool, breath: f32, gaze: Vec2, yaw: f32, look: &PlayerLook) -> Mat4 {
-    let arm = matches!(part.role, Role::Arm | Role::Neck) && part.pivot.x.abs() > 0.1;
-    if arm {
-        let right = part.pivot.x > 0.0;
-        let forward = if right && holding { look.carry.to_radians() } else if !right && guard { 0.3 } else { 0.0 };
-        let out = 0.05 + 0.015 * breath;
-        return about(part, Quat::from_rotation_z(if right { out } else { -out }) * Quat::from_rotation_x(forward + 0.02 * breath));
-    }
-    match part.swing {
-        // Towards the pointer, as far as a neck goes: seen from the front, so mirrored.
-        Swing::Head => about(part, Quat::from_rotation_y((-gaze.x * 1.1 - yaw * 0.35).clamp(-1.0, 1.0)) * Quat::from_rotation_x((-gaze.y * 0.8).clamp(-0.6, 0.6))),
-        Swing::Leg { phase, .. } => about(part, Quat::from_rotation_x(if phase < 0.25 { 0.07 } else { -0.07 })),
-        _ => Mat4::from_translation(Vec3::Y * 0.004 * breath),
     }
 }
