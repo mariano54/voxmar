@@ -99,6 +99,9 @@ struct Show {
     died: bool,
     count: u32,
     rolling: bool,
+    /// How far a lunge has carried it from there; the eye follows a little behind.
+    lunged: f32,
+    follows: f32,
 }
 
 pub struct StudioPlugin(pub Studio);
@@ -184,6 +187,8 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
             show.count += 1;
         }
         (show.scene, show.struck, show.died) = (Some(scene), false, false);
+        show.at.z -= std::mem::take(&mut show.lunged);
+        show.follows = 0.0;
         show.yaw = 0.0;
     }
     let id = PUPPET + show.count;
@@ -266,7 +271,10 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
             if (0.35..0.35 + windup).contains(&into) {
                 (view.pose, view.tell) = (Pose::Attacking, index as u8);
             } else if into >= 0.35 + windup {
-                view.position = show.at + Vec3::NEG_Z * lunge * 0.6;
+                // Its lunge, as the server moves it: over a tenth of a second or so.
+                let gone = ((into - 0.35 - windup) / 0.12).min(1.0) * lunge * 0.6;
+                view.position = show.at + Vec3::NEG_Z * gone;
+                show.lunged = gone;
             }
         }
         _ => {}
@@ -292,7 +300,7 @@ fn pace_of(scene: &str, def: &CreatureDef) -> f32 {
 }
 
 /// Puts the eye round it.
-fn look(studio: Res<Studio>, launch: Res<Launch>, show: Res<Show>, mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>) {
+fn look(studio: Res<Studio>, launch: Res<Launch>, mut show: ResMut<Show>, time: Res<Time>, mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>) {
     let (Some(middle), Ok((mut transform, mut projection))) = (show.middle, camera.single_mut()) else { return };
     let size = launch.content.creatures.find(&studio.name).map_or((1.0, 1.0), |id| launch.content.creatures.get(id).def.body.size);
     let [round, up, away] = studio.view.unwrap_or([125.0, -10.0, 2.9 * size.1.max(size.0 * 1.5)]);
@@ -301,7 +309,9 @@ fn look(studio: Res<Studio>, launch: Res<Launch>, show: Res<Show>, mut camera: Q
         lens.fov = LENS.to_radians();
     }
     let circling = show.scene.is_some_and(|(index, _)| studio.scenes[index].0 == "circle");
-    let at = if circling { middle } else { show.at } + Vec3::Y * size.1 * 0.5;
+    let lunged = show.lunged;
+    show.follows += (lunged - show.follows) * (6.0 * time.delta_secs()).min(1.0);
+    let at = if circling { middle } else { show.at - Vec3::Z * show.follows } + Vec3::Y * size.1 * 0.5;
     transform.rotation = turn;
     transform.translation = at + turn * Vec3::Z * away;
 }

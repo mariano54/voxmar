@@ -86,6 +86,26 @@ def gore(c):
     return Clip("gore", 1.25, False, keys, meta={"strike": 0.50, "recover": 0.68})
 
 
+def charge(c):
+    """Before a charge: pawing back low on its haunches, head down behind its tusks; then
+    away."""
+    s = hoofed.stand_of(c)
+    n, h = c.neck, c.head
+    low = pose(z=0.10, y=-0.09, neck__pitch=n - 16, head__pitch=h - 22, ears=46, chest__pitch=-9, pelvis__pitch=4, arch=8, jaw=10)
+    keys = [(0.0, s), (0.18, low)]
+    # A forefoot scrapes, three times.
+    for i in range(3):
+        t = 0.24 + i * 0.16
+        keys += [(t, pose(fr__y=0.05, fr__z=-0.10, fr__heel=-20, fr__toe=-16)), (t + 0.05, pose(fr__y=0.0, fr__z=-0.04, fr__heel=-6, fr__toe=0)), (t + 0.11, pose(fr__y=0.0, fr__z=0.10, fr__heel=-34, fr__toe=0))]
+    keys += [
+        (0.74, pose(low, y=-0.11, z=0.13, fr__y=0, fr__z=0.0, fr__heel=0, fr__toe=0, fl__y=0, fl__z=-0.03, hl__heel=0, hr__heel=0)),
+        (0.84, pose(z=-0.10, y=-0.03, neck__pitch=n - 12, head__pitch=h - 16, chest__pitch=4, arch=-4, fl__y=0.08, fr__y=0.08, fl__z=-0.18, fr__z=-0.14, fl__heel=-28, fr__heel=-28, hl__heel=-32, hr__heel=-32)),
+        (1.0, pose(z=-0.12, y=-0.04, neck__pitch=n - 6, head__pitch=h - 6, chest__pitch=-2, arch=2, fl__y=0, fr__y=0, fl__heel=6, fr__heel=6, fl__z=-0.18, fr__z=-0.12, hl__heel=-12, hr__heel=-12, ears=36, jaw=8)),
+        (1.4, s),
+    ]
+    return Clip("charge", 1.4, False, keys, meta={"strike": 0.80, "recover": 0.96})
+
+
 def carriage():
     lies = hoofed.lying(0.36, neck=-14, head=-24, turned=14)
     return Carriage(
@@ -97,8 +117,8 @@ def carriage():
     )
 
 
-def paint(skin, rig):
-    g = Ground(skin, rig)
+def paint(skin, rig, k=1.0):
+    g = Ground(skin, rig, k)
     edge = ragged(g.p, 2, 1, 2.0) + clumps(g.p, 7, 3) * 0.035
     body = g.is_("trunk", "neck")
     g.put(body & (g.y > 0.735 + 0.05 * np.clip(-g.z, 0, 0.3) / 0.3 + edge), DARK)
@@ -136,11 +156,13 @@ def paint(skin, rig):
         skin.paint_decal(lid, ["cc", "dd"], legend)
 
 
+def clips():
+    return hoofed.clips(carriage(), walk=dict(stride=0.92, seconds=0.66, swing=1.0, nod=3.0, neck=-10), trot=dict(stride=1.40, seconds=0.40, duty=0.42, neck=-8, tail=40), gallop=dict(stride=2.6, seconds=0.38, neck=-10, rock=0.9, tail=60, spine=0.7), more=[gore, charge])
+
+
 def make():
     rig = hoofed.skeleton(BUILD)
     mesh = hoofed.body(rig, BUILD)
     skin = Skin(mesh, bias={"*": (1.15, 1.0, 1.0)})
     paint(skin, rig)
-    c = carriage()
-    clips = hoofed.clips(c, walk=dict(stride=0.92, seconds=0.66, swing=1.0, nod=3.0, neck=-10), trot=dict(stride=1.40, seconds=0.40, duty=0.42, neck=-8, tail=40), gallop=dict(stride=2.6, seconds=0.38, neck=-10, rock=0.9, tail=60, spine=0.7), more=[gore])
-    return Model("wild_boar", rig, mesh, skin, PALETTE, COLOURS, clips)
+    return Model("wild_boar", rig, mesh, skin, PALETTE, COLOURS, clips())

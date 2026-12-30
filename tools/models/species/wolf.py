@@ -26,9 +26,9 @@ PALETTE = [
 COLOURS = [[132, 129, 126], [208, 199, 184], [42, 42, 46]]
 
 
-def paint(skin, rig, shape):
+def paint(skin, rig, shape, k=1.0):
     t = skin.t
-    p, n, part, axis = t.pos, t.normal, t.part, t.axis
+    p, n, part, axis = t.pos / k, t.normal, t.part, t.axis
     x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
     slot = np.full(len(p), COAT)
     legs = np.char.find(part, "_leg") >= 0
@@ -56,12 +56,15 @@ def paint(skin, rig, shape):
     slot = np.where(legs & (inner | (y < 0.26 + down)), UNDER, slot)
     slot = np.where(paws, UNDER, slot)
     # Tail: dark along the top and at the tip, pale beneath.
-    slot = np.where(tail & (n[:, 2] < -0.35), UNDER, slot)
-    slot = np.where(tail & (n[:, 2] > 0.35) & (y > 0.60 + edge), SADDLE, slot)
+    root, end = rig.at["tail1"] / k, rig.tip["tail4"] / k
+    d = (end - root) / np.linalg.norm(end - root)
+    over = (p - root) @ np.cross(V(1, 0, 0), d) * -1
+    slot = np.where(tail & (over < -0.035 + edge * 0.6), UNDER, slot)
+    slot = np.where(tail & (over > 0.030 + edge * 0.6) & (y > 0.58), SADDLE, slot)
     slot = np.where(tail & (y < 0.47 + ragged(p, 0, 8, 1.6) + ragged(p, 2, 9, 1.0)), DARK, slot)
 
     # The head, from its own middle.
-    c = rig.at["head"]
+    c = rig.at["head"] / k
     q = (p - c) / shape.head
     hx, hy, hz = np.abs(q[:, 0]), q[:, 1], q[:, 2]
     jag = ragged(p, 2, 12, 0.9) + ragged(p, 0, 13, 0.9)
@@ -113,8 +116,10 @@ def paint(skin, rig, shape):
     big = np.where(trunk | tail | (part == "cheek"), 1.0, np.where(legs & (y > 0.40), 0.9, 0.55))
     shade = form + 0.070 * strokes * big + 0.075 * clumps(p, 9, 9)
     # The ruff's cut edge catches the light, with its shadow on the shoulder behind.
-    shade += 0.12 * (ru & (z > -0.32) & (z < -0.262) & (y > 0.5))
+    shade += 0.12 * (ru & (slot != UNDER) & (z > -0.32) & (z < -0.262) & (y > 0.5))
     shade -= 0.14 * ((part == "trunk") & (z > -0.24) & (z < -0.17) & (y > 0.48) & (y < 0.80))
+    # The bib falls into the shade of the mane toward its cut edge.
+    shade -= 0.20 * np.clip((z + 0.36) / 0.10, 0, 1) * (ru & (slot == UNDER))
     shade = steps(shade)
     shade = np.where(part == "nose", np.where(n[:, 1] > 0.5, 1.5, 0.9), shade)
     shade = np.where(part == "teeth", 1.0, shade)
@@ -123,7 +128,7 @@ def paint(skin, rig, shape):
     e = np.abs(hx - 0.092)
     shade = np.where(inside, np.where((e < 0.028 * np.clip((0.215 - hy) / 0.12, 0, 1)) & (hy > 0.075), 0.46, 0.84), shade)
     # Toes parted by dark lines, claws at the tips.
-    t0 = np.where(z < 0, rig.at["fr_toe"][2], rig.at["hr_toe"][2])
+    t0 = np.where(z < 0, rig.at["fr_toe"][2], rig.at["hr_toe"][2]) / k
     fx = np.abs(np.abs(p[:, 0]) - 0.105) * TEXELS
     front = paws & (z < t0 - 0.03)
     shade = np.where(front & (fx < 0.5) & (y < 0.055), 0.62, shade)
@@ -138,10 +143,13 @@ def paint(skin, rig, shape):
         skin.paint_decal(lid, ["ccc", "ddd"], legend)
 
 
-def make():
-    shape = canine.Shape(girth=1.14, ruff=1.30, tail=1.30, muzzle=0.78, snout=1.22, head=1.13, broad=1.12, haunch=1.20, bone=1.16, ears=0.94)
+SHAPE = canine.Shape(girth=1.14, ruff=1.30, tail=1.30, muzzle=0.78, snout=1.22, head=1.13, broad=1.12, haunch=1.20, bone=1.16, ears=0.94)
+
+
+def make(name="wolf", colours=COLOURS, shape=SHAPE, size=1.0, palette=PALETTE):
     rig = canine.skeleton(shape)
     mesh = canine.body(rig, shape)
+    rig.resize(mesh, size)
     skin = Skin(mesh, bias={"*": (1.15, 1.0, 1.0)})
-    paint(skin, rig, shape)
-    return Model("wolf", rig, mesh, skin, PALETTE, COLOURS, canine.clips(shape))
+    paint(skin, rig, shape, size)
+    return Model(name, rig, mesh, skin, palette, colours, canine.clips(shape))
