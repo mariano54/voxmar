@@ -15,7 +15,8 @@ thickness, floating, and the empty hand three cubes.
 | Nothing | both bare hands: the right at rest, the left up as they fight |
 | A shield worn | on the left arm, unless what is held takes both hands |
 
-The same models lie on the ground when dropped and are in other players' hands.
+The same models lie on the ground when dropped and are in other players' hands. What a sling or a
+bow looses flies as a model too (`missiles`).
 
 ## The models
 

@@ -234,8 +234,8 @@ pub struct MarkerLook {
 
 /// A shot from a sling or a bow, flying from the hand to what it was loosed at: how fast
 /// (blocks a second), how high it arcs over the way (blocks at the middle of a flight 10
-/// blocks long, more for longer), the missile drawn (`length` along its flight by `width`
-/// across, in `colour`), the trail it leaves, how far the hand kicks back as it is loosed,
+/// blocks long, more for longer), the trail it leaves, how far the hand kicks back as it is
+/// loosed,
 /// the puff where it lands (unset colour: the coat of the creature it struck, else dust), and
 /// the sounds it lands with on a creature (`hit`) or anything else (`land`).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -243,9 +243,6 @@ pub struct MarkerLook {
 pub struct ShotLook {
     pub speed: f32,
     pub arc: f32,
-    pub length: f32,
-    pub width: f32,
-    pub colour: Rgb,
     pub trail: TrailLook,
     pub kick: f32,
     pub puff: Burst,
@@ -568,15 +565,13 @@ impl FightLook {
             let trail = &shot.trail;
             let fine = (5.0..=120.0).contains(&shot.speed)
                 && (0.0..=3.0).contains(&shot.arc)
-                && (0.02..=2.0).contains(&shot.length)
-                && (0.01..=0.5).contains(&shot.width)
                 && (0.0..=0.3).contains(&shot.kick)
                 && (0.05..=4.0).contains(&trail.every)
                 && (0.005..=0.5).contains(&trail.size)
                 && (0.02..=2.0).contains(&trail.life)
                 && (0.0..=1.0).contains(&trail.alpha);
             if !fine {
-                return Err(format!("{FILE}: the {name} shot flies 5 to 120 blocks a second, arcs 0 to 3 blocks, is 0.02 to 2 long and 0.01 to 0.5 wide, kicks 0 to 0.3, and leaves a speck every 0.05 to 4 blocks 0.005 to 0.5 wide for 0.02 to 2 s at 0 to 1 opaque"));
+                return Err(format!("{FILE}: the {name} shot flies 5 to 120 blocks a second, arcs 0 to 3 blocks, kicks 0 to 0.3, and leaves a speck every 0.05 to 4 blocks 0.005 to 0.5 wide for 0.02 to 2 s at 0 to 1 opaque"));
             }
             let puff = shot.puff;
             if puff.count > 64 || !(puff.life > 0.0 && puff.life <= 4.0) || !(puff.size > 0.0 && puff.size <= 2.0) || !(puff.speed >= 0.0 && puff.speed <= 30.0) {

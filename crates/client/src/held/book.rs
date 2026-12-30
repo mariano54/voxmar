@@ -269,6 +269,17 @@ pub struct Clad {
     pub trim: String,
 }
 
+/// What a class of weapon looses, as it flies: its model and colours, and how far it tumbles
+/// for each block of its way (radians).
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Missile {
+    pub model: String,
+    pub palette: String,
+    #[serde(default)]
+    pub tumbles: f32,
+}
+
 /// A run of colours from dark to light, and how much it shines (0 to 1), or whether it
 /// glows by itself.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -391,6 +402,8 @@ pub struct Book {
     pub shield: Option<Shield>,
     pub drawn: Vec<Drawn>,
     pub clad: Vec<Clad>,
+    /// By the class of weapon that looses it.
+    pub missiles: BTreeMap<String, Missile>,
     pub ramps: BTreeMap<String, Ramp>,
     /// Which ramp each of a skin's own is coloured by, for each palette; what one leaves
     /// out is `plain`'s.
@@ -446,6 +459,7 @@ impl Book {
             self.clad.retain(|c| c.of != clad.of);
             self.clad.insert(0, clad);
         }
+        self.missiles.extend(later.missiles);
         self.ramps.extend(later.ramps);
         self.palettes.extend(later.palettes);
     }
@@ -485,6 +499,7 @@ impl Book {
             shield: need!(self.shield, "shield"),
             drawn: self.drawn,
             clad: self.clad,
+            missiles: self.missiles,
             ramps: self.ramps,
             palettes: self.palettes,
         };
@@ -505,6 +520,7 @@ pub struct Handling {
     pub shield: Shield,
     pub drawn: Vec<Drawn>,
     pub clad: Vec<Clad>,
+    pub missiles: BTreeMap<String, Missile>,
     pub ramps: BTreeMap<String, Ramp>,
     pub palettes: BTreeMap<String, BTreeMap<String, String>>,
 }
@@ -663,6 +679,11 @@ impl Handling {
         for clad in &self.clad {
             if clad.of.is_empty() || [&clad.ramp, &clad.trim].iter().any(|r| !self.ramps.contains_key(*r)) {
                 note(format!("armour clad in `{}` and `{}` is of nothing, or one of them is not known", clad.ramp, clad.trim));
+            }
+        }
+        for (class, missile) in &self.missiles {
+            if !self.palettes.contains_key(&missile.palette) || !missile.tumbles.is_finite() {
+                note(format!("the {class}'s missile takes a palette `{}` that is not known, or tumbles for ever", missile.palette));
             }
         }
         for drawn in &self.drawn {

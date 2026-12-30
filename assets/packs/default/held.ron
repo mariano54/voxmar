@@ -471,6 +471,11 @@
         (of: ["bronze_shield"], model: "shield_metal", palette: "bronze"),
         (of: ["iron_shield"], model: "shield_metal", palette: "iron"),
     ],
+    // What each class of weapon looses, as it flies; `tumbles` is its turn for each block.
+    missiles: {
+        "bow": (model: "arrow", palette: "arrow"),
+        "sling": (model: "stone", palette: "stone", tumbles: 2.4),
+    },
     // What armour on the hands (their skin and nails) and on the body (sleeves and cuffs) is
     // coloured by.
     clad: [

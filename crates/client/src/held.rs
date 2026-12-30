@@ -77,12 +77,19 @@ impl Plugin for HeldPlugin {
 pub struct Catalog {
     hand: Option<(ModelId, ModelId)>,
     items: FxHashMap<BlockId, (ModelId, PaletteId)>,
+    /// What each class of weapon looses, and how far it tumbles a block.
+    missiles: FxHashMap<String, (ModelId, PaletteId, f32)>,
 }
 
 impl Catalog {
     /// The model an item is drawn with, and its colours.
     pub fn of(&self, item: BlockId) -> Option<(ModelId, PaletteId)> {
         self.items.get(&item).copied()
+    }
+
+    /// What a class of weapon looses as it flies, and how far it tumbles for each block.
+    pub fn missile(&self, class: &str) -> Option<(ModelId, PaletteId, f32)> {
+        self.missiles.get(class).copied()
     }
 
     /// Reads the models `handling` draws items with into `bank`; `read` gives a model's file
@@ -111,7 +118,14 @@ impl Catalog {
                 items.insert(item, as_);
             }
         }
-        Self { hand, items }
+        let mut missiles = FxHashMap::default();
+        for (class, missile) in &handling.missiles {
+            if let Some(id) = model(bank, &missile.model) {
+                let palette = bank.palette(handling.palette(&missile.palette, &BTreeMap::new()));
+                missiles.insert(class.clone(), (id, palette, missile.tumbles));
+            }
+        }
+        Self { hand, items, missiles }
     }
 }
 

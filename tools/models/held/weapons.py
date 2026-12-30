@@ -244,6 +244,14 @@ def arrow():
     return m
 
 
+def stone():
+    """A slingstone in flight."""
+    m = Model("stone")
+    m.tube([(-0.034, 0.018, 0.020), (-0.012, 0.038, 0.042), (0.016, 0.040, 0.036), (0.036, 0.016, 0.018)], knapped(95), sides=7, start=knapped(96), end=knapped(97))
+    m.bake()
+    return m
+
+
 def sling():
     """A sling, a stone in its pouch: hanging, and swung out along the arm."""
     m = Model("sling", 2)
@@ -351,6 +359,7 @@ MODELS = {
     "bow": bow,
     "arrow": arrow,
     "sling": sling,
+    "stone": stone,
     "shield_hide": shield_hide,
     "shield_wood": shield_wood,
     "shield_metal": shield_metal,

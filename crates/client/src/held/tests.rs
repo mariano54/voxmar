@@ -109,6 +109,10 @@ fn the_default_pack_holds_every_weapon_and_tool_as_its_own_kind_with_a_model() {
         }
     }
     assert!(held >= 30, "{held}");
+    // And everything that shoots has something to loose.
+    for class in stage.content.combat.classes().iter().filter(|class| class.ammo.is_some()) {
+        assert!(stage.catalog.missile(&class.name).is_some(), "nothing flies from a {}", class.name);
+    }
 }
 
 #[test]

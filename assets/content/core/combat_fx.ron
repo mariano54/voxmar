@@ -385,7 +385,7 @@
     },
     // Shots by the weapon class that looses them (every class that takes ammunition needs
     // one). Loosed from the hand as the draw lets go, timed to reach the creature as the
-    // blow is judged, the missile (`length` by `width` blocks, in `colour`) flies at `speed`
+    // blow is judged, the missile (its model is `held.ron`'s) flies at `speed`
     // blocks a second, rising `arc` blocks over the middle of a 10-block flight (more over a
     // longer one), and leaves a `trail`: a speck every `every` blocks, `size` wide, fading
     // over `life` at `alpha`. The hand kicks back `kick` as it lets go. Where it arrives it
@@ -394,12 +394,12 @@
     // land beyond. A stone is quick and flat with a faint grey streak; an arrow is long and
     // quicker, arcing a little, with a pale streak.
     shots: {
-        "sling": (speed: 34.0, arc: 0.15, length: 0.09, width: 0.09, colour: (128, 124, 118),
+        "sling": (speed: 34.0, arc: 0.15,
             trail: (every: 0.35, size: 0.035, life: 0.18, colour: (205, 200, 192), alpha: 0.5),
             kick: 0.05,
             puff: (count: 6, speed: 1.8, life: 0.4, size: 0.06, color: Some((168, 156, 136))),
             hit: "shot.thud", land: "shot.clatter"),
-        "bow": (speed: 52.0, arc: 0.3, length: 0.62, width: 0.05, colour: (150, 112, 70),
+        "bow": (speed: 52.0, arc: 0.3,
             trail: (every: 0.25, size: 0.04, life: 0.3, colour: (236, 232, 220), alpha: 0.6),
             kick: 0.08,
             puff: (count: 7, speed: 2.0, life: 0.4, size: 0.05, color: Some((168, 156, 136))),
