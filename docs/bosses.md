@@ -169,9 +169,10 @@ and she says so once she has mended 24: light a campfire or bring torches into t
 made no difference.)
 
 On the clock (as Old Tusk's; Attack 12, Defence 10, 30 health, a copper sword, hide armour, under
-a roof): never answering loses every time in half a minute; guarding alone wins 1 in 6 and gets
-away; dodging three grasps in four wins 5 of 6 in 46 s with 60% of their health by a fire, and
-2 of 3 in 78 s with 40% without one. A player's own pace is nearer half the bot's. The sling and bow reach her, but keeping away draws
+a roof): never answering loses 12 of 13 in half a minute; guarding alone wins 1 of 11 and gets
+away; dodging three grasps in four wins 15 of 16 by a fire, in 45 s with two thirds of their
+health, and 5 of 13 in 60 to 80 s without one, the rest giving up. She stands a step further off
+than most (`stand` 1.2), so all of her is seen. A player's own pace is nearer half the bot's. The sling and bow reach her, but keeping away draws
 the volley in phase two.
 
 Loot: 3 heartroot (eaten: heals 1, and Heartwood for 10 minutes, a fifth more maximum
