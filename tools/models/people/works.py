@@ -180,6 +180,12 @@ def _hand_to_mouth(name, hold, seconds, bites):
     return over(name, seconds, False, keys, b, fn=chew if name == "eat" else None, hold=hold, upper=True)
 
 
+def _hold():
+    """Something in the right hand, shown rather than let hang."""
+    b = P(STAND, ar__pitch=10, ar__out=12, ar__elbow=46, ar__twist=4, ar__aim=1, ar__up=50, ar__across=10, ar__fist=0.95)
+    return over("hold", 3.0, True, [(0.0, P(b))], b)
+
+
 def _lean():
     """On a staff, both hands over its head, watching."""
     b = P(STAND, hl__z=-0.02, hr__z=0.05, ar__pitch=30, ar__elbow=74, ar__out=2, ar__twist=22, ar__aim=1, ar__up=86, ar__fist=0.95, al__hold=1, al__along=0.10, al__fist=0.8, chest__pitch=-8, head__pitch=2)
@@ -252,7 +258,7 @@ def _child():
 
 
 def clips():
-    out = [*rests(), *social(), _hammer(), _sweep(), _hoe(), _fish(), _knead(), _chop(), _tend(), _scrape(), _wipe(), _pray(), _dig(), _carry(), _hand_to_mouth("eat", "bread", 2.0, 3), _hand_to_mouth("drink", "mug", 1.8, 2), _lean(), _strum(), _guard(), *_staff(), *_elder(), _child()]
+    out = [*rests(), *social(), _hammer(), _sweep(), _hoe(), _fish(), _knead(), _chop(), _tend(), _scrape(), _wipe(), _pray(), _dig(), _carry(), _hand_to_mouth("eat", "bread", 2.0, 3), _hand_to_mouth("drink", "mug", 1.8, 2), _lean(), _hold(), _strum(), _guard(), *_staff(), *_elder(), _child()]
     for clip in out:
         # Both hands taken up: what they go about with is set down.
         if clip.name in ("sit", "sit_ground", "sleep", "cower", "cheer", "hammer", "sweep", "hoe", "fish", "knead", "chop", "tend", "scrape", "wipe", "pray", "pitch", "carry", "strum"):

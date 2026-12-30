@@ -177,6 +177,10 @@ impl Rigs {
         Ok(rigs)
     }
 
+    pub fn get(&self, name: &str) -> Option<&RigBody> {
+        self.0.get(name)
+    }
+
     pub fn get_mut(&mut self, name: &str) -> Option<&mut RigBody> {
         self.0.get_mut(name)
     }

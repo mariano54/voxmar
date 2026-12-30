@@ -106,6 +106,7 @@ struct Clips {
     tread: Option<usize>,
     climb: Option<usize>,
     sit: Option<usize>,
+    hold: Option<usize>,
 }
 
 impl Clips {
@@ -129,6 +130,7 @@ impl Clips {
             tread: clip("tread"),
             climb: clip("climb"),
             sit: clip("sit"),
+            hold: clip("hold"),
         }
     }
 
@@ -627,6 +629,10 @@ fn advance(figure: &mut Figure, view: &PlayerView, look: &PlayerLook, clips: &Cl
         } else if Some(clip) != clips.ready {
             over = Some((clip, time));
         }
+    }
+    // Something in the hand is held up before them, unless they run.
+    if over.is_none() && fight.blow.is_none() && act.is_none() && view.held.is_some() && figure.pace < 3.0 {
+        over = clips.hold.map(|clip| (clip, None));
     }
     let pitch = (figure.pitch * look.look).clamp(-look.look_most.to_radians(), look.look_most.to_radians());
     let frame = Frame {
