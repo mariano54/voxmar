@@ -2560,6 +2560,26 @@ impl Server {
 mod audit;
 
 #[cfg(test)]
+impl Wandering {
+    /// What does not add up in who is in which party: a body in two, listed in none or
+    /// listed elsewhere.
+    pub(crate) fn muddled(&self) -> Option<String> {
+        let mut bodies = FxHashMap::default();
+        for (&id, party) in &self.active {
+            for (i, member) in party.members.iter().enumerate() {
+                if let Some(other) = bodies.insert(member.creature, (id, i)) {
+                    return Some(format!("creature {} is in {other:?} and {:?}", member.creature, (id, i)));
+                }
+                if self.by_creature.get(&member.creature) != Some(&(id, i)) {
+                    return Some(format!("creature {} is {:?}, listed as {:?}", member.creature, (id, i), self.by_creature.get(&member.creature)));
+                }
+            }
+        }
+        self.by_creature.iter().find(|(c, _)| !bodies.contains_key(c)).map(|(c, at)| format!("creature {c} is listed in {at:?}, which it is not in"))
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use voxmar_engine::block::BlockId;

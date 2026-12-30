@@ -25,22 +25,32 @@ fn hash(p: vec2<f32>) -> f32 {
 @fragment
 fn fragment(in: Out) -> @location(0) vec4<f32> {
     // Drawn on a grid of its own, as the skins are.
-    let grid = vec2(26.0, 15.0);
+    let grid = vec2(44.0, 22.0);
     let cell = floor(in.swept * grid);
     let swept = (cell + 0.5) / grid;
     let age = swept.x;
     let out = swept.y;
-    // Bright where the edge is now and at its far end, thinning back and toward the hand.
-    let fresh = pow(1.0 - age, 1.6);
-    let rim = smoothstep(0.55, 1.0, out);
-    var strength = fresh * (0.22 + 0.78 * rim) * smoothstep(0.0, 0.35, out);
-    // The old end breaks up streak by streak.
-    let streak = hash(vec2(cell.y, 3.0));
-    strength *= smoothstep(1.0, 0.72, age + streak * 0.35);
-    strength = floor(strength * 6.0 + 0.5) / 6.0 * in.colour.a;
-    if strength <= 0.01 {
+    // A crescent: as deep as the edge is long where it is now, narrowing to its far end's path
+    // behind it, and gone by the ribbon's end.
+    let left = 1.0 - age;
+    let inner = 1.0 - 0.62 * pow(left, 1.7);
+    if out < inner {
         discard;
     }
-    let alpha = strength * 0.72;
-    return vec4(in.colour.rgb * alpha * (0.85 + 0.9 * rim * fresh), alpha);
+    let deep = (out - inner) / max(1.0 - inner, 0.001);
+    // The far end's path is a bright line, thinning; the air behind it only a breath, streaked
+    // the way it went.
+    let line = smoothstep(0.76 + 0.22 * age, 0.985, out) * pow(left, 1.7);
+    let streak = 0.55 + 0.45 * hash(vec2(cell.y, 3.0));
+    let air = 0.26 * deep * deep * pow(left, 2.0) * streak;
+    // The edge itself, just now.
+    let edge = smoothstep(0.10, 0.0, age) * 0.45 * smoothstep(0.35, 0.8, out);
+    var strength = max(max(line, air), edge) * in.colour.a;
+    strength = floor(strength * 14.0 + 0.5) / 14.0;
+    if strength <= 0.02 {
+        discard;
+    }
+    // Light more than paint: little of what is behind it is hidden.
+    let gleam = in.colour.rgb * strength * (0.75 + 1.1 * line);
+    return vec4(gleam, strength * 0.26);
 }

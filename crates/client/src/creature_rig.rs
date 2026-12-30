@@ -58,9 +58,10 @@ impl BodyLight {
         Self { level, flash: Vec4::ZERO, tint: Vec4::ONE }
     }
 
-    /// A blow's red over it (0..1), and its white over that, if it shows.
-    pub fn struck(mut self, red: f32, white: bool) -> Self {
-        self.flash = if white { Vec4::new(1.15, 1.15, 1.12, 0.58) } else { Vec4::new(0.85, 0.07, 0.04, red.clamp(0.0, 1.0) * 0.62) };
+    /// A blow's red over it, and its white giving way to that (each 0..1).
+    pub fn struck(mut self, red: f32, white: f32) -> Self {
+        let red = Vec4::new(0.85, 0.07, 0.04, red.clamp(0.0, 1.0) * 0.62);
+        self.flash = red.lerp(Vec4::new(1.3, 1.3, 1.24, 0.62), white.clamp(0.0, 1.0));
         self
     }
 }

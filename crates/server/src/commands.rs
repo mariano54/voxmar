@@ -14,6 +14,7 @@ use voxmar_engine::glam::{IVec2, IVec3, Vec2, Vec3};
 use voxmar_protocol::{ChatKind, MAX_LINE, PlayerId, ServerMessage, TICKS_PER_DAY, TICKS_PER_SECOND};
 
 use crate::save::GameMode;
+use crate::searches::{Search, Sought};
 use crate::{Server, load_column, wear};
 
 /// What players call a species: its name in their language, or its own title.
@@ -198,7 +199,12 @@ impl Server {
             Run::Drop => self.drop_command(id, args),
             Run::Grow => self.grow_command(id, args),
             Run::Biome => Ok(self.biome(id)),
-            Run::Locate => self.locate(id, args),
+            // Told once found (`tell_found`): looking over kilometres of land takes
+            // several ticks, which the world would stand still for.
+            Run::Locate => match self.locate(id, args) {
+                Ok(search) => return self.searches.look(&self.overworld, &self.content.blocks, id, self.usage_line(&def), search),
+                Err(why) => Err(why),
+            },
             Run::Summon => self.summon(id, args),
             Run::Creatures => match args.first().map(String::as_str) {
                 None => Ok(self.creatures_about(id)),
@@ -213,9 +219,21 @@ impl Server {
         };
         let (Ok(text) | Err(text)) = &reply;
         tracing::debug!("/{}: {}", def.short_name(), self.english(text));
+        self.answer(id, reply, self.usage_line(&def));
+    }
+
+    /// Tells whoever ran a command how it went, with how it is used if it went wrong.
+    fn answer(&self, to: Source, reply: Reply, usage: String) {
         match reply {
-            Ok(text) => self.tell(id, ChatKind::Info, text),
-            Err(why) => self.tell(id, ChatKind::Error, Words::key("command.error.usage").with("why", why).with("usage", self.usage_line(&def))),
+            Ok(text) => self.tell(to, ChatKind::Info, text),
+            Err(why) => self.tell(to, ChatKind::Error, Words::key("command.error.usage").with("why", why).with("usage", usage)),
+        }
+    }
+
+    /// Tells those who asked where something is what has been found since the last look.
+    pub(crate) fn tell_found(&mut self) {
+        while let Some((to, usage, reply)) = self.searches.found() {
+            self.answer(to, reply, usage);
         }
     }
 
@@ -799,7 +817,9 @@ impl Server {
     /// `/locate biome NAME [RADIUS]`: the nearest place of a biome. `/locate gorge [RADIUS]`:
     /// the nearest river running deep in a slot gorge. `/locate ore [NAME] [RADIUS]`: the
     /// nearest sample of ore on the ground over a vein (of an ore or vein named so).
-    fn locate(&self, id: Source, args: &[String]) -> Reply {
+    /// `/locate settlement [SIZE] [RADIUS]`: the nearest settlement. What to look for, or
+    /// why not; the look itself is `searches`' to make.
+    fn locate(&self, id: Source, args: &[String]) -> Result<Search, Words> {
         let radius = |radius: &String| -> Result<i32, Words> {
             radius
                 .parse()
@@ -807,97 +827,35 @@ impl Server {
                 .filter(|r| (1..=MAX_LOCATE_RADIUS).contains(r))
                 .ok_or_else(|| Words::key("command.error.radius").with("max", Words::text(MAX_LOCATE_RADIUS)))
         };
-        let (name, radius) = match args {
-            [kind] if kind == "gorge" => return self.locate_gorge(id, LOCATE_RADIUS),
-            [kind, r] if kind == "gorge" => return self.locate_gorge(id, radius(r)?),
-            [kind] if kind == "ore" => return self.locate_ore(id, None, ORE_RADIUS),
-            [kind, r] if kind == "ore" && r.parse::<i32>().is_ok() => return self.locate_ore(id, None, radius(r)?),
-            [kind, name] if kind == "ore" => return self.locate_ore(id, Some(name), ORE_RADIUS),
-            [kind, name, r] if kind == "ore" => return self.locate_ore(id, Some(name), radius(r)?),
-            [kind] if kind == "settlement" => return self.locate_settlement(id, None, LOCATE_RADIUS),
-            [kind, r] if kind == "settlement" && r.parse::<i32>().is_ok() => return self.locate_settlement(id, None, radius(r)?),
-            [kind, size] if kind == "settlement" => return self.locate_settlement(id, Some(size), LOCATE_RADIUS),
-            [kind, size, r] if kind == "settlement" => return self.locate_settlement(id, Some(size), radius(r)?),
-            [kind, name] if kind == "biome" => (name, LOCATE_RADIUS),
-            [kind, name, r] if kind == "biome" => (name, radius(r)?),
+        let size = |size: &String| -> Result<String, Words> {
+            let sizes = self.overworld.settlement_sizes();
+            if sizes.contains(size) {
+                return Ok(size.clone());
+            }
+            Err(Words::key("command.error.no_such_size").with("size", size.as_str()).with("sizes", Words::List(sizes.iter().map(|s| Words::key(&format!("settlement.size.{s}"))).collect())))
+        };
+        let (what, radius) = match args {
+            [kind] if kind == "gorge" => (Sought::Gorge, LOCATE_RADIUS),
+            [kind, r] if kind == "gorge" => (Sought::Gorge, radius(r)?),
+            [kind] if kind == "ore" => (Sought::Ore(None), ORE_RADIUS),
+            [kind, r] if kind == "ore" && r.parse::<i32>().is_ok() => (Sought::Ore(None), radius(r)?),
+            [kind, name] if kind == "ore" => (Sought::Ore(Some(name.clone())), ORE_RADIUS),
+            [kind, name, r] if kind == "ore" => (Sought::Ore(Some(name.clone())), radius(r)?),
+            [kind] if kind == "settlement" => (Sought::Settlement(None), LOCATE_RADIUS),
+            [kind, r] if kind == "settlement" && r.parse::<i32>().is_ok() => (Sought::Settlement(None), radius(r)?),
+            [kind, s] if kind == "settlement" => (Sought::Settlement(Some(size(s)?)), LOCATE_RADIUS),
+            [kind, s, r] if kind == "settlement" => (Sought::Settlement(Some(size(s)?)), radius(r)?),
+            [kind, name] if kind == "biome" => (Sought::Biome(name.clone()), LOCATE_RADIUS),
+            [kind, name, r] if kind == "biome" => (Sought::Biome(name.clone()), radius(r)?),
             _ => return Err(Words::key("command.error.locate_what")),
         };
-        let Some(biome) = self.overworld.biomes().id(name).or_else(|| self.overworld.biomes().id(&format!("base:{name}"))) else {
+        if let Sought::Biome(name) = &what
+            && self.overworld.biomes().id(name).or_else(|| self.overworld.biomes().id(&format!("base:{name}"))).is_none()
+        {
             return Err(Words::key("command.error.no_such_biome").with("biome", name.as_str()));
-        };
-        let full = self.overworld.biomes().get(biome).name.clone();
-        let biome_name = Words::Own(voxmar_engine::lang::def_key("biome", &full), name.clone());
-        let position = self.position_of(id);
-        let from = IVec2::new(position.x.floor() as i32, position.z.floor() as i32);
-        match self.overworld.locate_biome(name, from, radius) {
-            Some(at) => {
-                let offset = (at - from).as_vec2();
-                Ok(Words::key(if offset.length() < 1.0 { "command.locate.here" } else { "command.locate.biome" })
-                    .with("biome", biome_name)
-                    .with("place", format!("{} {}", at.x, at.y))
-                    .with("distance", Words::text(format!("{:.0}", offset.length())))
-                    .with("way", compass(offset))
-                    .with("tp", format!("/tp {} {}", at.x, at.y)))
-            }
-            None => Err(Words::key("command.error.biome_not_near").with("biome", biome_name).with("radius", Words::text(radius))),
-        }
-    }
-
-    fn locate_gorge(&self, id: Source, radius: i32) -> Reply {
-        let position = self.position_of(id);
-        let from = IVec2::new(position.x.floor() as i32, position.z.floor() as i32);
-        match self.overworld.locate_gorge(from, radius) {
-            Some(at) => {
-                let offset = (IVec2::new(at.x, at.z) - from).as_vec2();
-                Ok(Words::key("command.locate.gorge")
-                    .with("place", format!("{} {}", at.x, at.z))
-                    .with("water", Words::text(at.y))
-                    .with("distance", Words::text(format!("{:.0}", offset.length())))
-                    .with("way", compass(offset))
-                    .with("tp", format!("/tp {} {} {}", at.x, at.y + 1, at.z)))
-            }
-            None => Err(Words::key("command.error.gorge_not_near").with("radius", Words::text(radius))),
-        }
-    }
-
-    fn locate_settlement(&self, id: Source, size: Option<&String>, radius: i32) -> Reply {
-        let sizes = self.overworld.settlement_sizes();
-        if let Some(size) = size.filter(|size| !sizes.contains(size)) {
-            return Err(Words::key("command.error.no_such_size").with("size", size.as_str()).with("sizes", Words::List(sizes.iter().map(|s| Words::key(&format!("settlement.size.{s}"))).collect())));
         }
         let position = self.position_of(id);
-        let from = IVec2::new(position.x.floor() as i32, position.z.floor() as i32);
-        // Nearest first, planning only the squares nearer than the answer: every square
-        // within a radius of thousands planned at once held the server's tick for seconds.
-        let nearest = self.overworld.nearest_settlement(from, radius, |s| size.is_none_or(|size| *size == s.size)).map(|s| (IVec2::new(s.centre.x, s.centre.z) - from, s));
-        match nearest {
-            Some((offset, s)) => Ok(Words::key("command.locate.settlement")
-                .with("name", Words::Name(vec![("en".into(), s.name.0.clone()), ("ja".into(), s.name.1.clone())]))
-                .with("culture", Words::Name(vec![("en".into(), s.culture.title.0.clone()), ("ja".into(), s.culture.title.1.clone())]))
-                .with("size", Words::key(&format!("settlement.size.{}", s.size)))
-                .with("place", format!("{} {} {}", s.centre.x, s.centre.y, s.centre.z))
-                .with("distance", Words::text(format!("{:.0}", offset.as_vec2().length())))
-                .with("way", compass(offset.as_vec2()))
-                .with("tp", format!("/tp {} {} {}", s.centre.x, s.centre.y + 1, s.centre.z))),
-            None => Err(Words::key("command.error.settlement_not_near").with("radius", Words::text(radius))),
-        }
-    }
-
-    fn locate_ore(&self, id: Source, name: Option<&str>, radius: i32) -> Reply {
-        let position = self.position_of(id);
-        let from = IVec2::new(position.x.floor() as i32, position.z.floor() as i32);
-        match self.overworld.locate_ore(name, from, radius) {
-            Some((at, block)) => {
-                let offset = (IVec2::new(at.x, at.z) - from).as_vec2();
-                Ok(Words::key("command.locate.ore")
-                    .with("block", Words::Block(self.content.blocks.def(block).name.clone()))
-                    .with("place", format!("{} {} {}", at.x, at.y, at.z))
-                    .with("distance", Words::text(format!("{:.0}", offset.length())))
-                    .with("way", compass(offset))
-                    .with("tp", format!("/tp {} {} {}", at.x, at.y, at.z)))
-            }
-            None => Err(Words::key("command.error.ore_not_near").with("radius", Words::text(radius))),
-        }
+        Ok(Search { what, from: IVec2::new(position.x.floor() as i32, position.z.floor() as i32), radius })
     }
 
     /// The online player called `name`, ignoring case if no name matches exactly.
@@ -1422,6 +1380,44 @@ mod tests {
         server.command(id, "fill ~-2 ~ ~-2 ~2 ~2 ~2 air");
         assert_eq!(told(), ["command.fill"]);
         assert!(server.block(at + IVec3::new(2, 0, 2)).is_some_and(|b| b.is_air()));
+    }
+
+    /// Looking for a place never holds the tick: the command returns with nothing said, the
+    /// world ticks on, and the answers come once found, in the order they were asked. What
+    /// cannot be looked for is refused at once.
+    #[test]
+    fn a_place_is_looked_for_beside_the_tick() {
+        let mut server = crate::test_server();
+        let (client, connection) = voxmar_protocol::local_pair();
+        let mut player = crate::player::Player::new(1, connection, server.spawn, 2, server.tick, server.survival.max_health, &server.config.limits);
+        (player.joined, player.admin, player.name) = (true, true, "test".into());
+        server.players.insert(1, player);
+        let told = || {
+            let mut keys = Vec::new();
+            while let Ok(Some(message)) = client.try_recv() {
+                if let voxmar_protocol::ServerMessage::Chat { text: Words::Key(key, _), .. } = message {
+                    keys.push(key);
+                }
+            }
+            keys
+        };
+        // Whatever the thread is doing, it has nothing to say it with until `hold` goes.
+        let hold = server.searches.hold();
+        server.command(1, "locate biome ocean 8000");
+        server.command(1, "locate ore 100000");
+        assert_eq!(told(), ["command.error.usage"], "a radius too far is refused at once, the look not waited for");
+        server.command(1, "locate settlement 2000");
+        for _ in 0..5 {
+            server.tick();
+            server.tell_found();
+        }
+        assert_eq!(told().iter().filter(|key| key.starts_with("command.")).count(), 0, "answered before it was found");
+        drop(hold);
+        for _ in 0..2 {
+            let (to, usage, reply) = server.searches.next_found();
+            server.answer(to, reply, usage);
+        }
+        assert_eq!(told(), ["command.locate.biome", "command.locate.settlement"]);
     }
 
     #[test]

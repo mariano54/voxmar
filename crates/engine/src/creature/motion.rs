@@ -58,6 +58,9 @@ pub struct Body {
     /// (the server's say), after what it chases. Otherwise it walks into no pit it could
     /// not get out of (`path::way_out`), however lively its pace.
     pub bold: bool,
+    /// The height a flier keeps to on the wing, on a way out of somewhere (`path::air_way`),
+    /// in place of its own over the land.
+    pub level: Option<f32>,
 }
 
 /// Whether a body of `size` (width, height) standing at `position` takes up any of `cell`,
@@ -69,7 +72,7 @@ pub fn takes_cell(position: Vec3, size: (f32, f32), cell: IVec3) -> bool {
 
 impl Body {
     pub fn new(position: Vec3, yaw: f32, size: (f32, f32)) -> Self {
-        Self { position, velocity: Vec3::ZERO, yaw, on_ground: false, in_water: false, size, against_wall: false, reach: 0.0, head: 0.0, turn_way: 0.0, turn_to: 0.0, lift: 0.0, bold: false }
+        Self { position, velocity: Vec3::ZERO, yaw, on_ground: false, in_water: false, size, against_wall: false, reach: 0.0, head: 0.0, turn_way: 0.0, turn_to: 0.0, lift: 0.0, bold: false, level: None }
     }
 
     pub fn aabb(&self) -> Aabb {
@@ -617,7 +620,7 @@ pub fn step(body: &mut Body, world: &impl Surroundings, movement: &Movement, wat
         let top = |column: IVec3, from: i32| (0..from + 24).map(|d| column + IVec3::Y * (from - d)).find(|&c| world.solid(c) || world.water(c) || !world.boxes(c).is_empty()).map(|c| c.y as f32 + 1.0);
         let reach = movement.fly.ceil() as i32 + 2;
         let ground = top(feet, 0).into_iter().chain(top(ahead, reach)).fold(f32::MIN, f32::max);
-        let want = if ground == f32::MIN { body.position.y } else { ground + movement.fly };
+        let want = body.level.unwrap_or(if ground == f32::MIN { body.position.y } else { ground + movement.fly });
         body.velocity.y = ((want - body.position.y) * 1.5).clamp(-DESCEND, CLIMB);
     } else if flier && !body.on_ground && !body.in_water {
         // Flutters down to land.

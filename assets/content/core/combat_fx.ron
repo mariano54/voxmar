@@ -92,7 +92,7 @@
     ),
     // The glint over a creature as it winds up its blow, and its colour for a heavy one, which
     // no guard stops: dodge.
-    glint: (life: 0.22, size: 0.42, colour: (2.4, 2.2, 1.7), heavy: (3.2, 0.5, 0.3)),
+    glint: (life: 0.22, size: 0.34, colour: (2.4, 2.2, 1.7), heavy: (3.2, 0.5, 0.3)),
     // The camera and the hand. A blow that hurts the player tips the view `hurt_roll` toward
     // the side it came from and back over `hurt_seconds`, and reddens the edges of the screen
     // (`vignette`, up to `vignette_alpha`, fading over `vignette_seconds`). A blocked blow jolts
@@ -103,10 +103,14 @@
     camera: (
         hurt_roll: 4.0, hurt_seconds: 0.42,
         vignette: (176, 18, 12), vignette_alpha: 0.42, vignette_seconds: 0.55,
-        block_shake: 0.7, block_jolt: 0.07, recoil: 0.05,
+        block_shake: 0.7, block_jolt: 0.09, recoil: 0.05,
+        // The mark where a blow meets the guard, in blocks: a block's, a perfect block's star.
+        guard_marks: (0.26, 0.5),
         punch_seconds: 0.22,
         // Degrees the view is carried along with a melee blow that lands.
         push: 0.55,
+        // A flourish's swing is heard so many times as loud, and at this pitch.
+        flourish_swing: (1.35, 0.84),
         perfect_sparks: (count: 12, speed: 3.2, life: 0.28, size: 0.035, color: Some((255, 236, 170))),
         // The view leans into a dodge, the way the player goes (degrees, seconds).
         dodge_lean: 3.0, dodge_seconds: 0.3,

@@ -56,6 +56,8 @@ fn lit_body(a: Atmosphere, body: BodyLight, texel: vec3<f32>, world: vec3<f32>, 
     let rim = (lights.ambient_color.rgb * 0.5 + sun * sunlit * 0.25) * edge * body.level.w * pow(sky, a.surface.x);
     var color = albedo * (ambient + bounce + sun * facing * sunlit + torch + vec3(0.010, 0.010, 0.014) + rim);
     color = mix(color, texel, body.level.z);
-    color = mix(color, body.flash.rgb, body.flash.w);
+    // Its form and its coat show through a blow's flash.
+    let form = 0.22 + 1.1 * sqrt(dot(texel, vec3(0.3, 0.6, 0.1))) * ambient_shade;
+    color = mix(color, body.flash.rgb * form, body.flash.w);
     return fogged(a, view.world_position, world, to_sun, color);
 }

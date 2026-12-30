@@ -79,7 +79,7 @@ pub struct Style {
 pub struct Edge {
     points: [Vec2; SUB + 1],
     /// Immutable projection values, included in the channel cache's byte weight.
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
     segments: Option<Segments>,
     /// River surface at each end, in eighths of a block.
     from: i32,
@@ -103,11 +103,11 @@ impl Edge {
     /// Distance from `p` to the edge's line, where along it (0..1) the nearest point
     /// lies, and the direction of flow there.
     fn nearest(&self, p: Vec2) -> (f32, f32, Vec2) {
-        #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+        #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
         if let Some(segments) = self.segments.as_ref().filter(|_| p.abs().cmple(Vec2::splat(1e15)).all()) {
             // This bound keeps subtraction, both dot products and division finite,
             // even at the minimum denominator. Other values keep the scalar path.
-            // SAFETY: this path requires NEON at compile time; the helper reads
+            // SAFETY: the vectors are part of every such processor; the helper reads
             // only its four-element arrays and performs the same unfused operations.
             let (distances, fractions) = unsafe { nearest_four(segments, p) };
             let mut best = (f32::MAX, 0.0, Vec2::X);
@@ -152,7 +152,7 @@ impl Edge {
 
 /// The four immutable segments, one per lane. Preparing them at edge creation
 /// avoids transposing the same curve and recomputing its denominators per column.
-#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 struct Segments {
     ax: [f32; SUB],
     az: [f32; SUB],
@@ -161,7 +161,7 @@ struct Segments {
     length: [f32; SUB],
 }
 
-#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 impl Segments {
     fn new(points: &[Vec2; SUB + 1]) -> Option<Self> {
         if !points.iter().all(|p| p.abs().cmple(Vec2::splat(1e15)).all()) { return None; }
@@ -178,11 +178,11 @@ impl Segments {
 
 /// Projection and square root retain their original per-segment arithmetic; the
 /// caller still selects in segment order.
-#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 unsafe fn nearest_four(segments: &Segments, p: Vec2) -> ([f32; SUB], [f32; SUB]) {
-    use std::arch::aarch64::*;
+    use crate::lanes::*;
     // SAFETY: all loads and stores address four initialized floats. Every vector
-    // operation uses NEON, enabled by this helper's target-feature condition.
+    // operation is one every such processor has (`lanes`).
     unsafe {
         let (ax, az) = (vld1q_f32(segments.ax.as_ptr()), vld1q_f32(segments.az.as_ptr()));
         let (dx, dz) = (vld1q_f32(segments.dx.as_ptr()), vld1q_f32(segments.dz.as_ptr()));
@@ -314,7 +314,7 @@ impl Channels {
                 };
                 let mut edge = Edge {
                     points,
-                    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+                    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
                     segments: Segments::new(&points),
                     from,
                     to,
@@ -700,7 +700,7 @@ mod tests {
         }
         let bits = |(d, t, v): (f32, f32, Vec2)| [d.to_bits(), t.to_bits(), v.x.to_bits(), v.y.to_bits()];
         let check = |edge: &Edge, p: Vec2| {
-            #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+            #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
             {
                 let bounded = edge.points.iter().all(|q| q.x.abs() <= 1e15 && q.y.abs() <= 1e15);
                 assert_eq!(edge.segments.is_some(), bounded, "real bounded curves must use prepared segments");
@@ -717,13 +717,13 @@ mod tests {
             assert_eq!(bits(edge.nearest(p)), bits(original(edge, p)), "{:?} at {p:?}", edge.points);
         };
         let mut edge = Edge { points: [Vec2::ZERO; 5],
-            #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+            #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
             segments: Segments::new(&[Vec2::ZERO; 5]),
             from: 0, to: 0, fall: -1.0, half: 1.0,
             depth: 1.0, reach: 2.0, tunnel: false, body: Body::Creek, slope: 0.0, gorge: [0.0; 2] };
         let set_points = |edge: &mut Edge, points| {
             edge.points = points;
-            #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+            #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
             { edge.segments = Segments::new(&points); }
         };
         let curves = [
