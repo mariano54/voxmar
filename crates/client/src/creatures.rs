@@ -638,6 +638,8 @@ pub struct Sighting {
     pub young: bool,
     /// Fed and looking for a mate.
     pub ready: bool,
+    /// The people a settlement's person is of (`People::folk_of`), 0 for none.
+    pub folk: u8,
 }
 
 /// Who keeps a kept creature, as the target readout tells it.
@@ -725,7 +727,7 @@ impl Creatures {
             Some(owner) => Keeper::Other(owner),
             None => Keeper::Away,
         });
-        Some(Sighting { species: view.species, health, struck: shown.struck, keeper, young: view.young, ready: view.ready })
+        Some(Sighting { species: view.species, health, struck: shown.struck, keeper, young: view.young, ready: view.ready, folk: view.folk })
     }
 
     /// The creature we struck at in the last `within` seconds before `now`, while it is

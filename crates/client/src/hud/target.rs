@@ -9,6 +9,8 @@
 //! looked at) also shows its combat level, coloured by how it compares with ours; once struck
 //! at, a thin bar of its health underneath. A kept animal says so (and whose, when it is
 //! someone else's), as do one still young and one ready to breed, in a quiet line under the name.
+//! The folk of a settlement or the road show their calling and whose people they are instead,
+//! with no level and no health, unless they are fighting the player ([`at_peace`]).
 //!
 //! A station looked at (a drying rack, a compost heap, a kiln's core) says what is on it and
 //! about how long it has left, in the same quiet line: the client asks the server about that
@@ -22,7 +24,9 @@ use bevy::ecs::system::SystemParam;
 use serde::Deserialize;
 use voxmar_engine::block::BlockId;
 use voxmar_engine::content::ContentFile;
+use voxmar_engine::creature::{CreatureDef, Kind};
 use voxmar_engine::inventory::ItemStack;
+use voxmar_engine::lang::Words;
 use voxmar_engine::physics::raycast;
 use voxmar_protocol::{PlayerId, StationLoad};
 
@@ -118,7 +122,7 @@ impl Plugin for TargetPlugin {
 }
 
 /// What the readout shows, if anything: which creature, its name and level as written,
-/// and its share of health once struck at.
+/// and its share of health once struck at (neither for folk at peace).
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Readout {
     pub creature: Option<u32>,
@@ -330,6 +334,21 @@ struct Sight<'w> {
     drops: Res<'w, Drops>,
     players: Res<'w, RemotePlayers>,
     figures: Res<'w, crate::figures::Figures>,
+    fighting: Res<'w, crate::fight::Fighting>,
+    wardrobe: Res<'w, crate::people::Wardrobe>,
+}
+
+/// Seconds after a blow between one of the folk and the player that they are still at odds.
+const AT_ODDS: f32 = 12.0;
+
+/// Whether creature `id` is one of the folk (a settlement's, or a peaceful one of the road),
+/// with no quarrel with the player: they have a calling, not a level to be measured against.
+/// One that has struck at the player lately, or that fights back (a guard) and was struck by
+/// them, is a fight like any other.
+pub fn at_peace(def: &CreatureDef, id: u32, creatures: &Creatures, fighting: &crate::fight::Fighting, time: &Time) -> bool {
+    let struck = fighting.hurt.iter().any(|&(by, .., at)| by == id && time.elapsed_secs_f64() - at < f64::from(AT_ODDS));
+    let fights_back = def.attack.is_some() && creatures.fighting(time.elapsed_secs(), AT_ODDS) == Some(id);
+    def.kind == Kind::Villager && !struck && !fights_back
 }
 
 impl Sight<'_> {
@@ -394,6 +413,12 @@ fn show(
         Some(Subject::Creature(id)) => creatures.sighting(id).map(|seen| {
             let def = &launch.content.creatures.get(seen.species).def;
             let ours = player.skills_known.then(|| launch.content.skills.combat_level(&player.skills));
+            if at_peace(def, id, creatures, &sight.fighting, &time) {
+                // Their calling, and whose people they are.
+                let people = sight.wardrobe.people.folk_of(seen.folk).map(|folk| Words::Name(vec![("en".into(), folk.title.0.clone()), ("ja".into(), folk.title.1.clone())]));
+                let tags = people.map(|words| (locale.render(&words, &launch.content.blocks), SOFT)).into_iter().collect();
+                return Readout { creature: Some(id), name: locale.creature(def), name_colour: TEXT, tags, picture: Some(Picture::Creature(seen.species)), ..Readout::default() };
+            }
             Readout {
                 creature: Some(id),
                 name: locale.creature(def),
@@ -564,12 +589,33 @@ fn hide(mut readout: ResMut<Readout>, mut plate: Query<&mut Visibility, With<Rea
 mod tests {
     use super::*;
 
+    /// Folk are at peace until one strikes the player, and again a while after; a wolf is
+    /// never.
+    #[test]
+    fn folk_have_no_level_until_they_fight_the_player() {
+        let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
+        let def = |name: &str| &content.creatures.get(content.creatures.id(name).unwrap_or_else(|| panic!("no {name}"))).def;
+        let creatures = Creatures::default();
+        let mut fighting = crate::fight::Fighting::default();
+        let mut time = Time::default();
+        time.advance_by(std::time::Duration::from_secs(100));
+        for name in ["base:baker", "base:guard", "base:pedlar"] {
+            assert!(at_peace(def(name), 7, &creatures, &fighting, &time), "{name}");
+        }
+        assert!(!at_peace(def("base:wolf"), 7, &creatures, &fighting, &time));
+        fighting.hurt.push((7, 2, voxmar_engine::combat::Defended::Hit, 99.0));
+        assert!(!at_peace(def("base:guard"), 7, &creatures, &fighting, &time), "it struck the player");
+        assert!(at_peace(def("base:guard"), 8, &creatures, &fighting, &time), "another did not");
+        time.advance_by(std::time::Duration::from_secs(60));
+        assert!(at_peace(def("base:guard"), 7, &creatures, &fighting, &time), "it is over");
+    }
+
     #[test]
     fn kept_young_and_ready_animals_say_so() {
         let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/content");
         let locale = Locale::load(&content, "en");
         let players = RemotePlayers::default();
-        let seen = |keeper, young, ready| Sighting { species: voxmar_engine::creature::CreatureId(0), health: 3, struck: false, keeper, young, ready };
+        let seen = |keeper, young, ready| Sighting { species: voxmar_engine::creature::CreatureId(0), health: 3, struck: false, keeper, young, ready, folk: 0 };
         let words = |seen: Sighting| tags(&locale, &players, &seen).into_iter().map(|(words, _)| words).collect::<Vec<_>>();
         assert!(words(seen(None, false, false)).is_empty());
         assert_eq!(words(seen(Some(Keeper::Us), true, true)), ["Kept", "Young", "Ready to breed"]);

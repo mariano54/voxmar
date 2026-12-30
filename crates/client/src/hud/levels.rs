@@ -1,7 +1,8 @@
 //! The creature under the crosshair, out to `SIGHT` blocks, shows its combat level over its
 //! head, coloured against ours as the target readout colours it (green for weaker, gold for
 //! even, red for stronger), with a bar of its health beneath. Only that one, and only in
-//! plain sight: a solid block in the way hides it.
+//! plain sight: a solid block in the way hides it. The folk of a settlement and of the road
+//! have none while they are at peace with the player (`target::at_peace`).
 
 use bevy::prelude::*;
 
@@ -54,8 +55,8 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
 }
 
 /// The creature whose level shows: the nearest along the crosshair within `SIGHT`, before
-/// any solid block (grass is seen through), with no screen open; its kind, feet and health.
-pub fn pointed(ui: &UiState, player: &LocalPlayer, launch: &Launch, creatures: &Creatures, world: &crate::world::ClientWorld) -> Option<(voxmar_engine::creature::CreatureId, Vec3, u16)> {
+/// any solid block (grass is seen through), with no screen open; it, its kind, feet and health.
+pub fn pointed(ui: &UiState, player: &LocalPlayer, launch: &Launch, creatures: &Creatures, world: &crate::world::ClientWorld) -> Option<(u32, voxmar_engine::creature::CreatureId, Vec3, u16)> {
     let screen = ui.inventory_open || ui.character_open || ui.journal_open || ui.quests_open || ui.menu_open || ui.recipes_open || player.dead;
     if screen {
         return None;
@@ -64,7 +65,7 @@ pub fn pointed(ui: &UiState, player: &LocalPlayer, launch: &Launch, creatures: &
     let block = voxmar_engine::physics::raycast(eye_at, look, SIGHT, |p| world.block(p).is_some_and(|b| world.registry.info(b).solid)).map_or(f32::MAX, |hit| hit.distance);
     let id = creatures.pointed(launch, eye_at, look, SIGHT, block)?;
     let (_, kind, feet) = creatures.living().find(|(living, ..)| *living == id)?;
-    Some((kind, feet, creatures.sighting(id)?.health))
+    Some((id, kind, feet, creatures.sighting(id)?.health))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -81,10 +82,16 @@ fn label(
     mut words: Query<(&mut Text, &mut TextColor), With<LevelText>>,
     mut health: Query<&mut Node, (With<LevelHealth>, Without<LevelLabel>)>,
     boss: Res<super::boss::BossFight>,
+    fighting: Res<crate::fight::Fighting>,
+    time: Res<Time>,
 ) {
     let Ok((mut node, mut visibility)) = plate.single_mut() else { return };
-    let Some((kind, feet, now)) = pointed(&ui, &player, &launch, &creatures, &world).filter(|(kind, ..)| !(boss.on() && launch.content.creatures.get(*kind).def.boss)) else {
-        // (A boss fought has its name and health across the top of the screen.)
+    // (A boss fought has its name and health across the top of the screen.)
+    let shown = |id: u32, kind| {
+        let def = &launch.content.creatures.get(kind).def;
+        !(boss.on() && def.boss || super::target::at_peace(def, id, &creatures, &fighting, &time))
+    };
+    let Some((_, kind, feet, now)) = pointed(&ui, &player, &launch, &creatures, &world).filter(|&(id, kind, ..)| shown(id, kind)) else {
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };
