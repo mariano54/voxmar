@@ -20,7 +20,7 @@
             ], clean: true),
         ]),
         "block/daub_sheet": (size: (48, 48), palettes: {"main": ["#a8977a", "#bbaa8c", "#ccbc9e", "#dacbae", "#e7dabf"], "straw": ["#bda677", "#dccb9f"]}, layers: [
-            Paint(palette: "main", base: 0.56, shade: [Noise(cells: (5, 6), octaves: 2, amount: 0.2), Noise(cells: (12, 9), amount: 0.12)], clean: true),
+            Paint(palette: "main", base: 0.56, shade: [Noise(cells: (5, 6), octaves: 2, amount: 0.12), Noise(cells: (12, 9), amount: 0.12)], clean: true),
             Scatter(legend: {'s': "straw:0", 't': "straw:1", 'd': "-1"}, sprites: [["st"], ["t", "s"], [".s", "t."], ["ddd"], ["dd"]], count: 34, spacing: 5.0),
         ]),
         "block/sand_sheet": (size: (48, 48), palettes: {"main": "sand"}, layers: [
