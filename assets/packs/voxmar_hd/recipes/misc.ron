@@ -1,4 +1,4 @@
-// Voxmar HD water and glass (docs/voxmar-hd.md).
+// Voxmar HD water and glass (docs/textures.md).
 (
     textures: {
         // Grey and see-through, as the game tints water by climate: soft swells crossed

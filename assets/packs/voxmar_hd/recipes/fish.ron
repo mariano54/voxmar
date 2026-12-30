@@ -3,7 +3,7 @@
 // `python3 tools/art/fish.py`; edit the Python, not this file.
 (
     textures: {
-        "block/raw_sturgeon": (size: (32, 32), palettes: {"head": "fish_sturgeon"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:0", 'd': "head:1", 'e': "#f6f2e8"}, rows: [
+        "block/raw_sturgeon": (size: (32, 32), palettes: {"head": "fish_sturgeon"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:0", 'd': "head:1", 'e': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -38,7 +38,7 @@
             "................................",
         ])]),
         "block/cooked_sturgeon": (base: "block/raw_sturgeon", palettes: {"head": "fish_cooked"}),
-        "block/raw_marlin": (size: (32, 32), palettes: {"head": "fish_marlin"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#f6f2e8"}, rows: [
+        "block/raw_marlin": (size: (32, 32), palettes: {"head": "fish_marlin"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -73,7 +73,7 @@
             "................................",
         ])]),
         "block/cooked_marlin": (base: "block/raw_marlin", palettes: {"head": "fish_cooked"}),
-        "block/raw_swordfish": (size: (32, 32), palettes: {"head": "fish_swordfish"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:0", 'd': "head:1", 'e': "#f6f2e8"}, rows: [
+        "block/raw_swordfish": (size: (32, 32), palettes: {"head": "fish_swordfish"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:0", 'd': "head:1", 'e': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -108,7 +108,7 @@
             "................................",
         ])]),
         "block/cooked_swordfish": (base: "block/raw_swordfish", palettes: {"head": "fish_cooked"}),
-        "block/raw_deepwater_lanternfish": (size: (32, 32), palettes: {"head": "fish_deepwater_lanternfish", "glow": ["#8af8ff"]}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "#f6f2e8", 'd': "head:1", 'e': "head:0", 'f': "glow:0"}, rows: [
+        "block/raw_deepwater_lanternfish": (size: (32, 32), palettes: {"head": "fish_deepwater_lanternfish", "glow": ["#8af8ff"]}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "#f6f2e8", 'd': "head:1", 'e': "head:0", 'f': "glow:0"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -143,7 +143,7 @@
             "................................",
         ])]),
         "block/cooked_deepwater_lanternfish": (base: "block/raw_deepwater_lanternfish", palettes: {"head": "fish_cooked", "glow": ["#5a3014"]}),
-        "block/raw_minnow": (size: (32, 32), palettes: {"head": "fish_minnow"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "#f6f2e8", 'd': "head:1", 'e': "head:0"}, rows: [
+        "block/raw_minnow": (size: (32, 32), palettes: {"head": "fish_minnow"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "#f6f2e8", 'd': "head:1", 'e': "head:0"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -178,7 +178,7 @@
             "................................",
         ])]),
         "block/cooked_minnow": (base: "block/raw_minnow", palettes: {"head": "fish_cooked"}),
-        "block/raw_sardine": (size: (32, 32), palettes: {"head": "fish_sardine"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:0", 'c': "head:1", 'd': "head:2", 'e': "#f6f2e8"}, rows: [
+        "block/raw_sardine": (size: (32, 32), palettes: {"head": "fish_sardine"}, layers: [Grid(legend: {'a': "line", 'b': "head:0", 'c': "head:1", 'd': "head:2", 'e': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -213,7 +213,7 @@
             "................................",
         ])]),
         "block/cooked_sardine": (base: "block/raw_sardine", palettes: {"head": "fish_cooked"}),
-        "block/raw_perch": (size: (32, 32), palettes: {"head": "fish_perch"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:0", 'c': "head:2", 'd': "head:1", 'e': "#f6f2e8"}, rows: [
+        "block/raw_perch": (size: (32, 32), palettes: {"head": "fish_perch"}, layers: [Grid(legend: {'a': "line", 'b': "head:0", 'c': "head:2", 'd': "head:1", 'e': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -248,7 +248,7 @@
             "................................",
         ])]),
         "block/cooked_perch": (base: "block/raw_perch", palettes: {"head": "fish_cooked"}),
-        "block/raw_trout": (size: (32, 32), palettes: {"head": "fish_trout"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:0", 'd': "head:1", 'e': "#f6f2e8"}, rows: [
+        "block/raw_trout": (size: (32, 32), palettes: {"head": "fish_trout"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:0", 'd': "head:1", 'e': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -283,7 +283,7 @@
             "................................",
         ])]),
         "block/cooked_trout": (base: "block/raw_trout", palettes: {"head": "fish_cooked"}),
-        "block/raw_cod": (size: (32, 32), palettes: {"head": "fish_cod"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#f6f2e8"}, rows: [
+        "block/raw_cod": (size: (32, 32), palettes: {"head": "fish_cod"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -318,7 +318,7 @@
             "................................",
         ])]),
         "block/cooked_cod": (base: "block/raw_cod", palettes: {"head": "fish_cooked"}),
-        "block/raw_salmon": (size: (32, 32), palettes: {"head": "fish_salmon"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:0", 'd': "head:1", 'e': "#f6f2e8"}, rows: [
+        "block/raw_salmon": (size: (32, 32), palettes: {"head": "fish_salmon"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:0", 'd': "head:1", 'e': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -353,7 +353,7 @@
             "................................",
         ])]),
         "block/cooked_salmon": (base: "block/raw_salmon", palettes: {"head": "fish_cooked"}),
-        "block/raw_carp": (size: (32, 32), palettes: {"head": "fish_carp"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#f6f2e8"}, rows: [
+        "block/raw_carp": (size: (32, 32), palettes: {"head": "fish_carp"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -388,7 +388,7 @@
             "................................",
         ])]),
         "block/cooked_carp": (base: "block/raw_carp", palettes: {"head": "fish_cooked"}),
-        "block/raw_bass": (size: (32, 32), palettes: {"head": "fish_bass"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#f6f2e8"}, rows: [
+        "block/raw_bass": (size: (32, 32), palettes: {"head": "fish_bass"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -423,7 +423,7 @@
             "................................",
         ])]),
         "block/cooked_bass": (base: "block/raw_bass", palettes: {"head": "fish_cooked"}),
-        "block/raw_pike": (size: (32, 32), palettes: {"head": "fish_pike"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#f6f2e8"}, rows: [
+        "block/raw_pike": (size: (32, 32), palettes: {"head": "fish_pike"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -458,7 +458,7 @@
             "................................",
         ])]),
         "block/cooked_pike": (base: "block/raw_pike", palettes: {"head": "fish_cooked"}),
-        "block/raw_eel": (size: (32, 32), palettes: {"head": "fish_eel"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#f6f2e8"}, rows: [
+        "block/raw_eel": (size: (32, 32), palettes: {"head": "fish_eel"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -493,7 +493,7 @@
             "................................",
         ])]),
         "block/cooked_eel": (base: "block/raw_eel", palettes: {"head": "fish_cooked"}),
-        "block/raw_tuna": (size: (32, 32), palettes: {"head": "fish_tuna"}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:0", 'd': "head:1", 'e': "#f6f2e8"}, rows: [
+        "block/raw_tuna": (size: (32, 32), palettes: {"head": "fish_tuna"}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:0", 'd': "head:1", 'e': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",
@@ -528,7 +528,7 @@
             "................................",
         ])]),
         "block/cooked_tuna": (base: "block/raw_tuna", palettes: {"head": "fish_cooked"}),
-        "block/raw_glimmer_koi": (size: (32, 32), palettes: {"head": "fish_glimmer_koi", "glint": ["#ffffff"]}, layers: [Grid(legend: {'a': "#1a140e", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "glint:0", 'f': "#f6f2e8"}, rows: [
+        "block/raw_glimmer_koi": (size: (32, 32), palettes: {"head": "fish_glimmer_koi", "glint": ["#ffffff"]}, layers: [Grid(legend: {'a': "line", 'b': "head:2", 'c': "head:1", 'd': "head:0", 'e': "glint:0", 'f': "#f6f2e8"}, rows: [
             "................................",
             "................................",
             "................................",

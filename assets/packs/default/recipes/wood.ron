@@ -6,118 +6,112 @@
 // leaves as tilted cards around a crown (the renderer does not use it yet).
 (
     palettes: {
-        "leaf_grey": ["#707070", "#8e8e8e", "#adadad", "#cbcbcb", "#eaeaea", "#ffffff"],
+        "leaf_grey": ["#5f646b", "#7d8286", "#999c9c", "#b4b5af", "#cfcec0", "#ebe6cf"],
         "sapling_green": ["#2d4a1c", "#3a5e22", "#4a742a", "#5c8a33", "#70a03f"],
-        "oak_bark": ["#3e2e1b", "#523e25", "#675030", "#7d623c", "#93754a", "#a8895a"],
-        "oak_wood": ["#6f5532", "#83643c", "#967447", "#a88452", "#b8935e", "#c6a26b"],
-        "birch_bark": ["#a9a49a", "#c0bcb1", "#d4d0c6", "#e4e1d8", "#f2efe8"],
-        "birch_wood": ["#9a8256", "#ad9563", "#bea771", "#ceb781", "#dbc591", "#e6d2a1"],
-        "birch_leaves": ["#676767", "#838383", "#9f9f9f", "#bbbbbb", "#d7d7d7", "#f4f4f4"],
+        "oak_bark": ["#3d3129", "#52422f", "#695438", "#7f6846", "#957c58", "#ab946e"],
+        "oak_wood": ["#735538", "#8a6843", "#a07b50", "#b38d5f", "#c39e6f", "#d2b082"],
+        "birch_bark": ["#a6a5a8", "#bcbab9", "#d0cdc7", "#e1ddd4", "#efebe1"],
+        "birch_wood": ["#9c8460", "#b1996e", "#c4ac7d", "#d3bd8e", "#e0cca0", "#ecdab4"],
+        "birch_leaves": ["#61666d", "#7e8287", "#989b9c", "#b2b4ae", "#cccbbe", "#e7e2cb"],
         "birch_sapling": ["#3f5a22", "#4f6e29", "#628432", "#769a3c", "#8bb047"],
-        "spruce_bark": ["#22170d", "#2e1f12", "#3b2818", "#49321f", "#573d27", "#664930"],
-        "spruce_wood": ["#4a341d", "#583f24", "#664a2b", "#745533", "#82613b", "#906d44"],
-        "spruce_leaves": ["#5c5c5c", "#767676", "#919191", "#acacac", "#c6c6c6", "#e1e1e1"],
+        "spruce_bark": ["#2a211d", "#392c24", "#4a392c", "#5c4836", "#6f5843", "#836a52"],
+        "spruce_wood": ["#4f3a29", "#624935", "#765a41", "#886a4d", "#99795a", "#aa8b6a"],
+        "spruce_leaves": ["#50545a", "#6b6f73", "#858888", "#9e9f9a", "#b7b6aa", "#d0ccb8"],
         "spruce_sapling": ["#1d3a26", "#264a2f", "#305b38", "#3c6d43", "#4a7f4f"],
-        "jungle_bark": ["#2e250d", "#3d3313", "#4c4119", "#5b4f20", "#6a5d28", "#7a6c31"],
-        "jungle_wood": ["#74503a", "#855d42", "#966b4b", "#a67955", "#b48760", "#c1966c"],
-        "acacia_bark": ["#3a3631", "#4a4540", "#5a544e", "#6a645c", "#7b746b", "#8c857b"],
-        "dead_bark": ["#4f4c48", "#625f5a", "#77736d", "#8c8881", "#a19d95", "#b6b2aa"],
-        "acacia_wood": ["#843f1f", "#9a4b26", "#ad572e", "#bd6437", "#ca7141", "#d67f4d"],
-        "dark_oak_bark": ["#1a120a", "#24190e", "#2f2113", "#3a2a18", "#46331e", "#523d25"],
-        "dark_oak_wood": ["#382512", "#432d18", "#4e361e", "#5a3f24", "#66492b", "#725333"],
-        "dark_oak_leaves": ["#616161", "#7c7c7c", "#979797", "#b2b2b2", "#cccccc", "#e7e7e7"],
-        "cherry_bark": ["#2e1c24", "#3d2530", "#4d2f3c", "#5d3a48", "#6e4655", "#8a6470"],
-        "cherry_wood": ["#a87470", "#b9837e", "#c9928c", "#d6a29b", "#e1b2aa", "#eac1b9"],
-        "cherry_leaves": ["#b0577f", "#c76a93", "#da82a8", "#e99cbc", "#f4b6cf", "#fbcfe0"],
+        "jungle_bark": ["#3a3223", "#4b402a", "#5d5033", "#70613f", "#84744e", "#998961"],
+        "jungle_wood": ["#744f3e", "#88604a", "#9c7257", "#ae8465", "#be9574", "#cda686"],
+        "acacia_bark": ["#40393a", "#524a48", "#655c57", "#786e67", "#8b8178", "#a0968a"],
+        "dead_bark": ["#53505a", "#676469", "#7d7a7b", "#94908d", "#aaa69f", "#c0bcb2"],
+        "acacia_wood": ["#84452c", "#9a5535", "#ae6640", "#bf774c", "#cd885a", "#da9b6c"],
+        "dark_oak_bark": ["#241b19", "#332620", "#443328", "#564232", "#69533f", "#7e664e"],
+        "dark_oak_wood": ["#3b2a20", "#4c3728", "#5d4532", "#6e533d", "#7e6149", "#8f7258"],
+        "dark_oak_leaves": ["#52565c", "#6c7074", "#858888", "#9d9f99", "#b6b4a9", "#cecab6"],
+        "cherry_bark": ["#33232c", "#442f39", "#573d47", "#6a4c55", "#7f5f66", "#98787b"],
+        "cherry_wood": ["#a3706c", "#b7837b", "#c9968b", "#d8a99b", "#e4baaa", "#efccbb"],
+        "cherry_leaves": ["#a8557f", "#c26c92", "#d987a6", "#eba4ba", "#f6c0cc", "#fddde0"],
         "cherry_sapling": ["#a24f76", "#bd6690", "#d681a9", "#e99dbf", "#f5b9d3"],
-        "mangrove_bark": ["#33221a", "#432d22", "#53382b", "#634335", "#734f3f", "#845c4a"],
-        "mangrove_wood": ["#6a2823", "#7b302a", "#8c3931", "#9c4339", "#ab4e42", "#b85a4c"],
-        "maple_bark": ["#2b2724", "#3a3430", "#49423c", "#585049", "#685f57", "#7a7067"],
-        "maple_wood": ["#9c6540", "#ad7249", "#bc8053", "#c98e5e", "#d49c6a", "#ddaa78"],
-        "maple_leaves": ["#7a2416", "#97341d", "#b04826", "#c45f30", "#d47c3f", "#e09a55"],
+        "mangrove_bark": ["#3b2926", "#4e352f", "#634439", "#785445", "#8c6654", "#a17b66"],
+        "mangrove_wood": ["#66302c", "#7b3d35", "#8f4b3f", "#a15a4a", "#b16a56", "#c07c66"],
+        "maple_bark": ["#363338", "#484347", "#5b5553", "#6f6862", "#847c72", "#9a9184"],
+        "maple_wood": ["#956544", "#a97651", "#bc8860", "#cc9a70", "#daac81", "#e6be94"],
+        "maple_leaves": ["#762a26", "#903828", "#a84a2e", "#bd6036", "#cf7842", "#e09454"],
         "maple_sapling": ["#8a2412", "#ad3618", "#cc4e1f", "#e2702b", "#f0963a"],
-        "redwood_bark": ["#3c1810", "#4f2016", "#62291c", "#753324", "#873e2c", "#994a36"],
-        "redwood_wood": ["#742f21", "#863928", "#984330", "#a94e39", "#b85a43", "#c5674e"],
-        "redwood_leaves": ["#414141", "#575757", "#6f6f6f", "#878787", "#9f9f9f", "#b9b9b9"],
+        "redwood_bark": ["#43231f", "#592f28", "#703d32", "#874d3d", "#9c5f4b", "#b1755e"],
+        "redwood_wood": ["#73392f", "#894a3b", "#9d5b48", "#af6c56", "#bf7d65", "#ce9077"],
+        "redwood_leaves": ["#42464b", "#585b5f", "#6c6e6f", "#80817d", "#939389", "#a7a494"],
         "redwood_sapling": ["#1b3a22", "#244a2a", "#2d5a33", "#386b3d", "#457d48"],
-        "pine_bark": ["#4a2814", "#64351a", "#7e4420", "#985427", "#b06631", "#c67a3e"],
+        "pine_bark": ["#5a3826", "#7a4a2c", "#9a5f36", "#b67642", "#cc9056", "#deab72"],
         "pine_bark_old": ["#2e2420", "#3d302a", "#4d3d35", "#5d4a40"],
-        "pine_wood": ["#9c7a46", "#ae8a51", "#bf9b5d", "#cdab6a", "#d9ba79", "#e4c98a"],
-        "pine_leaves": ["#545b62", "#6d757d", "#888f98", "#a3aab4", "#bec5cf", "#dae1eb"],
+        "pine_wood": ["#a07e4e", "#b4915b", "#c6a46a", "#d5b57b", "#e1c58d", "#ecd5a2"],
+        "pine_leaves": ["#58626c", "#717c84", "#8b959a", "#a5afaf", "#c0c8c2", "#dde1d4"],
         "pine_sapling": ["#1c3832", "#25473e", "#2e574a", "#396857", "#467a65"],
-        "cypress_bark": ["#352d28", "#443a33", "#53473f", "#62554b", "#726358", "#827266"],
-        "cypress_wood": ["#9a8262", "#aa916f", "#b9a07c", "#c7ae8a", "#d3bb98", "#ddc7a5"],
-        "cypress_leaves": ["#444444", "#5a5a5a", "#717171", "#898989", "#a2a2a2", "#bbbbbb"],
+        "cypress_bark": ["#3f3633", "#51463f", "#65584d", "#796b5c", "#8d7e6c", "#a1927e"],
+        "cypress_wood": ["#9a8267", "#ad9476", "#bfa686", "#ceb797", "#dbc7a9", "#e7d6bb"],
+        "cypress_leaves": ["#44484d", "#5a5e61", "#6f7172", "#838480", "#97968c", "#aba897"],
         "cypress_sapling": ["#1c3a2c", "#244a36", "#2e5b41", "#3a6d4d", "#487f5b"],
-        "willow_bark": ["#2e2a21", "#3c372b", "#4a4435", "#585140", "#675f4b", "#776e57"],
-        "willow_wood": ["#958358", "#a59364", "#b5a271", "#c3b07e", "#cfbd8b", "#dac999"],
-        "willow_leaves": ["#6d6d6d", "#898989", "#a5a5a5", "#c1c1c1", "#dedede", "#fafafa"],
+        "willow_bark": ["#35322a", "#474235", "#5a5442", "#6d6751", "#817a61", "#979074"],
+        "willow_wood": ["#928059", "#a69368", "#b8a679", "#c8b78a", "#d6c69c", "#e3d4af"],
+        "willow_leaves": ["#63686f", "#7f8489", "#9a9d9e", "#b4b6b0", "#cecdbf", "#e9e4cd"],
         "willow_sapling": ["#4a6a2a", "#5a7e31", "#6c933a", "#80a845", "#95bc52"],
-        "baobab_bark": ["#5a4b44", "#6b5a52", "#7c6a61", "#8c7a70", "#9c8a80", "#ac9b91"],
-        "baobab_wood": ["#9a8464", "#aa9372", "#b9a280", "#c6b08e", "#d2bd9c", "#dcc9aa"],
-        "palm_bark": ["#463824", "#58472d", "#6a5737", "#7c6742", "#8d774d", "#9e8859"],
-        "palm_wood": ["#9a7a4b", "#ac8957", "#bc9863", "#c9a670", "#d5b37d", "#dfc08b"],
-        "silverwood_bark": ["#6f7581", "#878e9a", "#a0a6b1", "#b8bdc7", "#ced2da", "#e4e7ed"],
-        "silverwood_wood": ["#8f99ad", "#a0a9bc", "#b1b9ca", "#c1c8d7", "#d0d6e2", "#dee3ec"],
-        "silverwood_leaves": ["#4d7a8e", "#6592a5", "#7eabbc", "#9cc5d3", "#bddde7", "#dff2f7"],
+        "baobab_bark": ["#5f5150", "#73635e", "#87756d", "#9a887d", "#ac9a8c", "#bfae9e"],
+        "baobab_wood": ["#9c866b", "#af997c", "#c0ab8d", "#cfbb9e", "#dbc9af", "#e7d7c0"],
+        "palm_bark": ["#4d4032", "#62523c", "#786648", "#8d7a57", "#a28f69", "#b7a57e"],
+        "palm_wood": ["#9c7b50", "#b18e5e", "#c4a16e", "#d4b380", "#e1c493", "#edd4a8"],
+        "silverwood_bark": ["#6a7084", "#838a9c", "#9da4b3", "#b6bcc7", "#ced3da", "#e7eaec"],
+        "silverwood_wood": ["#8a92ab", "#9da5bb", "#b0b8ca", "#c2c9d6", "#d3d9e2", "#e5e9ee"],
+        "silverwood_leaves": ["#4a718e", "#6189a2", "#7da3b6", "#9cbcc9", "#bdd5dc", "#e0eff0"],
         "silverwood_sapling": ["#527f93", "#6b98ab", "#86b2c2", "#a6cbd8", "#c7e3ec"],
         "emberwood_bark": ["#1b1311", "#271b18", "#33231f", "#3f2c26", "#4b352e"],
-        "emberwood_wood": ["#702612", "#852f16", "#9a391b", "#ad4421", "#bd5028", "#cb5d31"],
-        "emberwood_leaves": ["#741a0b", "#962810", "#ba3c14", "#da581b", "#f17f26", "#fdab3a"],
+        "emberwood_wood": ["#6b2a1e", "#823824", "#984729", "#ac5730", "#be683a", "#cf7b49"],
+        "emberwood_leaves": ["#6d1d18", "#91301a", "#b8481e", "#da6826", "#f29036", "#ffc05c"],
         "emberwood_sapling": ["#8c240e", "#b23814", "#d4541b", "#ec7a26", "#fba43a"],
     },
     templates: {
         "wood": {
-            // Bark: tall plates parted by dark furrows, lit on their left, never the even
-            // boards of planks. Species with a bark of their own replace this below.
-            "block/{name}_log": (layers: [
-                Paint(palette: "bark", base: 0.55, shade: [
-                    Cells(count: (4, 3), jitter: 0.9, value: 0.3, edge: -0.75, bevel: 0.35, warp: 0.6, stretch: (1.0, 3.0)),
-                    Noise(cells: (16, 4), amount: 0.15),
-                    Grain(0.25),
-                ], clean: true),
+            // Bark: plates of many lengths over dark furrows, each lit down its left edge.
+            // Species with a bark of their own replace this below.
+            "block/{name}_log": (seed: 31, layers: [
+                Paint(palette: "bark", base: 0.16, shade: [Noise(cells: (8, 3), octaves: 2, amount: 0.3)], clean: true),
+                Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [[".hl.", "lmmn", "lmmn", "lmnn", "lmnd", ".nnd"], ["hl", "lm", "lm", "mn", "mn", "nd"], ["hll", "lmm", "lmn", "mnd"], ["lm", "mm", "mn", "nn", "nd"], ["hm", "mn", "nd"], [".l", "lm", "mm", "mn", "nn", "n."]], count: 32, spacing: 2.3),
             ]),
-            // The cut end: growth rings inside a ragged ring of bark.
+            // The cut end: growth rings round a pith, a check split out from it, the bark a
+            // ragged rim.
             "block/{name}_log_top": (layers: [
-                Paint(palette: "wood", base: 0.62, shade: [Rings(spacing: 2.6, width: 0.35, amount: -0.3, wobble: 0.5, square: 0.45), Grain(0.12)]),
-                Paint(palette: "bark", base: 0.45, shade: [Grain(0.6)], mask: [Border(width: 1, amount: 1.0), Border(width: 2, amount: 0.45), Noise(cells: (8, 8), amount: 0.4)], above: 0.62),
+                Paint(palette: "wood", base: 0.7, shade: [Rings(spacing: 3.0, width: 0.34, amount: -0.2, wobble: 0.7, square: 0.35), Noise(cells: (4, 4), amount: 0.2)]),
+                Grid(legend: {'k': "wood:0", 'd': "-1"}, rows: ["................", "................", "................", "................", "................", "................", "................", ".......kd.......", ".......dkk......", "..........kd....", "................"]),
+                Paint(palette: "bark", base: 0.5, shade: [Noise(cells: (16, 16), amount: 0.7)], mask: [Border(width: 1, amount: 1.0), Border(width: 2, amount: 0.45), Noise(cells: (8, 8), amount: 0.4)], above: 0.62, light: -1),
             ]),
-            // Smooth wood under the bark, with fine wandering grain and no board seams.
+            // Smooth wood under the bark: long soft bands of grain, a few fine splits.
             "block/stripped_{name}_log": (layers: [
-                Paint(palette: "wood", base: 0.6, shade: [Noise(cells: (8, 1), octaves: 2, amount: 0.35), Grain(0.15)], clean: true),
-                Paint(palette: "wood", base: 0.28, shade: [Grain(0.2)], mask: [Ridge(cells: (5, 1), octaves: 2, width: 0.1, amount: 1.0)], above: 0.5),
+                Paint(palette: "wood", base: 0.6, shade: [Noise(cells: (6, 1), octaves: 2, amount: 0.34)], clean: true),
+                Scatter(legend: {'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["d", "d", "d", "d", "d"], ["k", "d", "d"], ["l", "l", "l", "l"], ["ld", "ld", ".d"], ["d", "d"]], count: 11, spacing: 3.0),
             ]),
             "block/stripped_{name}_log_top": (layers: [
                 Paint(palette: "wood", base: 0.66, shade: [Rings(spacing: 2.6, width: 0.35, amount: -0.25, wobble: 0.5, square: 0.45), Border(width: 1, amount: -0.25), Noise(cells: (16, 16), amount: 0.12)]),
             ]),
-            "block/{name}_planks": (layers: [
-                Paint(palette: "wood", base: 0.56, shade: [
-                    Boards(height: 4, seam: -0.5, joint: -0.4, value: 0.22, bevel: 0.12),
-                    Noise(cells: (4, 16), octaves: 2, amount: 0.28),
+            // Four boards, each its own tone with a lit upper edge, grain drawn out along it;
+            // some run on into the next block, others end at a joint pinned either side.
+            "block/{name}_planks": (seed: 14, layers: [
+                Paint(palette: "wood", base: 0.6, shade: [
+                    Boards(height: 4, seam: -0.55, joint: -0.42, value: 0.18, bevel: 0.13, nails: -0.18, through: 0.5),
+                    Noise(cells: (3, 16), octaves: 1, amount: 0.24),
                 ], clean: true),
             ]),
-            "block/{name}_leaves": (palettes: {"leaves": "leaf_grey"}, layers: [
-                // Shadowed depths, then single leaves, lit along their upper edges, in a
-                // few shapes and both ways round, then holes in the depths between them, so
-                // the sky shows between leaves rather than through them. Our own drawing.
-                Paint(palette: "leaves", base: 0.05, shade: [Noise(cells: (4, 4), amount: 0.25)]),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: ["...hl", "..lmd", ".lmmd", "lmmd.", "md..."], at: [(1, 2)], wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: ["hl..", "lmm.", ".mmd", "..md"], at: [(2, 11)], wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: [".hl.", "lmmd", "lmmd", ".md."], at: [(5, 9)], wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: ["...hl", "..lmd", ".lmmd", "lmmd.", "md..."], at: [(8, 6)], mirror: true, wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: ["hl..", "lmm.", ".mmd", "..md"], at: [(13, 12)], mirror: true, wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: [".hl.", "lmmd", "lmmd", ".md."], at: [(8, 1)], mirror: true, wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: ["...hl", "..lmd", ".lmmd", "lmmd.", "md..."], at: [(5, 14)], wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: ["hl..", "lmm.", ".mmd", "..md"], at: [(14, 5)], wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: [".hl.", "lmmd", "lmmd", ".md."], at: [(15, 9)], wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: ["...hl", "..lmd", ".lmmd", "lmmd.", "md..."], at: [(9, 13)], mirror: true, wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: ["hl..", "lmm.", ".mmd", "..md"], at: [(0, 14)], mirror: true, wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: [".hl.", "lmmd", "lmmd", ".md."], at: [(13, 0)], mirror: true, wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: ["...hl", "..lmd", ".lmmd", "lmmd.", "md..."], at: [(4, 5)], wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: ["hl..", "lmm.", ".mmd", "..md"], at: [(11, 8)], wrap: true),
-                Grid(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'd': "leaves:1"}, rows: [".hl.", "lmmd", "lmmd", ".md."], at: [(11, 3)], wrap: true),
-                Cut(mask: [Noise(cells: (8, 8), amount: 0.5), Grain(0.6)], above: -0.05, darker_than: 1),
+            // Clumps of leaves heaped over dark depths, the last laid lit the most, with the sky
+            // showing between them where it is deepest. Trees with leaves of their own shape
+            // replace this below.
+            "block/{name}_leaves": (seed: 160, palettes: {"leaves": "leaf_grey"}, layers: [
+                Paint(palette: "leaves", base: 0.12, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+                Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [[".hl..", "hllm.", "llmmn", "lmmnd", ".nnd."], [".hl", "llm", "mmn", ".nd"], ["hl.", "lmm", "mnd"], [".ll.", "lmmn", "mnnd"], ["lm", "nd"]], count: 34, spacing: 2.4, mirror: true, rise: 1.0, shadow: -1),
+                Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: -0.06, darker_than: 1),
             ]),
+            // Other drawings of the logs, planks and leaves (variants.ron).
+            "block/{name}_log_2": (base: "block/{name}_log", variant: 1),
+            "block/{name}_planks_2": (base: "block/{name}_planks", variant: 1),
+            "block/{name}_planks_3": (base: "block/{name}_planks", variant: 2),
+            "block/{name}_planks_4": (base: "block/{name}_planks", variant: 3),
+            "block/{name}_leaves_2": (base: "block/{name}_leaves", variant: 1),
+            "block/{name}_leaves_3": (base: "block/{name}_leaves", variant: 2),
             // As Better Leaves Lite bakes them (MIT; the technique, not its images): the
             // leaf tile 3×3 on a canvas twice its size, so the pattern runs on past every
             // edge, cut to a ragged round cluster whose middle is the tile itself.
@@ -173,125 +167,197 @@
         (template: "wood", name: "emberwood", palettes: {"bark": "emberwood_bark", "wood": "emberwood_wood", "leaves": "emberwood_leaves", "sapling": "emberwood_sapling"}),
     ],
     textures: {
-        // Birch: pale bark with dark lenticels.
-        "block/birch_log": (palettes: {"bark": "birch_bark", "mark": ["#1c1814", "#2d2822", "#3e3830", "#57504a"]}, layers: [
-            Paint(palette: "bark", base: 0.62, shade: [Noise(cells: (8, 4), octaves: 2, amount: 0.4), Noise(cells: (16, 16), amount: 0.2)], clean: true),
-            Clusters(palette: "mark", count: 7, size: (2, 5), spread: (3.0, 0.3), spacing: 4.0, shade: 1, seed: 3),
+        // Small round leaves, loose and airy.
+        "block/birch_leaves": (seed: 46, palettes: {"leaves": "birch_leaves"}, layers: [
+            Paint(palette: "leaves", base: 0.14, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [[".hl.", "hllm", "lmmn", ".nd."], ["hl.", "lmm", ".nd"], [".hl", "lmn", "nd."], ["hl", "mn"], ["hll", "mnn"]], count: 28, spacing: 2.6, mirror: true, rise: 1.2, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: -0.14, darker_than: 1),
         ]),
-        // Each species' bark, so a trunk says what tree it is.
-        "block/maple_log": (palettes: {"bark": "maple_bark"}, layers: [
-            // Grey, in long narrow strips that lift at their edges.
-            Paint(palette: "bark", base: 0.55, shade: [
-                Cells(count: (5, 2), jitter: 0.8, value: 0.35, edge: -0.75, bevel: 0.35, warp: 0.6, stretch: (1.0, 4.0)),
-                Noise(cells: (16, 4), amount: 0.15),
-                Grain(0.2),
-            ], clean: true),
+        // Sprays of short needles drooping either way from their twig.
+        "block/spruce_leaves": (seed: 57, palettes: {"leaves": "spruce_leaves"}, layers: [
+            Paint(palette: "leaves", base: 0.12, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [["..h..", ".hlm.", "hlmmn", "l.mnd", "...d."], [".h..", "hlm.", "lmmn", "m.nd"], [".hl.", "hlmn", "n.nd"], [".l", "lm", "nd"]], count: 32, spacing: 2.4, mirror: true, rise: 1.0, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: -0.08, darker_than: 1),
         ]),
-        "block/spruce_log": (palettes: {"bark": "spruce_bark"}, layers: [
-            // Small, thin scales.
-            Paint(palette: "bark", base: 0.55, shade: [Cells(count: (4, 6), jitter: 1.0, value: 0.4, edge: -0.6, bevel: 0.45, warp: 0.4, stretch: (1.4, 1.0)), Grain(0.2)], clean: true),
+        // Broad leaves with a pale rib.
+        "block/jungle_leaves": (seed: 128, palettes: {"leaves": "leaf_grey"}, layers: [
+            Paint(palette: "leaves", base: 0.12, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [[".hhl.", "hhllm", "llmmm", "lmmmn", ".mnnd"], [".hl.", "hllm", "lmmn", "mmnd", ".nd."], ["hhl", "llm", "mmn", ".nd"], ["hl", "mm", "nd"]], count: 26, spacing: 2.8, mirror: true, rise: 1.0, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: 0.0, darker_than: 1),
         ]),
-        "block/dark_oak_log": (palettes: {"bark": "dark_oak_bark"}, layers: [
-            // Thick ridges and deep furrows.
-            Paint(palette: "bark", base: 0.6, shade: [Cells(count: (3, 3), jitter: 0.9, value: 0.3, edge: -0.95, width: 1.0, bevel: 0.45, warp: 0.8, stretch: (1.0, 3.0)), Grain(0.25)], clean: true),
+        // Flat layers of fine leaflets.
+        "block/acacia_leaves": (seed: 160, palettes: {"leaves": "leaf_grey"}, layers: [
+            Paint(palette: "leaves", base: 0.12, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [[".hlhl.", "lmmmmn", ".ndnd."], ["hlh", "mmn"], [".lhl", "mmmn", ".nd."], ["ll", "nd"], [".ll", "mnd"]], count: 34, spacing: 2.4, mirror: true, rise: 1.0, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: -0.08, darker_than: 1),
         ]),
-        "block/jungle_log": (palettes: {"bark": "jungle_bark", "moss": ["#2f4a1c", "#3e5f22", "#4f752a", "#628a33"]}, layers: [
-            // Ribbed and streaked, with moss in the furrows.
-            Paint(palette: "bark", base: 0.55, shade: [Cells(count: (5, 2), jitter: 0.8, value: 0.25, edge: -0.6, bevel: 0.3, warp: 1.0, stretch: (1.0, 3.5)), Noise(cells: (16, 4), amount: 0.2), Grain(0.25)], clean: true),
-            Paint(palette: "moss", base: 0.4, shade: [Grain(0.8)], mask: [Noise(cells: (3, 2), octaves: 2, amount: 1.2), Speckle(chance: 0.3, amount: 0.3)], above: 0.85),
+        // Big heavy clumps, close and dark.
+        "block/dark_oak_leaves": (seed: 43, palettes: {"leaves": "dark_oak_leaves"}, layers: [
+            Paint(palette: "leaves", base: 0.12, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [[".hll..", "hllmm.", "llmmmn", "lmmmnd", ".mnnd.", "..dd.."], [".hl.", "llmn", "lmnn", ".nd."], ["hl.", "lmn", ".nd"], [".lm", "mnd"]], count: 26, spacing: 2.8, mirror: true, rise: 0.8, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: 0.04, darker_than: 1),
         ]),
-        "block/acacia_log": (palettes: {"bark": "acacia_bark"}, layers: [
-            // Grey, coarse and blocky.
-            Paint(palette: "bark", base: 0.55, shade: [Cells(count: (3, 3), jitter: 1.0, value: 0.4, edge: -0.7, bevel: 0.4, warp: 1.0, stretch: (1.0, 2.0)), Grain(0.3)], clean: true),
+        // Blossom in bunches: little five-petalled flowers with a deeper heart.
+        "block/cherry_leaves": (seed: 166, palettes: {"leaves": "cherry_leaves"}, layers: [
+            Paint(palette: "leaves", base: 0.2, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [[".hhl.", "hhhlm", "hllmm", "lmmn.", ".mn.."], [".hl.", "hhlm", "lnmm", ".mm."], ["hhl", "hlm", ".mn"], ["hl", "lm"], [".lh", "lmm", "mn."]], count: 30, spacing: 2.5, mirror: true, rise: 1.0, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: -0.06, darker_than: 1),
         ]),
-        // A long-dead trunk: the bark gone, the wood weathered silver-grey, fibrous along
-        // the grain and split into long strips by dark cracks running up it.
-        "block/dead_log": (palettes: {"bark": "dead_bark"}, layers: [
-            Paint(palette: "bark", base: 0.62, shade: [
-                Cells(count: (4, 1), jitter: 0.8, value: 0.25, edge: -0.9, bevel: 0.25, warp: 0.8, stretch: (1.0, 5.0)),
-                Stripes(vertical: true, period: 3.0, width: 0.34, amount: -0.12, warp: 0.6),
-                Noise(cells: (16, 2), octaves: 2, amount: 0.2),
-                Grain(0.1),
-            ], clean: true),
+        // Pointed leaves, three-lobed.
+        "block/maple_leaves": (seed: 3, palettes: {"leaves": "maple_leaves"}, layers: [
+            Paint(palette: "leaves", base: 0.14, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [["..h...", ".hhl..", "hhllmm", ".lmmn.", "..nnd."], [".h.l.", "hhllm", ".lmmn", "..nd."], ["hl.l", "llmm", ".mnn", "..d."], ["hll", "lmn", ".nd"], ["lm", "nd"]], count: 30, spacing: 2.5, mirror: true, rise: 1.0, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: -0.06, darker_than: 1),
         ]),
-        "block/cherry_log": (palettes: {"bark": "cherry_bark"}, layers: [
-            // Smooth and dark, with the pale horizontal lenticels cherries have.
-            Paint(palette: "bark", base: 0.5, shade: [Noise(cells: (2, 4), octaves: 2, amount: 0.35), Stripes(period: 4.0, width: 0.25, amount: -0.2, warp: 0.8, phase: 2.0), Grain(0.15)], clean: true),
-            Paint(palette: "bark", base: 0.95, mask: [Stripes(period: 4.0, width: 0.25, amount: 1.0, warp: 0.8), Noise(cells: (8, 4), amount: 0.9)], above: 1.0, shadow: -2),
+        // Flat feathery sprays.
+        "block/redwood_leaves": (seed: 126, palettes: {"leaves": "redwood_leaves"}, layers: [
+            Paint(palette: "leaves", base: 0.12, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [[".h.l.", "hllmm", "lmmnn", ".nnd."], ["hl.l", "lmmn", ".nnd"], [".hl.", "lmmn", "m.nd"], ["lm", "nd"]], count: 32, spacing: 2.4, mirror: true, rise: 1.0, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: 0.0, darker_than: 1),
         ]),
+        // Dense upright scales, like flames.
+        "block/cypress_leaves": (seed: 146, palettes: {"leaves": "cypress_leaves"}, layers: [
+            Paint(palette: "leaves", base: 0.12, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [["..h..", ".hlm.", ".hlmn", "hlmnn", "lmmnd", ".mnd."], [".h.", "hlm", "lmn", "mnd", ".d."], [".h", "lm", "mn", "nd"], [".l.", "lmn", ".nd"]], count: 32, spacing: 2.3, mirror: true, rise: 1.0, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: 0.02, darker_than: 1),
+        ]),
+        // Long narrow leaves hanging in strings.
+        "block/willow_leaves": (seed: 13, palettes: {"leaves": "willow_leaves"}, layers: [
+            Paint(palette: "leaves", base: 0.12, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [["h.", "lm", "lm", ".n", ".n"], [".h", "hl", "l.", "m.", "n."], ["l", "m", "m", "n", "d"], ["hl", "ml", "mn", ".n"], [".l", "lm", "m."]], count: 44, spacing: 2.0, mirror: false, rise: 1.0, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: -0.12, darker_than: 1),
+        ]),
+        // Stiff blades folded along a rib.
+        "block/palm_leaves": (seed: 29, palettes: {"leaves": "leaf_grey"}, layers: [
+            Paint(palette: "leaves", base: 0.12, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [["hhhhhl", "lllmmm", ".mmnnd"], ["..hhl", ".hllm", "hlmmn", "mmnd."], ["hhll", "lmmn", ".nd."], [".hl", "lmm", "mn."]], count: 24, spacing: 2.8, mirror: true, rise: 0.8, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: -0.08, darker_than: 1),
+        ]),
+        // Tufts at the ends of twigs.
+        "block/baobab_leaves": (seed: 232, palettes: {"leaves": "leaf_grey"}, layers: [
+            Paint(palette: "leaves", base: 0.12, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [[".hl.l", "hllmm", "lmmmn", ".nnd."], [".hl.", "llmn", ".nnd"], ["hl.", "lmn", ".nd"], ["ll", "mn"]], count: 24, spacing: 2.9, mirror: true, rise: 1.0, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: -0.14, darker_than: 1),
+        ]),
+        // Slender silver leaves, bright on one side.
+        "block/silverwood_leaves": (seed: 33, palettes: {"leaves": "silverwood_leaves"}, layers: [
+            Paint(palette: "leaves", base: 0.14, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [["..hhl", ".hhlm", "hhlmn", "llmn.", ".nd.."], [".hl", "hhl", "hlm", "lmn", ".n."], [".hl", "hlm", "mn."], ["hl", "lm", ".n"]], count: 28, spacing: 2.6, mirror: true, rise: 0.8, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: -0.08, darker_than: 1),
+        ]),
+        // Curling tongues, glowing at the tip.
+        "block/emberwood_leaves": (seed: 209, palettes: {"leaves": "emberwood_leaves"}, layers: [
+            Paint(palette: "leaves", base: 0.12, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [["..h..", ".hhl.", "hhlmm", "hllmn", "lmmnn", ".nnd."], [".h.", "hhl", "hlm", "lmn", ".nd"], [".h", "hl", "lm", "mn"], [".hl", "lmm", "mnd"]], count: 28, spacing: 2.6, mirror: true, rise: 1.0, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: -0.04, darker_than: 1),
+        ]),
+        // Birch: papery white bark, peeling in level curls, scored with dark lenticels.
+        "block/birch_log": (seed: 118, palettes: {"bark": "birch_bark", "mark": ["#2c282c", "#4a4446", "#7a7270"]}, layers: [
+            Paint(palette: "bark", base: 0.62, shade: [Noise(cells: (3, 5), octaves: 2, amount: 0.36)], clean: true),
+            Scatter(legend: {'k': "mark:0", 'j': "mark:1", 'i': "mark:2", 'l': "+1", 'd': "-1"}, sprites: [["jkkkj", ".iji."], ["ikkj", "..i."], ["jkj"], ["ij"], ["ji"], ["llll", ".ddd"], ["dddd"], [".ikki.", "jkkkkj", ".ijji."], ["ll", "dd"]], count: 11, spacing: 3.6),
+        ]),
+        // Grey bark lifting in long narrow strips.
+        "block/maple_log": (seed: 2, palettes: {"bark": "maple_bark"}, layers: [
+            Paint(palette: "bark", base: 0.14, shade: [Noise(cells: (8, 3), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [["hl", "lm", "lm", "lm", "mn", "mn", "mn", "nd"], [".l", "lm", "lm", "mm", "mn", "n."], ["h", "l", "m", "m", "n", "n"], ["lm", "mn", "mn", "nn", "nd"], ["hl", "mm", "mn", "nd"]], count: 36, spacing: 2.1),
+        ]),
+        // Small scales, one over another.
+        "block/spruce_log": (seed: 160, palettes: {"bark": "spruce_bark"}, layers: [
+            Paint(palette: "bark", base: 0.14, shade: [Noise(cells: (6, 6), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [[".ll.", "lmmn", "mmnd", ".nd."], ["hlm", "mmn", "nnd"], ["lm", "mn", "nd"], ["hl", "mn"], [".l", "lm", "nd"]], count: 34, spacing: 2.3),
+        ]),
+        // Thick ridges between deep furrows.
+        "block/dark_oak_log": (seed: 2, palettes: {"bark": "dark_oak_bark"}, layers: [
+            Paint(palette: "bark", base: 0.06, shade: [Noise(cells: (6, 2), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [[".hl.", "hlmn", "lmmn", "lmnn", "lmnd", "lmnd", ".nd."], ["hlm", "lmn", "lmn", "mnd", "mnd", ".d."], [".hl", "lmn", "mmn", "mnd", "nd."], ["lm", "mn", "nd"]], count: 22, spacing: 2.8),
+        ]),
+        // Ribbed and streaked, moss caught in the furrows.
+        "block/jungle_log": (seed: 101, palettes: {"bark": "jungle_bark", "moss": ["#44582a", "#5b7436", "#789246"]}, layers: [
+            Paint(palette: "bark", base: 0.2, shade: [Noise(cells: (8, 2), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [["hl", "lm", "lm", "lm", "mn", "mn", "nd"], [".l", "lm", "mm", "mn", "nn", "n."], ["l", "m", "m", "n", "n"], ["lm", "mn", "nd"]], count: 32, spacing: 2.3),
+            Scatter(legend: {'l': "moss:2", 'm': "moss:1", 'd': "moss:0"}, sprites: [["l.", "ml", "md", ".d"], ["lm", "md"], ["l", "m", "d"], ["m"]], count: 7, spacing: 4.5),
+        ]),
+        // Coarse grey blocks, cracked across.
+        "block/acacia_log": (seed: 111, palettes: {"bark": "acacia_bark"}, layers: [
+            Paint(palette: "bark", base: 0.12, shade: [Noise(cells: (5, 4), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [[".hl.", "llmm", "lmmn", "mnnd"], ["hll", "lmn", "mnd"], ["hl", "lm", "mn", "nd"], ["lm", "nd"], [".lll", "lmmn", ".nnd"]], count: 28, spacing: 2.6),
+        ]),
+        // A long-dead trunk: the bark gone, the wood silver-grey, checked by long cracks.
+        "block/dead_log": (seed: 50, palettes: {"bark": "dead_bark"}, layers: [
+            Paint(palette: "bark", base: 0.6, shade: [Noise(cells: (8, 1), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [["d", "d", "k", "d", "n"], ["n", "d", "n"], [".d", "d.", "d.", "n."], ["h", "h", "l", "l"], ["l", "l", "l"], ["n", "n", "n", "n"]], count: 13, spacing: 3.0),
+        ]),
+        // Smooth dark bark banded with pale level lenticels.
+        "block/cherry_log": (seed: 109, palettes: {"bark": "cherry_bark"}, layers: [
+            Paint(palette: "bark", base: 0.44, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.34)], clean: true),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'k': "bark:0", 'd': "-1"}, sprites: [["lhhl", "kkkk"], [".lhl.", "dkkkd"], ["lhl", "kkk"], ["ll", "dd"], ["ddddd"], ["ll"]], count: 12, spacing: 3.3),
+        ]),
+        // A fine scaly network.
         "block/mangrove_log": (palettes: {"bark": "mangrove_bark"}, layers: [
-            // Fine, scaly network.
-            Paint(palette: "bark", base: 0.55, shade: [Cells(count: (5, 4), jitter: 1.0, value: 0.3, edge: -0.65, bevel: 0.35, warp: 0.5, stretch: (1.0, 2.0)), Grain(0.25)], clean: true),
+            Paint(palette: "bark", base: 0.12, shade: [Noise(cells: (6, 4), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [["hl", "lm", "mn", "nd"], [".l.", "lmn", "mnd", ".d."], ["lm", "mn", "nd"], ["hl", "mn"], [".l", "lm", "mn", "n."]], count: 38, spacing: 2.1),
         ]),
-        "block/redwood_log": (palettes: {"bark": "redwood_bark"}, layers: [
-            // Deep, fibrous ridges running the whole trunk.
-            Paint(palette: "bark", base: 0.55, shade: [
-                Cells(count: (6, 1), jitter: 0.7, value: 0.3, edge: -0.8, bevel: 0.3, warp: 0.8, stretch: (1.0, 6.0)),
-                Noise(cells: (16, 2), amount: 0.25),
-                Grain(0.25),
-            ], clean: true),
+        // Deep fibrous ridges running the whole trunk.
+        "block/redwood_log": (seed: 77, palettes: {"bark": "redwood_bark"}, layers: [
+            Paint(palette: "bark", base: 0.14, shade: [Noise(cells: (8, 1), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [["hl", "lm", "lm", "lm", "lm", "mn", "mn", "mn", "nd"], [".l", "lm", "lm", "mm", "mn", "mn", "nn", "d."], ["l", "m", "m", "m", "n", "n", "d"], ["hlm", "lmn", "lmn", "lmn", "mnd", "mnd", ".d."]], count: 28, spacing: 2.4),
         ]),
-        "block/cypress_log": (palettes: {"bark": "cypress_bark"}, layers: [
-            // Stringy strips.
-            Paint(palette: "bark", base: 0.55, shade: [Cells(count: (7, 2), jitter: 0.8, value: 0.25, edge: -0.6, bevel: 0.3, warp: 0.6, stretch: (1.0, 5.0)), Grain(0.25)], clean: true),
+        // Stringy strips.
+        "block/cypress_log": (seed: 40, palettes: {"bark": "cypress_bark"}, layers: [
+            Paint(palette: "bark", base: 0.16, shade: [Noise(cells: (8, 2), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [["h", "l", "m", "m", "n", "n", "d"], ["hl", "lm", "lm", "mn", "mn", "n."], [".l", "lm", "m.", "n.", "n."], ["l", "m", "n", "d"]], count: 42, spacing: 1.9),
         ]),
-        "block/willow_log": (palettes: {"bark": "willow_bark"}, layers: [
-            // A deep diamond network.
-            Paint(palette: "bark", base: 0.6, shade: [Cells(count: (3, 4), jitter: 0.7, value: 0.25, edge: -0.9, bevel: 0.45, warp: 0.5, stretch: (1.0, 2.0)), Grain(0.25)], clean: true),
+        // Ridges that cross and part in a net.
+        "block/willow_log": (seed: 31, palettes: {"bark": "willow_bark"}, layers: [
+            Paint(palette: "bark", base: 0.08, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [[".hl.", "hlmn", "lmmn", "mmnd", ".nnd"], ["..l", ".lm", "lmn", "mnd", "nd."], ["l..", "lm.", "mmn", ".nd", "..d"], ["lm", "mn", "nd"]], count: 25, spacing: 2.7),
         ]),
-        "block/baobab_log": (palettes: {"bark": "baobab_bark", "knot": ["#3e322c", "#4e3f37", "#6a5a50"]}, layers: [
-            // Smooth and swollen, wrinkled in wavy folds, with a knot or two.
-            Paint(palette: "bark", base: 0.55, shade: [
-                Noise(cells: (2, 4), octaves: 2, amount: 0.45),
-                Stripes(period: 5.0, width: 0.2, amount: -0.35, warp: 2.0),
-                Stripes(period: 5.0, width: 0.2, amount: 0.2, warp: 2.0, phase: 1.0),
-                Grain(0.15),
-            ], clean: true),
-            Clusters(palette: "knot", count: 2, size: (3, 5), spacing: 8.0, shade: 1, shadow: 1, margin: 2, seed: 4),
+        // Smooth swollen hide, wrinkled in level folds, a knot or two.
+        "block/baobab_log": (seed: 8, palettes: {"bark": "baobab_bark", "knot": ["#4d4040", "#645450"]}, layers: [
+            Paint(palette: "bark", base: 0.55, shade: [Noise(cells: (3, 5), octaves: 2, amount: 0.34)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1", 'k': "knot:0", 'j': "knot:1"}, sprites: [["llll..", "ddddll", "....dd"], [".lllll", "lddddd"], ["lll", "ddd"], ["dddd"], ["ll", "dd"]], count: 10, spacing: 3.4),
+            Scatter(legend: {'k': "knot:0", 'j': "knot:1", 'l': "+1"}, sprites: [[".jj.", "jkkj", ".jjl", ".ll."], ["lll"], ["lll"]], count: 1, margin: 3),
         ]),
-        "block/palm_log": (palettes: {"bark": "palm_bark"}, layers: [
-            // A criss-cross of old frond bases, over fibre.
-            Paint(palette: "bark", base: 0.6, shade: [Noise(cells: (16, 4), amount: 0.3), Gradient(from: 0.15, to: -0.15), Grain(0.25)], clean: true),
-            Paint(palette: "bark", base: 0.05, shade: [Grain(0.2)], mask: [Stripes(period: 8.0, width: 0.15, amount: 1.0, slope: 1.0, warp: 0.6), Stripes(period: 8.0, width: 0.15, amount: 1.0, slope: -1.0, phase: 4.0, warp: 0.6, seed: 3)], above: 0.5, light: 1),
+        // Old frond bases overlapping up the trunk, each a frayed lip over the shade of the next.
+        "block/palm_log": (seed: 16, palettes: {"bark": "palm_bark"}, layers: [
+            Paint(palette: "bark", base: 0.5, shade: [Noise(cells: (8, 3), octaves: 2, amount: 0.3)], clean: true),
+            Grid(legend: {'h': "bark:5", 'l': "bark:4", 'k': "bark:0", 'd': "bark:1", 'n': "-1"}, rows: [
+                "hl..lhl.......lh", "ddlldddll..llldd", "kkddkkkddlldddkk", "nnkknnnkkddkkknn", "..nn...nnkknnn..", "................", "................", "......llh.......",
+                "l..llldddll..lll", "dlldddkkkddllddd", "kddkkknnnkkddkkk", "nkknnn...nnkknnn", ".nn........nn...", "................", "................", ".l...........llh",
+            ]),
+            Scatter(legend: {'l': "+1", 'd': "-1"}, sprites: [["l", "l", "l"], ["d", "d", "d"], ["d", "d"]], count: 14, spacing: 2.8),
         ]),
-        "block/silverwood_log": (palettes: {"bark": "silverwood_bark", "glint": ["#b7e6ff", "#e8f8ff"]}, layers: [
-            // Pale plates with blue glints.
-            Paint(palette: "bark", base: 0.55, shade: [Cells(count: (4, 3), jitter: 0.9, value: 0.3, edge: -0.6, bevel: 0.35, warp: 0.6, stretch: (1.0, 3.0)), Grain(0.2)], clean: true),
-            Paint(palette: "glint", base: 0.2, shade: [Speckle(chance: 0.5, amount: 0.6)], mask: [Speckle(chance: 0.05, amount: 1.0, seed: 7)]),
+        // Pale plates with a glint of blue in the furrows.
+        "block/silverwood_log": (seed: 126, palettes: {"bark": "silverwood_bark", "glint": ["#9fd8f6", "#e8f8ff"]}, layers: [
+            Paint(palette: "bark", base: 0.2, shade: [Noise(cells: (8, 3), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [[".hl.", "lmmn", "lmmn", "lmnn", ".nd."], ["hl", "lm", "lm", "mn", "nd"], ["lm", "mn", "nd"], [".h", "lm", "mn", "n."]], count: 30, spacing: 2.4),
+            Scatter(legend: {'g': "glint:0", 'w': "glint:1"}, sprites: [["w", "g"], ["g"]], count: 3, spacing: 6.0),
         ]),
-        "block/emberwood_log": (palettes: {"bark": ["#1b1311", "#271b18", "#33231f", "#3f2c26", "#4b352e", "#b33a0e", "#ee6a18", "#ffa63a", "#ffd27a"]}, layers: [
-            // Charred plates split by glowing seams: one palette from char to flame, so the
-            // plates' edges burn.
-            Paint(palette: "bark", base: 0.22, shade: [Cells(count: (4, 3), jitter: 0.9, value: 0.14, edge: 0.4, bevel: 0.06, warp: 0.6, stretch: (1.0, 3.0)), Noise(cells: (2, 4), amount: 0.2), Grain(0.1)]),
+        // Charred plates over glowing seams, hottest where they are widest.
+        "block/emberwood_log": (seed: 149, palettes: {"bark": "emberwood_bark", "ember": ["#8c2c14", "#d8561a", "#ff9434", "#ffce6e"]}, layers: [
+            Paint(palette: "ember", base: 0.45, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.9)]),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1"}, sprites: [[".hl.", "lmmn", "lmmn", "mmnn", "mnnd", ".nd."], ["hl", "lm", "mm", "mn", "nn", "nd"], ["hll", "mmn", "mnn", "nnd"], ["lm", "mn", "nn", "nd"], ["lm", "nd"]], count: 60, spacing: 1.7),
         ]),
-        // Pine (Scots pine): thin orange plates flaking off in papery scales, cracked by
-        // dark grey-brown fissures where the old bark shows through.
-        "block/pine_log": (palettes: {"bark": "pine_bark", "old": "pine_bark_old"}, layers: [
-            Paint(palette: "bark", base: 0.5, shade: [
-                Cells(count: (4, 3), jitter: 0.6, value: 0.45, edge: -0.15, bevel: 0.3, warp: 1.0),
-                Noise(cells: (16, 4), octaves: 2, amount: 0.3),
-                Grain(0.15),
-            ], clean: true),
-            Paint(palette: "old", base: 0.4, shade: [Noise(cells: (16, 16), amount: 0.5)], mask: [Cells(count: (4, 3), jitter: 0.6, value: 0.0, edge: 1.0, width: 1.0, bevel: 0.0, warp: 1.0), Stripes(vertical: true, period: 4.0, width: 0.25, amount: 0.3, warp: 1.0), Noise(cells: (4, 8), amount: 0.4)], above: 0.75, light: 1),
+        // Pine (Scots pine): papery orange plates flaking off grey fissures.
+        "block/pine_log": (seed: 57, palettes: {"bark": "pine_bark"}, layers: [
+            Paint(palette: "bark", base: 0.1, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [[".hll.", "hlmmn", "lmmnn", "lmmnn", ".nnd."], ["hlll", "lmmn", "lmnn", "mnnd"], ["hll", "lmm", "mmn", "nnd"], [".hl", "lmn", "lmn", "mnd"], ["lm", "mn", "nd"]], count: 30, spacing: 2.6),
         ]),
-        // Pine needles: fine strokes leaning both ways in tufts, with gaps, rather than
-        // the round clumps of broadleaf leaves. Grey, for the foliage colour to tint, with
-        // a cool cast that tints to blue-green.
-        "block/pine_leaves": (palettes: {"leaves": "pine_leaves"}, layers: [
-            Paint(palette: "leaves", base: 0.22, shade: [Noise(cells: (8, 8), amount: 0.25)]),
-            Paint(palette: "leaves", base: 0.55, shade: [Noise(cells: (8, 8), amount: 0.2)], mask: [Stripes(period: 4.0, width: 0.25, amount: 1.0, slope: 1.0, warp: 0.5), Noise(cells: (4, 4), amount: 0.7)], above: 0.8, shadow: -1),
-            Paint(palette: "leaves", base: 0.8, shade: [Noise(cells: (8, 8), amount: 0.2, seed: 3)], mask: [Stripes(period: 4.0, width: 0.25, amount: 1.0, slope: -1.0, warp: 0.5, phase: 2.0), Noise(cells: (4, 4), amount: 0.7, seed: 5)], above: 0.85, shadow: -1),
-            Cut(mask: [Noise(cells: (8, 8), amount: 0.9), Grain(0.7)], above: 0.2),
+        // Long needles in brushes, fanning from a point; a cool grey that tints blue-green.
+        "block/pine_leaves": (seed: 3, palettes: {"leaves": "pine_leaves"}, layers: [
+            Paint(palette: "leaves", base: 0.12, shade: [Noise(cells: (4, 4), amount: 0.25)]),
+            Scatter(legend: {'h': "leaves:5", 'l': "leaves:4", 'm': "leaves:3", 'n': "leaves:2", 'd': "leaves:1"}, sprites: [[".h.h.", "hlhlm", "lmlmn", ".mnn.", "..d.."], ["h.l.", "llmm", "mmnn", ".nd."], [".hl", "lmm", "nnd"], ["l.m", "lmn", ".d."]], count: 32, spacing: 2.4, mirror: true, rise: 1.0, shadow: -1),
+            Cut(mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0)], above: -0.08, darker_than: 1),
         ]),
         "block/emberwood_log_top": (base: "block/stripped_emberwood_log_top", palettes: {"bark": "emberwood_bark"}, layers: [
             Paint(palette: "bark", base: 0.45, shade: [Noise(cells: (16, 16), amount: 0.6)], mask: [Border(width: 1, amount: 1.0)], above: 0.5),
         ]),
         // Autumn leaves, untinted.
-        "block/golden_birch_leaves": (base: "block/birch_leaves", palettes: {"leaves": ["#6e4c12", "#90681a", "#b28a24", "#ccaa34", "#e0c44c", "#eed878"]}),
-        "block/olive_leaves": (base: "block/oak_leaves", palettes: {"leaves": ["#4a5240", "#5e6852", "#748066", "#8a967a", "#a2ad92", "#bcc6ae"]}),
-        "block/larch_leaves": (base: "block/spruce_leaves", palettes: {"leaves": ["#33501c", "#436626", "#567c30", "#6a923c", "#80a84a", "#98be5c"]}),
-        "block/russet_oak_leaves": (base: "block/oak_leaves", palettes: {"leaves": ["#5a240e", "#7c3414", "#9c4a1a", "#b86224", "#cc7e34", "#dc9a4a"]}),
-        "block/amber_maple_leaves": (base: "block/maple_leaves", palettes: {"leaves": ["#82420f", "#a65c17", "#c27822", "#d6952f", "#e3b04a", "#eeca70"]}),
+        "block/golden_birch_leaves": (base: "block/birch_leaves", palettes: {"leaves": ["#7e5c30", "#9b7834", "#b6933c", "#ccac4a", "#ddc25e", "#ecd67c"]}),
+        "block/olive_leaves": (base: "block/oak_leaves", palettes: {"leaves": ["#4b5647", "#5f6d58", "#76856b", "#8f9d80", "#a9b597", "#c6cfb2"]}),
+        "block/larch_leaves": (base: "block/spruce_leaves", palettes: {"leaves": ["#36552e", "#476b34", "#5c823c", "#739a48", "#8db25a", "#abc974"]}),
+        "block/russet_oak_leaves": (base: "block/oak_leaves", palettes: {"leaves": ["#5a2a1e", "#7b3b22", "#9c5029", "#b86934", "#cf8544", "#e2a45c"]}),
+        "block/amber_maple_leaves": (base: "block/maple_leaves", palettes: {"leaves": ["#8c4c22", "#a86228", "#c07a30", "#d2923c", "#dfa84e", "#ecc06a"]}),
         // Glowcaps: giant mushrooms with pale fibrous stems and glowing teal caps.
         "block/glowcap_stem": (palettes: {"main": ["#8e8676", "#a89f8e", "#c0b8a6", "#d6cfbd", "#e8e2d2"]}, layers: [
             Paint(palette: "main", base: 0.55, shade: [Noise(cells: (16, 2), octaves: 2, amount: 0.5), Stripes(vertical: true, period: 3.0, width: 0.34, amount: -0.2, warp: 0.6)], clean: true),

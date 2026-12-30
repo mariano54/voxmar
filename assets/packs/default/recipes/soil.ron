@@ -4,23 +4,23 @@
 // is that fringe stamped on dirt.
 (
     palettes: {
-        "dirt": ["#5b3d27", "#6c4a31", "#7d583b", "#8c6546", "#9b7352", "#aa8260"],
-        "grass_grey": ["#6c6c6c", "#7c7c7c", "#8c8c8c", "#9b9b9b", "#a9a9a9", "#b9b9b9"],
-        "snow": ["#cfd9e2", "#dce5ec", "#e7eef3", "#f0f5f8", "#f8fbfc", "#ffffff"],
-        "sand": ["#c4b080", "#cfbb8b", "#d8c596", "#e0cea0", "#e7d6aa", "#eedeb4"],
-        "red_sand": ["#9c4e1c", "#a95922", "#b5632a", "#c06e33", "#ca7a3e", "#d3864a"],
-        "gravel": ["#6c6765", "#7a7472", "#88827f", "#96908d", "#a49e9b", "#b3adaa"],
-        "flint": ["#1f2026", "#2c2e36", "#3a3c46", "#4e5260", "#6a6e7c", "#8a8e9c"],
-        "clay": ["#8a909e", "#979dab", "#a3a9b6", "#afb4c0", "#babfca", "#c6cad4"],
-        "mud": ["#2c2b2c", "#353334", "#3e3c3c", "#474545", "#514e4e", "#5b5858"],
-        "moss": ["#3c5420", "#476226", "#53702c", "#5f7e33", "#6b8b3b", "#789945"],
-        "podzol": ["#4e3214", "#5e3d18", "#6e491d", "#7c5524", "#8a612c", "#996e35"],
-        "loam": ["#3a2a1f", "#463326", "#523d2e", "#5e4736", "#6a513f", "#775c49"],
-        "peat": ["#1b1411", "#251b16", "#30231b", "#3b2c21", "#473628", "#544131"],
-        "red_earth": ["#4e1c16", "#6a281c", "#7e3221", "#913e27", "#a34c2e", "#b25c37"],
-        "silt": ["#8b8273", "#988f80", "#a49c8d", "#b0a899", "#bbb4a5", "#c6c0b2"],
+        "dirt": ["#594332", "#6b523d", "#7d6148", "#8c6f53", "#9b7e60", "#ac906f"],
+        "grass_grey": ["#747671", "#82847d", "#8f918a", "#9c9e96", "#a9aba1", "#b8baae"],
+        "snow": ["#c9d6e4", "#d9e4ee", "#e6eef5", "#f0f5f9", "#f8fbfc", "#ffffff"],
+        "sand": ["#c6b083", "#d1bc8e", "#dac999", "#e1d1a4", "#e8d9b0", "#f0e4c1"],
+        "red_sand": ["#955432", "#a4603a", "#b16c43", "#bc784e", "#c7865b", "#d2966c"],
+        "gravel": ["#625e5d", "#75706e", "#87827f", "#97928e", "#a8a39e", "#bab5ae"],
+        "flint": ["#23242c", "#2f313b", "#3d404c", "#50545f", "#6e7480", "#949ba6"],
+        "clay": ["#878da0", "#9499aa", "#a0a5b4", "#abb0bd", "#b6bac5", "#c3c7cf"],
+        "mud": ["#2f2a2b", "#3a3433", "#463f3d", "#524a47", "#5f5651", "#6e645d"],
+        "moss": ["#3f5426", "#4c642d", "#5a7435", "#69843e", "#7a944a", "#8fa65b"],
+        "podzol": ["#46331f", "#574027", "#684e30", "#785c3a", "#886a45", "#9a7c54"],
+        "loam": ["#3b2f28", "#493a30", "#564639", "#645243", "#725f4e", "#826e5b"],
+        "peat": ["#1f1917", "#2b221e", "#372c25", "#43362c", "#504135", "#5f4f40"],
+        "red_earth": ["#5f382c", "#744637", "#885441", "#99624b", "#a87158", "#b78268"],
+        "silt": ["#8a8072", "#978d7f", "#a3998b", "#afa597", "#bab1a3", "#c7bfb1"],
         "root": ["#9a7a52", "#b8956a", "#cfae84"],
-        "pebble": ["#7d746d", "#9a928a", "#b6aea6"],
+        "pebble": ["#756e68", "#918a82", "#aca59b"],
     },
     templates: {
         "terracotta": {
@@ -49,66 +49,107 @@
     ],
     textures: {
         "block/terracotta": (base: "block/brown_terracotta", palettes: {"main": (ramp: "#985e43", shades: 4, light: 0.1, hue: 8.0)}),
-        "block/dirt": (palettes: {"main": "dirt", "pebble": "pebble"}, layers: [
-            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.35), Grain(0.8), Speckle(chance: 0.08, amount: -0.3)]),
-            Clusters(palette: "pebble", count: 3, size: (1, 2), spacing: 5.0, shade: 1, seed: 2),
+        // Umber earth: broad soft patches, clods lit on top with a shadow under them, a few
+        // dark crumbs and a pebble or two.
+        "block/dirt": (seed: 18, palettes: {"main": "dirt", "pebble": "pebble"}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.27)], clean: true),
+            Scatter(legend: {'h': "main:4", 'l': "+1", 'd': "-1", 'k': "main:0"}, sprites: [["....", ".hl.", "llll", ".dd."], ["hll", "lll", ".dd"], [".l.", "lll", "dd."], ["ll", "dd"], [".dd", "dd."], ["kd"], ["d"]], count: 24, spacing: 2.6),
+            Scatter(legend: {'p': "pebble:2", 'q': "pebble:1", 'r': "pebble:0", 'd': "-1"}, sprites: [["pq", "dd"], ["pq.", "qrr", ".dd"], ["q", "d"]], count: 2, spacing: 7.0, margin: 2),
         ]),
-        "block/coarse_dirt": (base: "block/dirt", palettes: {"grit": "gravel"}, layers: [
-            Paint(palette: "grit", base: 0.4, shade: [Cells(count: (5, 5), value: 0.6, edge: -0.3, bevel: 0.3)], mask: [Noise(cells: (8, 8), amount: 1.0), Speckle(chance: 0.3, amount: 0.3)], above: 0.25),
+        // Earth full of chips and small stones.
+        "block/coarse_dirt": (seed: 39, base: "block/dirt", palettes: {"grit": ["#6c5f54", "#83766a", "#998c7f", "#ada193"]}, layers: [
+            Scatter(legend: {'p': "grit:3", 'q': "grit:2", 'r': "grit:1", 's': "grit:0", 'd': "-1"}, sprites: [["pq.", "qrs", ".dd"], ["pq", "rs", "dd"], [".pq.", "pqrs", "qrs.", ".dd."], ["q", "d"], ["qr", "dd"]], count: 12, spacing: 3.2),
         ]),
         "block/rooted_dirt": (base: "block/dirt", palettes: {"root": "root"}, layers: [
-            Paint(palette: "root", base: 0.4, shade: [Noise(cells: (8, 8), amount: 0.8)], mask: [Ridge(cells: (3, 2), octaves: 2, width: 0.2, amount: 1.0)], above: 0.7, shadow: -1),
+            Paint(palette: "root", base: 0.45, shade: [Noise(cells: (8, 8), amount: 0.7)], mask: [Ridge(cells: (3, 2), octaves: 2, width: 0.16, amount: 1.0)], above: 0.62, shadow: -1),
         ]),
-        "block/mud": (palettes: {"main": "mud"}, layers: [
-            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (3, 3), octaves: 2, amount: 0.5), Noise(cells: (16, 16), amount: 0.15)], clean: true),
+        // Wet earth, settled smooth, with a few glistening rises.
+        "block/mud": (seed: 144, palettes: {"main": "mud"}, layers: [
+            Paint(palette: "main", base: 0.45, shade: [Noise(cells: (3, 4), octaves: 2, amount: 0.5)], clean: true),
+            Scatter(legend: {'h': "main:5", 'l': "+1", 'd': "-1"}, sprites: [["lhl.", ".ddd"], [".lll.", "dllld", ".ddd."], ["lh", "dd"], ["ddd"]], count: 9, spacing: 4.0),
         ]),
-        "block/moss_block": (palettes: {"main": "moss"}, layers: [
-            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 4), octaves: 3, gain: 0.7, amount: 0.8), Speckle(chance: 0.1, amount: 0.3)], clean: true),
+        // A cushion of small tufts, each lit on its crown.
+        "block/moss_block": (seed: 189, palettes: {"main": "moss"}, layers: [
+            Paint(palette: "main", base: 0.3, shade: [Noise(cells: (4, 4), amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "main:5", 'l': "main:4", 'm': "main:3", 'n': "main:2", 'd': "main:1"}, sprites: [[".hl.", "lmmn", "mnnd", ".dd."], ["lh.", "mln", "nnd"], [".l.", "lmn", "nd."], ["ml", "nd"]], count: 26, spacing: 2.6),
         ]),
-        "block/podzol_top": (palettes: {"main": "podzol", "needle": ["#3a240e", "#a3702e", "#b9853a"]}, layers: [
-            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.6)], clean: true),
-            Paint(palette: "needle", base: 0.0, mask: [Speckle(chance: 0.12, amount: 1.0)]),
-            Paint(palette: "needle", base: 0.5, mask: [Speckle(chance: 0.12, amount: 1.0, seed: 4)]),
+        // A forest floor: fallen needles and scraps of leaf lying every way over dark mould.
+        "block/podzol_top": (seed: 213, palettes: {"main": "podzol", "needle": ["#8a5a30", "#a97440", "#c39158"]}, layers: [
+            Paint(palette: "main", base: 0.42, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.45)], clean: true),
+            Scatter(legend: {'n': "needle:1", 'l': "needle:2", 'm': "needle:0", 'd': "-1", 'k': "main:0"}, sprites: [["..n", ".nd", "m.."], ["lnm", ".dd"], ["nml", "dd."], ["ln", ".m"], ["kk"], ["m", "n"], ["nnm.", ".ddd"]], count: 15, spacing: 3.0),
         ]),
-        "block/podzol_side": (base: "block/dirt", palettes: {"top": "podzol"}, layers: [
-            Paint(palette: "top", base: 0.45, shade: [Noise(cells: (8, 8), amount: 0.7)], mask: [Fringe(depth: (2, 4), smooth: 0.4)], above: 0.5, shadow: -1),
+        "block/podzol_side": (base: "block/dirt", palettes: {"top": "podzol", "needle": ["#8a5a30", "#a97440"]}, layers: [
+            Paint(palette: "top", base: 0.5, shade: [Noise(cells: (8, 8), amount: 0.4), Gradient(from: 0.25, to: -1.2)], mask: [Fringe(depth: (3, 5), smooth: 0.5)], above: 0.5, shadow: -1),
+            Grid(legend: {'n': "needle:1", 'm': "needle:0"}, rows: [".nm....n....mn..", "....nm..m.n...nm"]),
         ]),
-        "block/grass_block_top": (palettes: {"main": "grass_grey"}, layers: [
-            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.3), Grain(0.75)]),
+        "block/grass_block_top": (seed: 283, palettes: {"main": "grass_grey"}, layers: [
+            Paint(palette: "main", base: 0.45, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.35)], clean: true),
+            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1"}, sprites: [["h.", "ld"], [".l", "l.", "d."], ["l", "l", "d"], ["d"], ["lh", ".d"]], count: 26, spacing: 2.2, mirror: true),
         ]),
-        // A meadow's turf from above at 32×32: fine, soft speckle with gentle patches, light
-        // flecks of blades catching the sun and a few darker hollows, no harsh texels. Its own
-        // name, so a Minecraft jar on the texture stack never stands in for it.
-        "block/meadow_grass_top": (size: (32, 32), palettes: {"main": ["#8a8780", "#938f87", "#9c988f", "#a5a197", "#aeaa9f", "#b8b4a8", "#c4c0b2"]}, layers: [
-            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.18), Grain(0.26)]),
-            Shift(by: [Flat(1.0)], mask: [Speckle(chance: 0.08, amount: 1.0)], above: 0.5),
-            Shift(by: [Flat(-1.0)], mask: [Speckle(chance: 0.05, amount: 1.0, seed: 3)], above: 0.5),
+        // A meadow's turf from above at 32×32: gentle patches under the tips of short blades.
+        // Its own name, so a Minecraft jar on the texture stack never stands in for it.
+        "block/meadow_grass_top": (seed: 144, size: (32, 32), palettes: {"main": ["#86857a", "#918f84", "#9c9a8e", "#a6a498", "#b0aea1", "#bbb9aa", "#c8c6b6"]}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.3)], clean: true),
+            // Tips of short blades leaning every way, each with its own shade under it.
+            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1"}, sprites: [["..l", ".l.", "ld."], ["h", "l", "d"], [".h", "l.", "ld"], ["l.", "ld", ".d"], ["d.", "dd"], ["ll", ".d"], ["l", "d"]], count: 130, spacing: 2.0, mirror: true),
         ]),
+        // Turf's edge: a bright lip along the top, tufts hanging over the earth and darkening
+        // to their tips.
         "block/grass_block_side_overlay": (palettes: {"grass": "grass_grey"}, layers: [
-            Paint(palette: "grass", base: 0.5, shade: [Grain(0.7), Gradient(from: 0.2, to: -0.35)], mask: [Fringe(depth: (2, 5), smooth: 0.1)], above: 0.5),
+            Grid(legend: {'5': "grass:5", '4': "grass:4", '3': "grass:3", '2': "grass:2", '1': "grass:1", '0': "grass:0"}, rows: [
+                "4544454445444454",
+                "4434443444344434",
+                "3433343343433343",
+                "3.32343.3243.323",
+                "2.2.13..2.32..21",
+                "1....2....2...1.",
+                ".....1..........",
+            ]),
         ]),
         "block/grass_block_side": (base: "block/dirt", layers: [
             Stamp(texture: "block/grass_block_side_overlay", shadow: -1),
         ]),
         "block/grass_block_snow": (base: "block/dirt", palettes: {"snow": "snow"}, layers: [
-            Paint(palette: "snow", base: 0.6, shade: [Noise(cells: (8, 8), amount: 0.4), Gradient(from: 0.2, to: -0.3)], mask: [Fringe(depth: (3, 6), smooth: 0.5)], above: 0.5, shadow: -1),
+            Grid(legend: {'5': "snow:5", '4': "snow:4", '3': "snow:3", '2': "snow:2", '1': "snow:1", '0': "snow:0", 'd': "-1"}, rows: [
+                "5555555555555555",
+                "4454444544445444",
+                "3434343433434343",
+                "2323223322233223",
+                "1212d11210d21121",
+                "d10ddd01ddd1dd0d",
+                ".dd....dd..d..d.",
+            ]),
         ]),
-        "block/clay": (palettes: {"main": "clay"}, layers: [
-            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.5), Speckle(chance: 0.06, amount: -0.3)], clean: true),
+        // Smooth, faintly layered, dented here and there.
+        "block/clay": (seed: 51, palettes: {"main": "clay"}, layers: [
+            Paint(palette: "main", base: 0.52, shade: [Noise(cells: (3, 5), octaves: 2, amount: 0.4)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1"}, sprites: [["ddd", "lll"], [".dd", "ll."], ["lll."], ["dd"]], count: 8, spacing: 4.0),
         ]),
-        "block/gravel": (palettes: {"main": "gravel"}, layers: [
-            Paint(palette: "main", base: 0.55, shade: [Cells(count: (5, 5), jitter: 1.0, value: 0.45, edge: -0.35, bevel: 0.3, warp: 0.6), Grain(0.15)], clean: true),
+        // Loose stones lying over each other, grey with a few warm ones, dark between.
+        "block/gravel": (seed: 176, palettes: {"main": "gravel", "warm": ["#6b5d54", "#85756a", "#9f8e80", "#b9a897"]}, layers: [
+            Paint(palette: "main", base: 0.1, shade: [Noise(cells: (4, 4), amount: 0.2)]),
+            Scatter(legend: {'p': "main:5", 'q': "main:4", 'r': "main:3", 's': "main:2", 't': "main:1", 'P': "warm:3", 'Q': "warm:2", 'R': "warm:1", 'T': "warm:0"}, sprites: [
+                [".pq.", "qrrs", "rsst", ".tt."], [".qq.", "qrrs", ".st."], ["pqr", "rst"], [".rr", "rss", "stt"], ["qr", "st"], ["pq.", "qrs", ".tt"], [".PQ.", "QRRT", ".TT."], ["QR", "RT"], ["rs.", "sst"],
+            ], count: 34, spacing: 2.4),
         ]),
-        // A flint nodule: dark, glassy facets with pale knapped edges.
-        "block/loose_flint": (palettes: {"main": "flint"}, layers: [
-            Paint(palette: "main", base: 0.45, shade: [Cells(count: (3, 3), jitter: 1.0, value: 0.5, edge: 0.4, bevel: 0.45, warp: 0.4), Grain(0.08)], clean: true),
+        // Flint nodules lying about: smooth dark glass under a chalky skin, a hollow or two
+        // where a chip came away.
+        "block/loose_flint": (seed: 129, palettes: {"main": "flint", "skin": ["#4c505c", "#626772"]}, layers: [
+            Paint(palette: "main", base: 0.42, shade: [Noise(cells: (3, 3), octaves: 2, amount: 0.4)], clean: true),
+            Scatter(legend: {'h': "main:5", 'l': "main:4", 'd': "-1", 'p': "skin:1", 'q': "skin:0"}, sprites: [
+                [".hhl.", "h.ddl", "l.dd.", ".l..."], ["hl.", "ldd", ".l."], ["qpp.", ".qpq"], ["pq", "q."], ["dd", ".d"],
+            ], count: 7, spacing: 4.4),
         ]),
-        "block/sand": (palettes: {"main": "sand"}, layers: [
-            Paint(palette: "main", base: 0.55, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.25), Grain(0.5), Speckle(chance: 0.1, amount: -0.25), Speckle(chance: 0.08, amount: 0.25, seed: 1)]),
+        // Pale drifts, a few low ripples and the odd dark grain.
+        "block/sand": (seed: 51, palettes: {"main": "sand"}, layers: [
+            Paint(palette: "main", base: 0.52, shade: [Noise(cells: (3, 5), octaves: 2, amount: 0.34)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1", 'k': "main:0"}, sprites: [["lll.", ".ddd"], [".ll", "dd."], ["ll"], ["d"], ["l"], ["k"], ["dd"]], count: 20, spacing: 2.8),
         ]),
         "block/red_sand": (base: "block/sand", palettes: {"main": "red_sand"}),
-        "block/snow": (palettes: {"main": "snow"}, layers: [
-            Paint(palette: "main", base: 0.55, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.35), Speckle(chance: 0.08, amount: -0.2)], clean: true),
+        // Lying snow: broad soft hollows in blue shade, a sparkle here and there.
+        "block/snow": (seed: 152, palettes: {"main": "snow"}, layers: [
+            Paint(palette: "main", base: 0.62, shade: [Noise(cells: (3, 3), octaves: 2, amount: 0.4)], clean: true),
+            Scatter(legend: {'l': "main:5", 'd': "-1"}, sprites: [["l"], [".ll", "dd."], ["dd"], ["ll"]], count: 7, spacing: 4.0),
         ]),
         "block/powder_snow": (palettes: {"main": "snow"}, layers: [
             Paint(palette: "main", base: 0.7, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.3), Speckle(chance: 0.08, amount: 0.4), Speckle(chance: 0.06, amount: -0.3, seed: 1)]),
@@ -125,13 +166,10 @@
             Shift(by: [Flat(1.0)], mask: [Stripes(period: 8.0, width: 0.125, amount: 1.0, slope: 1.0, warp: 1.0), Noise(cells: (4, 4), amount: 0.6)], above: 0.9),
         ]),
         // New soils.
-        "block/loam": (palettes: {"main": "loam", "pebble": "pebble"}, layers: [
-            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 4), octaves: 3, gain: 0.7, amount: 0.7), Speckle(chance: 0.15, amount: 0.3)], clean: true),
-            Clusters(palette: "pebble", count: 2, size: (1, 2), spacing: 6.0, shade: 0, seed: 3),
-        ]),
+        "block/loam": (base: "block/dirt", palettes: {"main": "loam"}),
         // Dark, damp and fibrous: short level strands of half-rotted plant matter, each with
         // a shadow under it, in a mottled black-brown mass.
-        "block/peat": (palettes: {"main": "peat", "fibre": ["#4e3a24", "#65492c", "#7c5c36"]}, layers: [
+        "block/peat": (seed: 7, palettes: {"main": "peat", "fibre": ["#4e3a24", "#65492c", "#7c5c36"]}, layers: [
             Paint(palette: "main", base: 0.5, shade: [Noise(cells: (3, 6), octaves: 2, amount: 0.55, seed: 2), Grain(0.1)], clean: true),
             Grid(legend: {'f': "fibre:1", 'g': "fibre:0", 's': "-1", 'd': "main:0"}, rows: [
             "................",
@@ -152,31 +190,13 @@
             ".....s.g....s.g.",
             ]),
         ]),
-        // Laterite: broad flat patches of rusty earth, a few dark hollows and a few small
-        // pale pebbles, each lit on top with a shadow under it. A grid, because per-texel
-        // noise and speckles made it read as orange static.
-        "block/red_earth": (palettes: {"main": "red_earth", "pebble": ["#a0603c", "#bd8058"]}, layers: [Grid(legend: {
-            '0': "main:0", '1': "main:1", '2': "main:2", '3': "main:3", '4': "main:4", '5': "main:5", '6': "pebble:0", '7': "pebble:1",
-        }, rows: [
-            "2230043222233322",
-            "2222332222234432",
-            "2212121222344434",
-            "3221111111244343",
-            "3321171211137633",
-            "3321101111230033",
-            "3211111223333333",
-            "2222223544423222",
-            "2212234444443211",
-            "2232234443432222",
-            "4442233544322223",
-            "4433334443221223",
-            "4333344333401123",
-            "3333333332202113",
-            "2244331232122221",
-            "2237633222123322",
-        ])]),
-        "block/silt": (palettes: {"main": "silt"}, layers: [
-            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (2, 8), octaves: 2, amount: 0.4), Stripes(period: 8.0, width: 0.125, amount: -0.2, warp: 0.8, phase: 3.0), Speckle(chance: 0.1, amount: 0.2)], clean: true),
+        // Laterite: rusty earth baked into crusts, pale gravel showing here and there.
+        "block/red_earth": (seed: 18, base: "block/dirt", palettes: {"main": "red_earth", "pebble": ["#8d5a42", "#b07a5a", "#c89a78"]}, layers: [
+            Scatter(legend: {'l': "+1", 'd': "-1"}, sprites: [[".llll.", "lllll.", ".ddddd"], [".lll", "llll", "ddd."], ["dddd", ".ll."]], count: 5, spacing: 5.0),
+        ]),
+        "block/silt": (seed: 200, palettes: {"main": "silt"}, layers: [
+            Paint(palette: "main", base: 0.52, shade: [Noise(cells: (2, 6), octaves: 2, amount: 0.4)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1"}, sprites: [["llll", ".ddd"], ["lll", "dd."], ["dd"], ["l"]], count: 12, spacing: 3.2),
         ]),
     },
 )

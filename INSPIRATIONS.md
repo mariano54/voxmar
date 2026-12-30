@@ -383,7 +383,7 @@ copied.
   vegetation; atmosphere without losing readability. Mariano's notes on a screenshot of its
   grass (a fine, soft grass top with light yellow-green speckle, thin pale blades, flowers
   as dense clumps of tiny blossoms, muted warm tones) became the pack's style guide.
-- Where: `docs/voxmar-hd.md` and `assets/packs/voxmar_hd/`.
+- Where: `docs/textures.md` and `assets/packs/voxmar_hd/`.
 
 ### Hue-shifted ramps (pixel-art practice)
 

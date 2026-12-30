@@ -5,7 +5,7 @@
 // pin on a twine grip, drawn once in the metal palette's three shades (`a`-`c`) and
 // recoloured per material.
 (
-    legend: {'a': "head:0", 'b': "head:1", 'c': "head:2", 'D': "#1a140e", 'K': "#1e2024", 'i': "#4a4e56", 'j': "#6e737c", 'L': "#c4c9d2", 'w': "#e0cc98", 'l': "#a88a50", 'Q': "lock:2", 'q': "lock:1"},
+    legend: {'a': "head:0", 'b': "head:1", 'c': "head:2", 'D': "line", 'K': "#1e2024", 'i': "#4a4e56", 'j': "#6e737c", 'L': "#c4c9d2", 'w': "#e0cc98", 'l': "#a88a50", 'Q': "lock:2", 'q': "lock:1"},
     palettes: {
         "lock_nomad": ["#6e6450", "#cfc4a8", "#f2ead6"],
         "lock_farm": ["#7a3a18", "#c06a38", "#f0a070"],

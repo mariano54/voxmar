@@ -6,11 +6,11 @@
 //! texture, and per-texel terms (grain, speckle, dither) simply get finer, which is what a
 //! higher-resolution texture is for. Everything measured in texels (brick and board sizes,
 //! borders, circles, fringes, blob sizes, grid sprites and stamp offsets) is multiplied by
-//! `k` here so shapes keep their proportions. One-texel touches a pixel artist adds (the
+//! `k` here so shapes keep their proportions; sprites are smoothed as they grow. One-texel touches a pixel artist adds (the
 //! shadow and lit rim of a painted area or a blob) stay one texel wide: at the finer
 //! resolution they read as the crisper edges hand-drawn high-resolution packs have.
 
-use crate::recipe::{Clusters, Grid, Layer, Paint, Shift, Stamp, Term, Cut};
+use crate::recipe::{Clusters, Cut, Grid, Layer, Paint, Scatter, Shift, Stamp, Term};
 
 /// `layer` at `k` times the resolution.
 pub fn layer(layer: &Layer, k: u32) -> Layer {
@@ -23,6 +23,12 @@ pub fn layer(layer: &Layer, k: u32) -> Layer {
             spacing: c.spacing * f,
             margin: c.margin * k,
             ..c.clone()
+        }),
+        Layer::Scatter(s) => Layer::Scatter(Scatter {
+            sprites: s.sprites.iter().map(|rows| finer(rows, k)).collect(),
+            spacing: s.spacing * f,
+            margin: s.margin * k,
+            ..s.clone()
         }),
         Layer::Shift(s) => Layer::Shift(Shift { by: terms(&s.by, k), mask: terms(&s.mask, k), ..s.clone() }),
         Layer::Cut(c) => Layer::Cut(Cut { mask: terms(&c.mask, k), ..c.clone() }),
@@ -76,15 +82,64 @@ fn term(term: &Term, k: u32) -> Term {
     t
 }
 
-/// A text sprite with every character a `k`×`k` block.
+/// A text sprite `k` times finer.
 fn grid(g: &Grid, k: u32) -> Grid {
-    let rows = g
-        .rows
-        .iter()
+    Grid { rows: finer(&g.rows, k), at: g.at.iter().map(|&(x, y)| (x * k as i32, y * k as i32)).collect(), ..g.clone() }
+}
+
+/// Rows of characters `k` times finer: doubled as often as it goes (see [`doubled`]), and
+/// each character repeated for the rest.
+fn finer(rows: &[String], mut k: u32) -> Vec<String> {
+    let mut chars: Vec<Vec<char>> = rows.iter().map(|row| row.chars().collect()).collect();
+    while k > 1 && k % 2 == 0 {
+        chars = doubled(&chars);
+        k /= 2;
+    }
+    let repeat = k as usize;
+    chars
+        .into_iter()
         .flat_map(|row| {
-            let wide: String = row.chars().flat_map(|c| std::iter::repeat_n(c, k as usize)).collect();
-            std::iter::repeat_n(wide, k as usize)
+            let wide: String = row.into_iter().flat_map(|c| std::iter::repeat_n(c, repeat)).collect();
+            std::iter::repeat_n(wide, repeat)
         })
-        .collect();
-    Grid { rows, at: g.at.iter().map(|&(x, y)| (x * k as i32, y * k as i32)).collect(), ..g.clone() }
+        .collect()
+}
+
+/// Twice as fine with the Scale2x rule (Andrea Mazzoleni's): each character becomes four,
+/// and a corner of the four takes the character it is stepped against when the two beside
+/// it agree, so stairs of a drawing's outline turn into the finer line they stand for while
+/// straight edges, dots and dithers stay as drawn.
+fn doubled(rows: &[Vec<char>]) -> Vec<Vec<char>> {
+    let mut fine = Vec::with_capacity(rows.len() * 2);
+    for (y, row) in rows.iter().enumerate() {
+        let (mut top, mut bottom) = (Vec::with_capacity(row.len() * 2), Vec::with_capacity(row.len() * 2));
+        for (x, &p) in row.iter().enumerate() {
+            let at = |row: Option<&Vec<char>>, x: Option<usize>| row.zip(x).and_then(|(row, x)| row.get(x)).copied().unwrap_or(p);
+            let up = at(y.checked_sub(1).and_then(|y| rows.get(y)), Some(x));
+            let down = at(rows.get(y + 1), Some(x));
+            let left = at(Some(row), x.checked_sub(1));
+            let right = at(Some(row), Some(x + 1));
+            let corner = |a: char, b: char, other_a: char, other_b: char| if a == b && a != other_a && b != other_b { a } else { p };
+            top.push(corner(left, up, right, down));
+            top.push(corner(up, right, down, left));
+            bottom.push(corner(down, left, up, right));
+            bottom.push(corner(right, down, left, up));
+        }
+        fine.push(top);
+        fine.push(bottom);
+    }
+    fine
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stair_turns_into_a_finer_one_and_a_block_stays() {
+        let rows = |text: &[&str]| text.iter().map(|r| r.to_string()).collect::<Vec<_>>();
+        assert_eq!(finer(&rows(&["#..", ".#.", "..#"]), 2), rows(&["##....", "###...", ".###..", "..###.", "...###", "....##"]));
+        assert_eq!(finer(&rows(&["##..", "##.."]), 2), rows(&["####....", "####....", "####....", "####...."]));
+        assert_eq!(finer(&rows(&["ab"]), 3), rows(&["aaabbb", "aaabbb", "aaabbb"]));
+    }
 }
