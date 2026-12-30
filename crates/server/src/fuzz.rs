@@ -16,32 +16,32 @@ use voxmar_protocol::{ClientConnection, ClientMessage, PlayerId, PlayerInput};
 
 use crate::Server;
 
-const FLOOR: i32 = 100;
+pub(crate) const FLOOR: i32 = 100;
 
 /// A run of draws by a seed.
-struct Dice(u64, u64);
+pub(crate) struct Dice(pub u64, pub u64);
 
 impl Dice {
-    fn next(&mut self) -> u64 {
+    pub fn next(&mut self) -> u64 {
         self.1 += 1;
         mix(self.0, self.1)
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub fn below(&mut self, n: usize) -> usize {
         (self.next() % n.max(1) as u64) as usize
     }
 
-    fn one<T: Copy>(&mut self, of: &[T]) -> T {
+    pub fn one<T: Copy>(&mut self, of: &[T]) -> T {
         of[self.below(of.len())]
     }
 }
 
-fn times(n: u64) -> u64 {
+pub(crate) fn times(n: u64) -> u64 {
     n * std::env::var("VOXMAR_FUZZ").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(1)
 }
 
 /// Stone ground over nine columns, and two players standing on it.
-fn flat() -> (Server, Vec<ClientConnection>) {
+pub(crate) fn flat() -> (Server, Vec<ClientConnection>) {
     let mut server = crate::test_server();
     server.world = Default::default();
     let stone = server.content.blocks.expect("base:stone");
@@ -77,7 +77,7 @@ fn all_of(inventory: &Inventory) -> impl Iterator<Item = ItemStack> + '_ {
 }
 
 /// Every item there is, with players, in stores and on the ground, by item and wear.
-fn everything(server: &Server) -> std::collections::BTreeMap<(BlockId, u16), u32> {
+pub(crate) fn everything(server: &Server) -> std::collections::BTreeMap<(BlockId, u16), u32> {
     let mut all = std::collections::BTreeMap::new();
     let mut count = |item: BlockId, wear: u16, n: u32| *all.entry((item, wear)).or_default() += n;
     for player in server.players.values() {
@@ -85,7 +85,7 @@ fn everything(server: &Server) -> std::collections::BTreeMap<(BlockId, u16), u32
         player.inventory.pouched.iter().for_each(|&(item, n)| count(item, 0, n.into()));
     }
     for (_, _, state) in server.factory.iter() {
-        state.bin.iter().flatten().for_each(|s| count(s.item, s.wear, s.count.into()));
+        state.bin.iter().chain(&state.inputs).chain(&state.outputs).chain([&state.fuel]).flatten().for_each(|s| count(s.item, s.wear, s.count.into()));
     }
     for item in server.items.saved(|item| item.0.to_string()) {
         count(BlockId(item.item.parse().unwrap()), item.wear, item.count.into());
@@ -94,7 +94,7 @@ fn everything(server: &Server) -> std::collections::BTreeMap<(BlockId, u16), u32
 }
 
 /// What must hold of an inventory whatever was asked.
-fn sound(server: &Server, what: &str) {
+pub(crate) fn sound(server: &Server, what: &str) {
     for player in server.players.values() {
         for stack in all_of(&player.inventory) {
             assert!(stack.count > 0 && stack.count <= max_stack(stack.item), "{what}: a stack of {} {}", stack.count, server.content.blocks.def(stack.item).name);
@@ -126,7 +126,8 @@ fn moving_items_about_makes_and_loses_none() {
     for seed in 0..times(6) {
         let mut dice = Dice(mix(0xd1ce, seed), 0);
         let (mut server, _clients) = flat();
-        let id = |name: &str| server.content.blocks.expect(name);
+        let registry = server.content.blocks.clone();
+        let id = |name: &str| registry.expect(name);
         let stores = [id("base:chest"), id("base:barrel"), id("base:earthen_jar"), id("base:earthen_basket")];
         let items = [id("base:dirt"), id("base:iron_ore"), id("base:iron_sword"), id("base:bread"), id("base:wheat_seeds"), id("base:seed_pouch"), id("base:chainmail_shirt"), id("base:stone_axe")];
         let at: Vec<IVec3> = (0..5).map(|i| IVec3::new(7 + i, FLOOR + 1, 10)).collect();
@@ -134,6 +135,17 @@ fn moving_items_about_makes_and_loses_none() {
             let store = dice.one(&stores);
             server.set_block(pos, store);
         }
+        // A run of chutes under them carries what is put in the hoppers beside it into them.
+        for (i, &pos) in at.iter().enumerate() {
+            let over = if i % 2 == 0 { id("base:chute") } else { id("base:conveyor") };
+            server.set_block(pos + IVec3::Z, over);
+        }
+        let hoppers = [at[0] + IVec3::new(0, 0, 2), at[4] + IVec3::new(0, 0, 2)];
+        for pos in hoppers {
+            server.set_block(pos, id("base:hopper"));
+        }
+        // It takes the ore out of them, and with no power keeps it.
+        server.set_block(at[2] + IVec3::new(0, 0, 2), id("base:macerator"));
         for id in [1, 2] {
             let player = server.players.get_mut(&id).unwrap();
             for slot in player.inventory.slots.iter_mut() {
@@ -154,6 +166,7 @@ fn moving_items_about_makes_and_loses_none() {
                 13 => (action(&server, "core:drop"), ActionTarget::Stack { slot: slot(&mut dice), count: dice.one(&[1, 64]) }),
                 14 | 15 => (action(&server, "base:open_store"), ActionTarget::Block { block: dice.one(&at), face: Face::NegX }),
                 16 => (action(&server, "base:put_away"), ActionTarget::None),
+                17 if dice.below(2) == 0 => (action(&server, "base:use_machine"), ActionTarget::Block { block: dice.one(&hoppers), face: Face::NegX }),
                 17 => (action(&server, "base:empty_pouch"), ActionTarget::None),
                 18 => {
                     // Broken, and set down again, as a fire or another player might.
@@ -166,8 +179,11 @@ fn moving_items_about_makes_and_loses_none() {
                 _ => {
                     server.players.get_mut(&who).unwrap().selected = dice.below(9);
                     server.tick += 1;
+                    let machines = server.content.machines.clone();
+                    server.factory.step(5, 20.0, &machines);
                     server.watch_stores();
                     server.tick_items();
+                    assert_eq!(everything(&server), before, "seed {seed} step {step}: as time passed");
                     continue;
                 }
             };
@@ -819,4 +835,128 @@ fn animals_bred_in_a_pen_stay_in_it() {
     println!("P {born} born, {grown} grown, {} of {runs} pens failed", wrong.len());
     assert!(wrong.is_empty(), "{} of {runs} pens:\n{}", wrong.len(), wrong.join("\n"));
     assert!(born > runs && grown > runs, "{born} born and {grown} grown up in {runs} pens");
+}
+
+/// A village lives through days of anything: its people struck, traded with and treated,
+/// its doors and walls broken, wandering parties sent through it, the clock and the weather
+/// changed, players dying, leaving and coming back. The server goes on, everybody stays one
+/// body and one body only, none is left behind that nobody minds, and none is shut in a wall.
+#[test]
+fn a_village_outlives_whatever_players_do() {
+    use voxmar_engine::creature::Kind;
+    let (mut struck, mut parties, mut most_people) = (0, 0, 0);
+    for seed in 0..times(1) {
+        let mut dice = Dice(mix(0x711a, seed), 0);
+        let mut server = crate::test_server();
+        let towns = server.overworld.settlements_near(voxmar_engine::glam::IVec2::ZERO, 6000);
+        let town = &towns[dice.below(towns.len().min(6))];
+        let centre = town.centre;
+        server.load_area(centre - IVec3::new(80, 0, 80), centre + IVec3::new(80, 0, 80));
+        server.spawn = centre.as_vec3() + Vec3::new(0.5, 1.0, 0.5);
+        server.day = 5.0 * voxmar_protocol::TICKS_PER_DAY as f64 + 6000.0;
+        let events: Vec<String> = server.content.wandering.iter().map(|(_, e)| e.def.name.clone()).collect();
+        let actions: Vec<ActionId> = (0..).map(ActionId).take_while(|&id| server.content.actions.get(id).is_some()).collect();
+        let blocks: Vec<BlockId> = server.content.blocks.ids().collect();
+        let holdable: Vec<BlockId> = blocks.iter().copied().filter(|&b| server.content.blocks.holdable(b)).collect();
+        let doors: Vec<IVec3> = town.buildings.iter().filter_map(|b| b.door).collect();
+        let mut clients = Vec::new();
+        let mut join = |server: &mut Server, id: PlayerId| {
+            let (client, connection) = voxmar_protocol::local_pair();
+            let mut player = crate::player::Player::new(id, connection, server.spawn, 2, server.tick, server.survival.max_health, &server.config.limits);
+            (player.joined, player.admin, player.name) = (true, true, format!("player{}", id % 2));
+            server.content.skills.start(&mut player.skills);
+            server.players.insert(id, player);
+            clients.push(client);
+        };
+        let mut ids = [1, 2];
+        ids.iter().for_each(|&id| join(&mut server, id));
+        let mut arrival = Instant::now();
+        let (mut shut_in, mut alone): (std::collections::BTreeMap<u32, u32>, std::collections::BTreeMap<u32, u32>) = Default::default();
+        for step in 0..4000u32 {
+            arrival += Duration::from_millis(50);
+            let who = dice.below(2);
+            let id = ids[who];
+            let near = |dice: &mut Dice, at: Vec3| at.floor().as_ivec3() + IVec3::new(dice.below(7) as i32 - 3, dice.below(4) as i32 - 1, dice.below(7) as i32 - 3);
+            let here = server.players[&id].position;
+            let what = dice.below(100);
+            match what {
+                // By somebody, whoever they are, with whatever is in hand.
+                0..=9 => {
+                    let about: Vec<(u32, Vec3)> = server.creatures.live.iter().filter(|(_, c)| c.body.position.distance(here) < 60.0).map(|(&id, c)| (id, c.body.position)).collect();
+                    if !about.is_empty() {
+                        let (creature, at) = dice.one(&about);
+                        let item = dice.one(&holdable);
+                        let player = server.players.get_mut(&id).unwrap();
+                        player.teleport(at + Vec3::new(1.0, 0.0, 0.0));
+                        player.inventory.slots[0] = Some(ItemStack::new(item, 1 + dice.below(max_stack(item).into()) as u8));
+                        player.selected = 0;
+                        for _ in 0..1 + dice.below(6) {
+                            let action = if dice.below(3) == 0 { dice.one(&actions) } else { server.content.actions.expect("core:attack") };
+                            server.propose(id, action, ActionTarget::Creature(creature), arrival);
+                            struck += 1;
+                        }
+                    }
+                }
+                10..=13 => {
+                    let at = if dice.below(2) == 0 && !doors.is_empty() { dice.one(&doors) + IVec3::Y * dice.below(2) as i32 } else { near(&mut dice, here) };
+                    let block = if dice.below(2) == 0 { BlockId::AIR } else { dice.one(&blocks) };
+                    if !server.would_trap_a_player(at, block) && !server.creature_in(at) {
+                        server.set_block(at, block);
+                    }
+                }
+                14 | 15 => {
+                    let target = ActionTarget::Block { block: if doors.is_empty() { near(&mut dice, here) } else { dice.one(&doors) }, face: dice.one(&Face::ALL) };
+                    server.propose(id, dice.one(&actions), target, arrival);
+                }
+                16 => {
+                    let at = centre.as_vec3() + Vec3::new(dice.below(80) as f32 - 40.0, 2.0, dice.below(80) as f32 - 40.0);
+                    server.players.get_mut(&id).unwrap().teleport(at);
+                }
+                17 if dice.below(6) == 0 => server.day += dice.below(24_000) as f64,
+                18 if dice.below(4) == 0 => {
+                    let before = server.wandering.names().len();
+                    server.command(id, &format!("wander start {}", dice.one(&events.iter().map(String::as_str).collect::<Vec<_>>())));
+                    parties += usize::from(server.wandering.names().len() > before);
+                }
+                19 if dice.below(12) == 0 => server.command(id, dice.one(&["wander end", "weather storm", "weather blizzard", "weather clear", "creatures tame", "summon wolf 2", "summon shambler 2", "kill"])),
+                20 if dice.below(12) == 0 => {
+                    server.leave(id);
+                    ids[who] += 2;
+                    join(&mut server, ids[who]);
+                }
+                _ => {}
+            }
+            for player in server.players.values_mut() {
+                if !player.health.alive() || dice.below(100) == 0 {
+                    player.health.heal(u8::MAX);
+                }
+            }
+            server.complete_actions(arrival);
+            server.tick();
+            sound(&server, &format!("seed {seed} step {step}"));
+            if step % 20 != 0 {
+                continue;
+            }
+            // As after a look at the towns, whenever they are looked at.
+            for id in server.villagers.muddled().into_iter().chain(server.wandering.muddled()) {
+                assert!(server.villagers.muddled().is_none_or(|_| step % 40 != 0) && server.wandering.muddled().is_none(), "seed {seed} step {step}: {id}");
+            }
+            let people: Vec<u32> = server.creatures.live.iter().filter(|(_, c)| server.content.creatures.get(c.species).def.kind == Kind::Villager).map(|(&id, _)| id).collect();
+            most_people = most_people.max(people.len());
+            for id in &people {
+                let creature = &server.creatures.live[id];
+                let what = &server.content.creatures.get(creature.species).def.name;
+                let minded = server.villagers.manages(*id) || server.wandering.manages(*id) || creature.companion || creature.owner.is_some();
+                let count = alone.entry(*id).or_default();
+                *count = if minded { 0 } else { *count + 1 };
+                assert!(*count < 60, "seed {seed} step {step}: a {what} at {} (a wanderer: {}) is nobody's, and stays", creature.body.position, creature.wanderer);
+                let inside = creature.body.aabb().overlaps(|cell| server.boxes(cell));
+                let count = shut_in.entry(*id).or_default();
+                *count = if inside { *count + 1 } else { 0 };
+                assert!(*count < 60, "seed {seed} step {step}: a {what} is stuck in a block at {}", creature.body.position);
+            }
+        }
+    }
+    println!("P {struck} blows and offers, {parties} parties, {most_people} people at most");
+    assert!(struck > 200 && parties > 1 && most_people > 5, "hardly a village: {struck} blows and offers, {parties} parties, {most_people} people at most");
 }
