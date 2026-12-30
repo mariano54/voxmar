@@ -17,13 +17,14 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 use rustc_hash::FxHashMap;
+use voxmar_engine::creature::people::{Dye, People};
 use voxmar_engine::block::{BlockId, BlockRegistry};
 use voxmar_engine::combat::Slot;
 
 use crate::breaking::sky_light;
 use crate::drops::{block_light, look_of};
 use crate::fight::Fighting;
-use crate::figures::PlayerLook;
+use crate::people::Wardrobe;
 use crate::interact::Target;
 use crate::menu::Screen;
 use crate::player::{LocalPlayer, UiState};
@@ -237,8 +238,9 @@ pub fn pose(motion: &Motion, both: Both, kind: &Kind, handling: &Handling, bank:
 }
 
 /// The colours of a player's own hands and sleeves, by their name.
-pub fn own_colours(look: &PlayerLook, name: &str) -> BTreeMap<&'static str, Ramp> {
-    let (skin, shirt) = look.skin_and_shirt(name);
+pub fn own_colours(people: &People, name: &str) -> BTreeMap<&'static str, Ramp> {
+    let own = people.player(name, []).dyes[0];
+    let (skin, shirt) = (own[Dye::Skin as usize], own[Dye::Shirt as usize]);
     let skin_ramp = Ramp::of(skin);
     let pale = skin.map(|c| (c as f32 + (255.0 - c as f32) * 0.28) as u8);
     let hem = shirt.map(|c| (c as f32 + (235.0 - c as f32) * 0.22) as u8);
@@ -254,7 +256,7 @@ fn show(
     player: Res<LocalPlayer>,
     target: Res<Target>,
     fighting: Res<Fighting>,
-    (launch, look, camera): (Res<Launch>, Res<PlayerLook>, Query<&Transform, With<Camera3d>>),
+    (launch, wardrobe, camera): (Res<Launch>, Res<Wardrobe>, Query<&Transform, With<Camera3d>>),
     world: Res<ClientWorld>,
     pieces: Option<Res<TexturePieces>>,
     (handled, catalog): (Res<Handled>, Res<Catalog>),
@@ -362,7 +364,7 @@ fn show(
     let palette = match &seen.colours {
         Some((name, was, palette)) if *name == launch.name && *was == clad => *palette,
         _ => {
-            let mut colours = own_colours(&look, &launch.name);
+            let mut colours = own_colours(&wardrobe.people, &launch.name);
             for (item, parts) in clad.iter().zip([["skin", "nail"], ["sleeve", "cuff"]]) {
                 if let Some((ramp, trim)) = item.and_then(|item| handling.clad_in(|word| named(&world.registry, item, word))) {
                     colours.extend([(parts[0], ramp.clone()), (parts[1], trim.clone())]);

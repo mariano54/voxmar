@@ -134,3 +134,55 @@ brown bear (`ursine`); red deer, white stag, frost stag, reindeer, gazelle, mouf
 goat, aurochs, bison, wild horse, camel, capybara, wild boar, wild sow, bristleback, Old Tusk
 (`hoofed`); rabbit, hare, moonhare (`leporine`). The cats are the canine family with other
 proportions: they want a family of their own (a longer, looser back, a pounce).
+
+## People
+
+Players, villagers and the monsters in a person's shape are one skeleton, one body and a
+wardrobe of pieces: `assets/models/people/person.glb`, built by `tools/models/people/`
+(`blender -b --factory-startup -P tools/models/build.py -- people`). Everyone is a mesh cut
+from it for them, one draw each, on one skin all share.
+
+| Where | What |
+| --- | --- |
+| `people/frame.py`, `body.py`, `hair.py` | The skeleton and the body's measures; the body, hands, head and face; hair and beards. |
+| `people/clothes.py`, `armour.py`, `tools.py`, `monsters.py` | What is worn and held, a function a piece; the shambler and the hollow warden, whole bodies that are a piece. |
+| `people/paint.py` | The palette, and brushes for flesh, cloth, hide, mail, scales, plate. |
+| `people/clips.py`, `works.py`, `fights.py`, `haunts.py` | Getting about and idling; resting, talking, working; fighting, being hurt, leaping, swimming; how the dead move. |
+| `people/look.py` | Draws them without Blender, for making them: `look.py --wear tunic,trousers,boots,hair_short --turn t.png`, `--clip walk --view side`, `--face f.png`, `--dye shirt=96,120,160`. |
+| `assets/content/base/people.ron` | Who is dressed in what: figures (builds, hair, beards), each calling's choices for each place worn, its work, the piece for every item worn. |
+| `engine/src/creature/people.rs` | A person's look by their calling, genes and seed, or a player's by their name and gear; `tailor` cuts the body out of the wardrobe and fits it to the build. |
+| `client/src/people.rs`, `person.wgsl` | The meshes and colours of those seen. |
+| `client/src/villager_life.rs`, `figures.rs` | What a villager does where they stand; other players. |
+
+- **Pieces and parts.** A part is a mesh of the file named `piece/part` (`tunic/sleeve_r`).
+  `asset.extras.voxmar.pieces` lists the pieces and the parts each hides when worn: a
+  tunic hides `body/torso`, a helmet `*/top`, which every hair style names what is above a
+  hat's edge. So nothing pokes through, and what is hidden costs nothing.
+- **Dyes.** The skin is not coloured: a texel is a colour of the palette and a shade
+  (`slots`), and a palette colour is `of` a dye (shirt, trousers, leather, hair, hat, apron,
+  skin, iris, metal, trim) times a tint. A person has a set of dyes of their own and one for
+  each thing worn that brings its own, so one plate harness is copper or bronze. `shine`
+  makes metal of it; past 1, a light.
+- **Builds.** `tailor` moves the skeleton and swells the mesh by a build's shares (legs,
+  trunk, shoulders, belly, …); the clips are turns, so they fit any build.
+- **Manners.** A clip named `elder.walk` takes `walk`'s place for those whose manner is
+  `elder`.
+- **Hands.** `grip_r` and `grip_l` are where a hand closes: a haft runs through along the
+  hand's −Z with its edge down. `shield` hangs on the left forearm.
+- **Work.** A clip's `hold` is the piece in the hand while it plays; `works` in `people.ron`
+  picks the clip by what stands about them. The server says when they work, talk or rest
+  (`Pose::Working`, `Talking`, `Resting`); beds and seats are found by their tags.
+- **Faces.** `eyes` slide, `brows` lift, `lids` and `mouth` grow out from behind the face. The
+  game blinks, turns the eyes before the head, and moves the mouth of one who speaks.
+
+To dress a calling otherwise, change `people.ron`. To add a piece: a function in
+`clothes.py` that begins it (`m.begin("sash", hides)`), shapes it with `trunk`, `arm`, `leg`,
+`skirt`, `sheet` or `plate` (all given in how far they stand off the skin) and says what its
+parts are painted as (`m.stuff`); add it to `EVERY`, look at it with `look.py`, build. A mod
+may replace the file, or its `people.ron` may add callings and items worn in the pieces there
+are.
+
+```bash
+voxmar --capture smith.png --studio smith:work --view 140,-8,5 --clip 3
+voxmar --capture ada.png --studio player/chainmail_coif,chainmail_shirt,iron_shield,stone_sword:attack --view 150,-6,5 --clip 3
+```

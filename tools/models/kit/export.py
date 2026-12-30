@@ -46,36 +46,42 @@ def export(model, path):
     scene.render.fps = FPS
     mesh, rig, skin = model.mesh, model.rig, model.skin
 
-    # The mesh: corners split where the skin's charts meet.
-    verts, uvs, index, tris, keep = [], [], {}, [], []
-    for i, (f, _, _) in enumerate(mesh.faces):
-        uv = skin.uv(i)
-        ids = []
-        for k, t in zip(f, uv):
-            key = (k, round(t[0], 6), round(t[1], 6))
-            if key not in index:
-                index[key] = len(verts)
-                verts.append(mesh.verts[k])
-                uvs.append(t)
-                keep.append(k)
-            ids.append(index[key])
-        tris.append(ids)
+    # The meshes: one, or for people one for each part of each piece, so they can be worn
+    # one without another. Corners are split where the skin's charts meet.
+    split = bool(getattr(mesh, "hides", None))
+    objects, keeps = [], []
+    groups = {}
+    for i, (f, part, _) in enumerate(mesh.faces):
+        groups.setdefault(part if split else model.name, []).append((f, skin.uv(i)))
     for name, (ids, _, _) in mesh.decals.items():
         uv = skin.decal_uv(name)
-        n = len(verts)
-        for k, t in zip(ids, uv):
-            verts.append(mesh.verts[k])
-            uvs.append(t)
-            keep.append(k)
-        tris += [[n, n + 3, n + 2], [n, n + 2, n + 1]]
-    me = bpy.data.meshes.new(model.name)
-    me.from_pydata([tuple(B @ v) for v in verts], [], tris)
-    layer = me.uv_layers.new(name="skin")
-    for loop in me.loops:
-        u, v = uvs[loop.vertex_index]
-        layer.data[loop.index].uv = (u, 1 - v)
-    body = bpy.data.objects.new(model.name, me)
-    scene.collection.objects.link(body)
+        groups.setdefault(name if split else model.name, []).append((ids, uv))
+    count = 0
+    for name, faces in groups.items():
+        verts, uvs, index, tris, keep = [], [], {}, [], []
+        for f, uv in faces:
+            ids = []
+            for k, t in zip(f, uv):
+                key = (k, round(t[0], 6), round(t[1], 6))
+                if key not in index:
+                    index[key] = len(verts)
+                    verts.append(mesh.verts[k])
+                    uvs.append(t)
+                    keep.append(k)
+                ids.append(index[key])
+            # A decal's four corners run clockwise as seen.
+            tris += [ids] if len(ids) == 3 else [[ids[0], ids[3], ids[2]], [ids[0], ids[2], ids[1]]]
+        count += len(tris)
+        me = bpy.data.meshes.new(name)
+        me.from_pydata([tuple(B @ v) for v in verts], [], tris)
+        layer = me.uv_layers.new(name="skin")
+        for loop in me.loops:
+            u, v = uvs[loop.vertex_index]
+            layer.data[loop.index].uv = (u, 1 - v)
+        body = bpy.data.objects.new(name, me)
+        scene.collection.objects.link(body)
+        objects.append(body)
+        keeps.append(keep)
 
     rgba, slots = skin.images(model.default_colours())
     mat = bpy.data.materials.new(model.name)
@@ -86,7 +92,8 @@ def export(model, path):
     tex.image, tex.interpolation = _image(bpy, "skin", rgba), "Closest"
     links.new(tex.outputs["Color"], shader.inputs["Base Color"])
     shader.inputs["Roughness"].default_value = 1.0
-    me.materials.append(mat)
+    for body in objects:
+        body.data.materials.append(mat)
 
     # The skeleton.
     arm = bpy.data.armatures.new(model.name + "_rig")
@@ -104,25 +111,44 @@ def export(model, path):
             bone.parent = arm.edit_bones[rig.parent[n]]
     bpy.ops.object.mode_set(mode="OBJECT")
     rest = {n: np.array(arm.bones[n].matrix_local.to_3x3()) for n in rig.names}
-    body.parent = ob
-    groups = {n: body.vertex_groups.new(name=n) for n in rig.names}
-    for i, k in enumerate(keep):
-        for n, w in mesh.weights[k].items():
-            groups[n].add([i], w, "REPLACE")
-    mod = body.modifiers.new("rig", "ARMATURE")
-    mod.object = ob
+    for body, keep in zip(objects, keeps):
+        body.parent = ob
+        groups = {n: body.vertex_groups.new(name=n) for n in rig.names}
+        for i, k in enumerate(keep):
+            for n, w in mesh.weights[k].items():
+                groups[n].add([i], w, "REPLACE")
+        mod = body.modifiers.new("rig", "ARMATURE")
+        mod.object = ob
 
     for pb in ob.pose.bones:
         pb.rotation_mode = "QUATERNION"
     ob.animation_data_create()
     solver = Solver(rig)
-    clips = {}
+    clips, baked = {}, {}
     for clip in model.clips:
         solver.short = 0.0
         times = clip.frames()
         poses = [solver.solve(clip.at(t)) for t in times]
         if solver.short > 0.012 * rig.scale:
             print(f"  {clip.name}: a foot falls {solver.short:.3f} short of where it is put")
+        meta = dict(clip.meta)
+        if "stride" in meta:
+            meta["stride"] = round(meta["stride"] * rig.scale, 4)
+        clips[clip.name] = {"seconds": round(clip.seconds, 4), "loop": clip.loop, **meta}
+        # Each bone's turn, place and size against its rest, in its own axes.
+        moves = {}
+        for n in rig.names:
+            r = B.T @ rest[n]
+            q = np.array([quat(r.T @ p[n][0] @ r) for p in poses])
+            for i in range(1, len(q)):
+                if np.dot(q[i], q[i - 1]) < 0:
+                    q[i] = -q[i]
+            moves[n] = (q, np.array([r.T @ p[n][1] for p in poses]), np.array([p[n][2] for p in poses]))
+        if split:
+            # A wardrobe's hundreds of meshes and dozens of clips are too many for Blender to
+            # play through one by one: its clips go straight into the file it writes.
+            baked[clip.name] = (times, moves)
+            continue
         action = bpy.data.actions.new(clip.name)
         action.use_fake_user = True
         slot = action.slots.new("OBJECT", ob.name)
@@ -139,26 +165,15 @@ def export(model, path):
             fc.keyframe_points.foreach_set("interpolation", np.full(len(frames), 1, np.int32))
             fc.update()
 
-        for n in rig.names:
-            r = B.T @ rest[n]  # The bone's own axes, in the model's.
-            q = np.array([quat(r.T @ p[n][0] @ r) for p in poses])
-            for i in range(1, len(q)):
-                if np.dot(q[i], q[i - 1]) < 0:
-                    q[i] = -q[i]
+        for n, (q, move, size) in moves.items():
             for i, k in enumerate((3, 0, 1, 2)):
                 curve(n, "rotation_quaternion", i, q[:, k])
-            move = np.array([r.T @ p[n][1] for p in poses])
             if n in ("root", "pelvis") or np.abs(move).max() > 1e-5:
                 for i in range(3):
                     curve(n, "location", i, move[:, i])
-            size = np.array([p[n][2] for p in poses])
             if n == "lids" or np.abs(size - 1).max() > 1e-5:
                 for i in range(3):
                     curve(n, "scale", i, size)
-        meta = dict(clip.meta)
-        if "stride" in meta:
-            meta["stride"] = round(meta["stride"] * rig.scale, 4)
-        clips[clip.name] = {"seconds": round(clip.seconds, 4), "loop": clip.loop, **meta}
         ob.animation_data.action = action
         ob.animation_data.action_slot = slot
 
@@ -167,7 +182,7 @@ def export(model, path):
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "out.glb"
         bpy.ops.export_scene.gltf(
-            filepath=str(out), export_format="GLB", export_yup=True, export_apply=False, export_animations=True,
+            filepath=str(out), export_format="GLB", export_yup=True, export_apply=False, export_animations=not split,
             export_animation_mode="ACTIONS", export_force_sampling=True, export_optimize_animation_size=True,
             export_optimize_animation_keep_anim_armature=False, export_def_bones=False, export_skins=True, export_all_influences=False,
             export_materials="EXPORT", export_image_format="AUTO", export_morph=False, export_cameras=False, export_lights=False,
@@ -183,11 +198,31 @@ def export(model, path):
         ],
         **model.meta,
     }
-    path.write_bytes(_with(glb, png(slots), more))
-    return len(tris)
+    path.write_bytes(_with(glb, png(slots), more, baked))
+    return count
 
 
-def _with(glb, slots, more):
+def _clip(doc, name, times, moves):
+    """A clip as glTF has it, its numbers still arrays: each bone's node turned, moved and
+    sized from where it rests."""
+    from .xf import matrix
+
+    nodes = {n.get("name"): i for i, n in enumerate(doc["nodes"])}
+    t = np.array(times, np.float32)
+    channels, samplers = [], []
+    for bone, (q, move, size) in moves.items():
+        node = doc["nodes"][nodes[bone]]
+        turn, at = np.array(node.get("rotation", [0, 0, 0, 1]), float), np.array(node.get("translation", [0, 0, 0]), float)
+        x0, y0, z0, w0 = turn
+        x, y, z, w = q.T
+        turned = np.stack([w0 * x + x0 * w + y0 * z - z0 * y, w0 * y - x0 * z + y0 * w + z0 * x, w0 * z + x0 * y - y0 * x + z0 * w, w0 * w - x0 * x - y0 * y - z0 * z], -1)
+        for what, v in (("rotation", turned), ("translation", at + move @ matrix(turn).T), ("scale", np.repeat(size[:, None], 3, 1))):
+            samplers.append({"input": t, "output": v.astype(np.float32)})
+            channels.append({"sampler": len(samplers) - 1, "target": {"node": nodes[bone], "path": what}})
+    return {"name": name, "channels": channels, "samplers": samplers}
+
+
+def _with(glb, slots, more, baked):
     """`glb` with the slots image added, `more` in the asset's extras for the game, and its
     clips packed: turns in 16-bit whole numbers, as glTF allows, and no track for a bone
     that never leaves its rest."""
@@ -231,12 +266,14 @@ def _with(glb, slots, more):
     for skin in doc["skins"]:
         skin["inverseBindMatrices"] = keep(skin["inverseBindMatrices"])
     rest = {"rotation": [0, 0, 0, 1], "translation": [0, 0, 0], "scale": [1, 1, 1]}
+    doc["animations"] = doc.get("animations", []) + [_clip(doc, name, *clip) for name, clip in baked.items()]
     for anim in doc["animations"]:
         channels, samplers = [], []
         for ch in anim["channels"]:
             s = anim["samplers"][ch["sampler"]]
             what = ch["target"]["path"]
-            v = np.frombuffer(raw_of(accessors[s["output"]])[0], np.float32).reshape(-1, 4 if what == "rotation" else 3)
+            ours = isinstance(s["output"], np.ndarray)
+            v = s["output"] if ours else np.frombuffer(raw_of(accessors[s["output"]])[0], np.float32).reshape(-1, 4 if what == "rotation" else 3)
             at = np.array(doc["nodes"][ch["target"]["node"]].get(what, rest[what]), np.float32)
             off = np.minimum(np.abs(v - at).max(), np.abs(v + at).max()) if what == "rotation" else np.abs(v - at).max()
             if off < 1e-4:
@@ -247,7 +284,10 @@ def _with(glb, slots, more):
             else:
                 new_accessors.append({"bufferView": store(v.tobytes()), "componentType": 5126, "count": len(v), "type": "VEC3"})
             output = len(new_accessors) - 1
-            samplers.append({"input": keep(s["input"]), "interpolation": s.get("interpolation", "LINEAR"), "output": output})
+            if ours:
+                t = s["input"]
+                new_accessors.append({"bufferView": store(t.tobytes()), "componentType": 5126, "count": len(t), "type": "SCALAR", "min": [float(t[0])], "max": [float(t[-1])]})
+            samplers.append({"input": len(new_accessors) - 1 if ours else keep(s["input"]), "interpolation": s.get("interpolation", "LINEAR"), "output": output})
             channels.append({"sampler": len(samplers) - 1, "target": ch["target"]})
         anim["channels"], anim["samplers"] = channels, samplers
     for image in doc["images"]:
