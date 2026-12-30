@@ -2079,8 +2079,14 @@ fn troughs_saved(dir: &std::path::Path, name: &str) -> Option<(u32, Vec<[i32; 3]
     Some((count, cells))
 }
 
-/// Drops `leaver` and waits for the save they left: the server saves as one leaves, before
-/// telling the others they are gone, so once `watcher` is told it reads `want`.
+/// Waits until a save holds everyone who left, once told they are gone: usually it does by
+/// then, but one who leaves after several others within a second waits for the next.
+fn leavers_saved(watcher: &mut Client) {
+    watcher.pump_until(|c| c._server.as_ref().expect("the watcher holds the server").leavers_unsaved() == 0);
+}
+
+/// Drops `leaver`, waits until `watcher` is told they are gone and a save holds them, and
+/// reads `want` from it.
 #[track_caller]
 fn leave_and_check_troughs(watcher: &mut Client, leaver: Client, dir: &std::path::Path, want: (u32, Vec<[i32; 3]>), why: &str) {
     let (id, name) = (leaver.id, leaver.name.clone());
@@ -2088,6 +2094,7 @@ fn leave_and_check_troughs(watcher: &mut Client, leaver: Client, dir: &std::path
     watcher.pump_until(|c| c.others.contains_key(&id));
     drop(leaver);
     watcher.pump_until(|c| !c.others.contains_key(&id));
+    leavers_saved(watcher);
     assert_eq!(troughs_saved(dir, &name), Some(want), "{why}");
 }
 
@@ -2145,6 +2152,28 @@ fn a_placed_block_another_player_breaks_comes_off_its_owners_tally() {
     let ada = breaker.another("ada");
     leave_and_check_troughs(&mut breaker, ada, &dir, (0, vec![]), "broken while she lay dead away");
     drop(breaker);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The fifth to leave within a second is told of as gone before a save holds her
+/// (`LEAVING_SAVES`), and what she did is in the save that comes.
+#[test]
+fn the_last_of_many_to_leave_is_in_the_save_that_comes_after() {
+    real_time("five leave within a second by the clock, which at quicker ticks is no longer than the saves take");
+    let dir = world_dir("many-leaving");
+    let mut host = Client::join_named(ServerConfig { view_distance: 2, world: Some(dir.clone()), ..Default::default() }, "bob");
+    let mut ada = host.another("ada");
+    let cell = place_a_trough(&mut ada);
+    for guest in (0..4).map(|i| host.another(&format!("guest{i}"))).collect::<Vec<_>>() {
+        let id = guest.id;
+        host.pump_until(|c| c.others.contains_key(&id));
+        drop(guest);
+        host.pump_until(|c| !c.others.contains_key(&id));
+    }
+    // Broken since the last of their saves, which holds the trough standing.
+    clear_cell(&mut host, cell);
+    leave_and_check_troughs(&mut host, ada, &dir, (0, vec![]), "the fifth to leave");
+    drop(host);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -4333,6 +4362,7 @@ fn leaving_dead_leaves_their_things_behind_too() {
     guest.connection.send(ClientMessage::Command { line: "/kill".into() });
     drop(guest);
     gone(&mut host, "guest");
+    leavers_saved(&mut host);
     let content = content();
     let saved = voxmar_server::save::WorldSave::new(&dir).read_player("guest", &content.blocks).unwrap().expect("the guest was saved");
     let kept: u32 = saved.inventory.slots.iter().flatten().map(|s| s.count as u32).sum();

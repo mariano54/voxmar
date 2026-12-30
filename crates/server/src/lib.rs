@@ -65,7 +65,7 @@ use std::collections::VecDeque;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -458,6 +458,7 @@ pub struct ServerHandle {
     ticks: Arc<AtomicU64>,
     lagging: Arc<AtomicBool>,
     hurried: Arc<AtomicU32>,
+    unsaved: Arc<AtomicUsize>,
     /// The tick the server may tick up to, in lockstep (`ServerConfig::lockstep`).
     leash: Option<Arc<Leash>>,
 }
@@ -533,6 +534,13 @@ impl ServerHandle {
     /// on a busy machine keeps, where wall-clock seconds do not.
     pub fn ticks(&self) -> u64 {
         self.ticks.load(Ordering::Acquire)
+    }
+
+    /// How many of those who left no save holds yet as they left: usually none by the time
+    /// the others are told, but one who leaves after several others within a second waits for
+    /// the next save (`LEAVING_SAVES`). Whoever reads their file waits for this to be none.
+    pub fn leavers_unsaved(&self) -> usize {
+        self.unsaved.load(Ordering::Acquire)
     }
 
     /// Whether a server made to run behind (`ServerConfig::lag`) does so from now on: it
@@ -625,9 +633,10 @@ pub fn spawn(mut config: ServerConfig, content: Content) -> std::io::Result<Serv
     let ticks = Arc::new(AtomicU64::new(0));
     let lagging = Arc::new(AtomicBool::new(true));
     let hurried = Arc::new(AtomicU32::new(1));
+    let unsaved = Arc::new(AtomicUsize::new(0));
     let leash = config.lockstep.then(|| Arc::new(Leash::default()));
     let thread = {
-        let (stop, tick_times, ticks, lagging, hurried, leash) = (stop.clone(), tick_times.clone(), ticks.clone(), lagging.clone(), hurried.clone(), leash.clone());
+        let (stop, tick_times, ticks, lagging, hurried, unsaved, leash) = (stop.clone(), tick_times.clone(), ticks.clone(), lagging.clone(), hurried.clone(), unsaved.clone(), leash.clone());
         std::thread::Builder::new()
             .name("server".into())
             .spawn(move || {
@@ -637,11 +646,12 @@ pub fn spawn(mut config: ServerConfig, content: Content) -> std::io::Result<Serv
                 server.generation_changed = generation_changed;
                 server.lagging = lagging;
                 server.hurried = hurried;
+                server.unsaved = unsaved;
                 server.leash = leash;
                 server.run(&stop, &tick_times, &ticks)
             })?
     };
-    Ok(ServerHandle { connections, console, stop, thread: Some(thread), tick_times, ticks, lagging, hurried, leash })
+    Ok(ServerHandle { connections, console, stop, thread: Some(thread), tick_times, ticks, lagging, hurried, unsaved, leash })
 }
 
 /// Puts the server's thread in the class of a game client's frame threads on macOS (the
@@ -776,6 +786,8 @@ pub(crate) struct Server {
     /// until a save holding them counts, since until then their file is older than what they
     /// left in chests and on the ground. One who joins again before then takes this.
     leavers: FxHashMap<String, (String, SavedPlayer)>,
+    /// How many there are, for whoever holds the server (`ServerHandle::leavers_unsaved`).
+    unsaved: Arc<AtomicUsize>,
     content: Content,
     generator: Arc<dyn Generator>,
     /// The same generator, for what commands ask about the land.
@@ -993,6 +1005,7 @@ impl Server {
             leaving_paid: 0,
             save_failing: false,
             leavers: FxHashMap::default(),
+            unsaved: Arc::default(),
             content,
             generator,
             overworld,
@@ -1306,10 +1319,17 @@ impl Server {
             if self.save.is_some() {
                 let saved = player.saved(&self.content.skills, &self.content.effects);
                 self.leavers.insert(player_key(&player.name), (player.name.clone(), saved));
+                self.count_leavers();
                 self.save_wanted = true;
             }
         }
         self.players.remove(&id);
+    }
+
+    /// Says how many who left are not saved yet: before the others are told they are gone, so
+    /// one told so who then reads none knows a save holds them.
+    pub(crate) fn count_leavers(&self) {
+        self.unsaved.store(self.leavers.len(), Ordering::Release);
     }
 
     /// Saves the world for those who left, unless it was saved for leavers too often of late:
@@ -1524,6 +1544,7 @@ impl Server {
                 // into place are written again next time.
                 if moved {
                     self.leavers.clear();
+                    self.count_leavers();
                     self.dirty.retain(|pos| !written.contains(pos));
                 }
             }
