@@ -219,6 +219,11 @@ fn a_landed_blow_holds_the_swing_and_a_blade_drags_through_what_it_meets() {
     let free = run(Doing::default());
     assert!((free - 0.13).abs() < 1e-4);
     assert!((run(Doing { frozen: true, ..Doing::default() }) - 0.1).abs() < 1e-4);
+    // Told before it is shown, it is shown at once.
+    let (mut motion, _) = rested(&stage, kind, 1.0);
+    motion.step(Doing { swung: Some(Swung { connect: 0.1, flourish: false }), ..Doing::default() }, 0.02, &stage.handling.body, &moves, rest_of(kind));
+    motion.step(Doing { answered: true, frozen: true, ..Doing::default() }, 0.01, &stage.handling.body, &moves, rest_of(kind));
+    assert_eq!(motion.swing().unwrap(), (0.1, 0.1, 1.0));
     let dragged = run(Doing { meets: true, ..Doing::default() });
     assert!(dragged > 0.1 && dragged < 0.115, "{dragged}");
 }

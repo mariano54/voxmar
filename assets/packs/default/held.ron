@@ -348,14 +348,14 @@
         // Fire in the hand is held up and ahead.
         (
             tag: "firelighter", rest: (at: (0.28, -0.212, 0.57), tip: (-0.10, 0.97, 0.22), edge: (-0.50, 0.0, 0.85)),
-            sits: (at: (0.00, 0.100, 0.00), turn: (0.0, 52.0, 45.0), size: 0.30),
+            sits: (at: (0.0, 0.10, 0.0), turn: (0.0, -10.0, 45.0), size: 0.30),
             moves: (
                 sprint: (at: (0.31, -0.219, 0.55), tip: (0.10, 0.98, 0.10), edge: (-0.50, 0.05, 0.85)),
             ),
         ),
         // Food is held ready, and lifted to the mouth to eat.
         (tag: "edible", fingers: Pinch, rest: (at: (0.30, -0.219, 0.51), tip: (0.10, 0.92, 0.25), edge: (-0.60, 0.0, 0.80)),
-            sits: (at: (-0.06, 0.085, -0.04), turn: (0.0, 50.0, 0.0), size: 0.20)),
+            sits: (at: (-0.062, 0.085, -0.045), turn: (0.0, -14.0, 0.0), size: 0.18)),
     ],
     // A block rides on the open palm.
     cube: (tag: "cube", fingers: Hold, rest: (at: (0.29, -0.235, 0.54), tip: (0.92, -0.10, -0.30), edge: (-0.30, 0.10, 0.92)),
@@ -365,7 +365,7 @@
         )),
     // Anything else is held between finger and thumb.
     sprite: (tag: "sprite", fingers: Pinch, rest: (at: (0.32, -0.225, 0.50), tip: (0.30, 0.86, 0.30), edge: (-0.55, 0.0, 0.85)),
-        sits: (at: (-0.070, 0.115, -0.045), turn: (0.0, 52.0, 0.0), size: 0.24)),
+        sits: (at: (-0.070, 0.115, -0.045), turn: (0.0, -10.0, 0.0), size: 0.24)),
     // Bare hands: a right, a left, and a heavier right.
     bare: (tag: "bare", fingers: Loose, clench: Fist,
         rest: (at: (0.21, -0.215, 0.56), tip: (-0.62, 0.76, 0.18), edge: (-0.42, -0.20, 0.88)),

@@ -42,9 +42,9 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
     } else if in.kind.x < 1.5 {
         let shut = 1.0 - age;
         let q = abs(p);
-        let points = min(q.x + q.y * 7.0, q.y + q.x * 7.0);
+        let points = min(q.x + q.y * 12.0, (q.y + q.x * 12.0) * 1.35);
         let small = (abs(p.x + p.y) + abs(p.x - p.y) * 6.0);
-        if points < 0.95 * shut || length(p) < 0.20 * shut {
+        if points < 0.95 * shut || length(p) < 0.13 * shut {
             strength = select(0.6, 1.0, points < 0.6 * shut);
         }
         if min(small, abs(p.x - p.y) + abs(p.x + p.y) * 6.0) < 0.55 * shut {

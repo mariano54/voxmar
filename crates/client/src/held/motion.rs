@@ -27,6 +27,8 @@ pub struct Doing {
     pub swung: Option<Swung>,
     /// Whether the swing meets a creature, and the server has yet to answer for it.
     pub meets: bool,
+    /// The server's word on the blow came this frame.
+    pub answered: bool,
     /// The swing under way was cancelled (the guard, a dodge).
     pub cancelled: bool,
     /// A dodge began this frame, to the right (1) or the left (-1).
@@ -349,6 +351,10 @@ impl Motion {
         }
         if let Some(p) = &mut self.playing {
             let clip = p.which.clip(moves);
+            // Its blow told before it is shown (a slow frame here): shown now, not after.
+            if doing.answered && p.which != Which::Dig {
+                p.t = p.t.max(p.connect);
+            }
             let into = p.t - p.connect;
             // A blow drags through what it meets until the server has answered for it.
             let slowed = if doing.meets && p.which != Which::Dig && (0.0..body.bite_seconds).contains(&into) { body.bite } else { 1.0 };

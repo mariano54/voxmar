@@ -280,6 +280,10 @@ fn show(
         seen.awaited = (target.creature.is_some() && weapon.style.is_melee()).then_some(fighting.struck_count);
         seen.flourish = swung.is_some_and(|s| s.flourish);
     }
+    let answered = swung.is_none() && seen.awaited.is_some_and(|awaited| awaited != fighting.struck_count);
+    if answered {
+        seen.awaited = None;
+    }
     let cancelled = fighting.cancels != seen.cancels;
     seen.cancels = fighting.cancels;
 
@@ -297,14 +301,15 @@ fn show(
     };
     let locked = ui.cursor_locked;
     let at_block = target.hit.is_some() || target.block_hit.is_some() || target.breaking.is_some();
-    let digging = locked && at_block && mouse.pressed(MouseButton::Left) && target.creature.is_none() && seen.awaited.is_none_or(|_| target.breaking.is_some());
+    let digging = locked && at_block && mouse.pressed(MouseButton::Left) && target.creature.is_none();
     let two_handed = combat.class_of(&weapon).is_some_and(|class| class.two_handed) && item.is_some();
     let worn = player.inventory.worn[Slot::Shield.index()].map(|s| s.item).filter(|_| !two_handed);
     let doing = Doing {
         digging,
         tap: target.next_tap(),
         swung,
-        meets: seen.awaited == Some(fighting.struck_count),
+        meets: seen.awaited.is_some(),
+        answered,
         cancelled,
         dodged: motion.dodge_began(fighting.dash.map(|(dir, ..)| dir), player.rotation() * Vec3::X),
         flinched: motion.flinch_began(fighting.hurt_count, fighting.hurt.iter().rev().map(|&(_, damage, defended, _)| (damage, defended))),
