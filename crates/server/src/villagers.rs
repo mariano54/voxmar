@@ -96,6 +96,11 @@ struct Recovery {
 }
 
 impl Villagers {
+    /// The settlement one of its people belongs to.
+    pub(crate) fn town_of(&self, id: u32) -> Option<u64> {
+        self.by_creature.get(&id).map(|&(town, _)| town)
+    }
+
     fn remember_town(&mut self, info: SettlementInfo, margin: i32) {
         let mut town = Town::new(info, margin);
         for (i, person) in town.people.iter_mut().enumerate() {
@@ -994,15 +999,34 @@ impl Server {
         self.bark(id, Bark::Alarm);
     }
 
-    /// The trade creature `id` offers today, if they are one of a settlement's people who
-    /// keeps a market stall and stands at it at work (within a block of its lot): one of
-    /// their kind's trades (`CreatureDef::trades`), by the day and who they are.
+    /// Tells `player` what creature `id` trades today, if they are at their work: what they want
+    /// and give, or that the player has had their barter today.
+    pub(crate) fn offer(&self, player: voxmar_protocol::PlayerId, id: u32) {
+        use voxmar_engine::lang::Words;
+        let (Some(trade), Some(p)) = (self.trade_today(id), self.players.get(&player)) else { return };
+        let text = if self.traded_today(player) && !self.for_coin(trade) {
+            Words::key("inspect.traded")
+        } else {
+            let item = |&(item, count): &(voxmar_engine::block::BlockId, u8)| Words::key("inspect.trade_item").with("count", Words::text(count)).with("item", Words::Block(self.content.blocks.def(item).name.clone()));
+            Words::key("inspect.trade").with("wants", item(&trade.wants)).with("gives", Words::List(trade.gives.iter().map(item).collect()))
+        };
+        p.connection.send(voxmar_protocol::ServerMessage::Chat { kind: voxmar_protocol::ChatKind::Info, text });
+    }
+
+    /// Whether a trade is a sale, for coins: open to anyone with the coins, any time.
+    fn for_coin(&self, trade: &voxmar_engine::creature::Trade) -> bool {
+        self.content.blocks.def(trade.wants.0).has_tag("coin")
+    }
+
+    /// The trade creature `id` offers today, if they are one of a settlement's people at their
+    /// work with something to trade (within a block of its lot: a stall, a bakery, a forge): one
+    /// of their kind's trades (`CreatureDef::trades`), by the day and who they are.
     pub(crate) fn trade_today(&self, id: u32) -> Option<&voxmar_engine::creature::Trade> {
         let &(town, i) = self.villagers.by_creature.get(&id)?;
         let t = &self.villagers.towns[&town];
         let resident = &t.info.people[i];
         let stall = &t.info.buildings[resident.work?];
-        if resident.guard || !is(stall, "stall") || t.people[i].trip.as_ref().is_none_or(|trip| trip.place != Place::Work) {
+        if resident.guard || t.people[i].trip.as_ref().is_none_or(|trip| trip.place != Place::Work) {
             return None;
         }
         let c = self.creatures.live.get(&id)?;
@@ -1021,7 +1045,8 @@ impl Server {
     }
 
     /// `base:trade`: the player trades what they hold with creature `id` at their stall,
-    /// today's want for what they give (`trade_today`), once a day; refused, with why,
+    /// today's want for what they give (`trade_today`), once a day, or as often as they like
+    /// for coins (`for_coin`); refused, with why,
     /// away from the stall, with the wrong thing or too few in hand, or traded today at any
     /// stall (`Player::traded_on`, saved with the player, so no reload or town let go
     /// trades again).
@@ -1034,7 +1059,8 @@ impl Server {
             return;
         };
         let today = days(self.day) as u64;
-        if self.traded_today(player) {
+        let sale = self.for_coin(&trade);
+        if !sale && self.traded_today(player) {
             self.refuse(player, Words::key("trade.done_today"));
             return;
         }
@@ -1055,9 +1081,11 @@ impl Server {
             }
         }
         p.changed(voxmar_engine::traits::INVENTORY);
-        p.traded_on = Some(today);
+        if !sale {
+            p.traded_on = Some(today);
+        }
         if let (Some(p), Some(who)) = (self.players.get(&player), self.speaker_name(id)) {
-            p.connection.send(voxmar_protocol::ServerMessage::Chat { kind: voxmar_protocol::ChatKind::Chat, text: Words::key("wander.said").with("who", who).with("text", Words::key("trade.thanks")) });
+            p.connection.send(voxmar_protocol::ServerMessage::Chat { kind: voxmar_protocol::ChatKind::Chat, text: Words::key("wander.said").with("who", who).with("text", Words::key(if sale { "trade.sold" } else { "trade.thanks" })) });
         }
         self.bark(id, Bark::Content);
     }
@@ -2648,6 +2676,58 @@ mod tests {
         id
     }
 
+    /// A stranger is fed by the first they talk to in a town, then told what each calling knows,
+    /// each once: again only the greeting, and nothing more from another of the same calling,
+    /// nor after coming back.
+    #[test]
+    fn a_stranger_is_fed_once_in_a_town_and_told_what_each_calling_knows() {
+        let mut server = fixture("base:smith", 2);
+        player(&mut server);
+        let (bread, edge) = (server.content.blocks.expect("base:bread"), server.content.effects.find("base:keen_edge").unwrap());
+        let ids = [0, 1].map(|i| {
+            server.bring_out(1, i);
+            server.villagers.towns[&1].people[i].creature.expect("out")
+        });
+        let carried = |server: &Server| server.players[&1].inventory.count(bread);
+        let keen = |server: &Server| server.players[&1].timed_effects.iter().any(|&(effect, _)| effect == edge);
+        assert!(server.talk_to(1, ids[0]));
+        assert_eq!((carried(&server), keen(&server)), (2, false), "first a stranger's bread");
+        assert!(server.talk_to(1, ids[1]));
+        assert_eq!((carried(&server), keen(&server)), (2, true), "then what a smith does for one");
+        server.players.get_mut(&1).unwrap().timed_effects.clear();
+        for id in ids.into_iter().cycle().take(6) {
+            assert!(server.talk_to(1, id), "they always answer");
+        }
+        assert_eq!((carried(&server), keen(&server)), (2, false), "given twice in a town");
+        assert_eq!(server.players[&1].tallies.get("met:base:town_welcome"), Some(&1));
+        // Not a creature of the wild, nor anyone's sheep.
+        assert!(!server.talk_to(1, 9999));
+    }
+
+    /// One at their work sells for coins held out, as often as they are held out, and the
+    /// barter at the stalls is still to be had that day.
+    #[test]
+    fn a_craftsman_at_work_sells_for_coins() {
+        let mut server = fixture("base:baker", 1);
+        player(&mut server);
+        let id = at_their_stall(&mut server);
+        let coin = server.content.blocks.expect("base:gold_coin");
+        let trade = server.trade_today(id).cloned().expect("nothing for sale");
+        assert_eq!(trade.wants.0, coin);
+        let p = server.players.get_mut(&1).unwrap();
+        p.inventory.add(coin, trade.wants.1 * 2);
+        p.selected = (0..9).find(|&s| p.inventory.get(s).is_some_and(|s| s.item == coin)).unwrap();
+        let (goods, count) = trade.gives[0];
+        for times in 1..=2u32 {
+            server.trade(1, id);
+            assert_eq!(server.players[&1].inventory.count(goods), u32::from(count) * times);
+        }
+        assert_eq!(server.players[&1].inventory.count(coin), 0);
+        server.trade(1, id);
+        assert_eq!(server.players[&1].inventory.count(goods), u32::from(count) * 2, "sold for nothing");
+        assert!(!server.traded_today(1), "a purchase spent the day's barter");
+    }
+
     /// One keeping a market stall trades at it, one of their kind's trades a day (by the day
     /// and who they are): the player's held want for what they give, once a day each player.
     /// Away from their stall, or with the wrong thing in hand, there is no trade.
@@ -2769,7 +2849,8 @@ mod tests {
 
     /// Every stall trade wants something the first two ages teach a player to make (a Craft,
     /// Cook or Pick goal of a nomad or farm quest names it), and gives nothing any quest asks
-    /// a player to hold or hand over (a Have or Offered goal), so a trade skips no lesson.
+    /// a player to hold or hand over (a Have or Offered goal), so a trade skips no lesson. What
+    /// is sold for coins may be what a side path asks for, never the main line or its fuel.
     #[test]
     fn stall_trades_and_treats_are_what_the_first_ages_teach_and_skip_no_lesson() {
         use voxmar_engine::quest::Goal;
@@ -2785,14 +2866,17 @@ mod tests {
         let goals = |early: bool| content.quests.iter().filter(move |q| !early || q.age == "nomad" || q.age == "farm").flat_map(|q| q.tasks.iter().flatten());
         let taught: Vec<BlockId> = goals(true).filter(|g| matches!(g, Goal::Craft(..) | Goal::Cook(..) | Goal::CookAt(..) | Goal::Pick(..))).filter_map(Goal::item).flat_map(named).collect();
         let asked: Vec<BlockId> = goals(false).filter(|g| matches!(g, Goal::Have(..) | Goal::Offered(..))).filter_map(Goal::item).flat_map(named).collect();
+        let line: Vec<BlockId> = content.quests.iter().filter(|q| q.branch == "main" || q.branch == "fuel").flat_map(|q| q.tasks.iter().flatten()).filter(|g| matches!(g, Goal::Have(..) | Goal::Offered(..))).filter_map(Goal::item).flat_map(named).collect();
         let mut trades = 0;
         for (_, species) in content.creatures.iter() {
             for trade in &species.trades {
                 trades += 1;
                 let want = &blocks.def(trade.wants.0).name;
-                assert!(taught.contains(&trade.wants.0), "{} wants {want}, which no nomad or farm quest teaches a player to make", species.def.name);
+                // For coins, anything; a barter teaches what the first ages do.
+                let sale = blocks.def(trade.wants.0).has_tag("coin");
+                assert!(sale || taught.contains(&trade.wants.0), "{} wants {want}, which no nomad or farm quest teaches a player to make", species.def.name);
                 for &(item, _) in &trade.gives {
-                    assert!(!asked.contains(&item), "{} gives {} for {want}, which a quest asks a player to hold or hand over", species.def.name, blocks.def(item).name);
+                    assert!(!if sale { &line } else { &asked }.contains(&item), "{} gives {} for {want}, which a quest asks a player to hold or hand over", species.def.name, blocks.def(item).name);
                 }
             }
         }

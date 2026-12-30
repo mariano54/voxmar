@@ -248,6 +248,20 @@ pub struct EventDef {
     /// Seconds it lasts at most; it ends sooner when it has gone by.
     #[serde(default = "lifetime")]
     pub lifetime: f32,
+    /// No party at all, but what a settlement's people say and give to one who talks to them
+    /// (server's `townsfolk`): the leader's meeting, each line `once: Player` said once to a
+    /// player in a town. Of `weight` 0.
+    #[serde(default)]
+    pub townsfolk: Option<Speaks>,
+}
+
+/// Which of a settlement's people say an event's lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum Speaks {
+    /// Those of the leader's species.
+    Kind,
+    /// Whoever is asked first, before what is their own to say.
+    Anyone,
 }
 
 /// A show a `Camp` party puts on while it stays: a player who watches it, within `near`
@@ -700,6 +714,10 @@ pub enum Reward {
     /// Tells the player which way, and about how far, the nearest party of this kind is,
     /// within so many blocks of the speaker (16 to 256). Said only when one is.
     Toward(String, f32),
+    /// Tells the player which way, and about how far, the nearest lair of this boss lies
+    /// (lairs.ron), within so many blocks of the speaker (64 to 3000), by the world's own plan.
+    /// Said only when there is one.
+    Lair(String, f32),
 }
 
 /// A kind of event with its names resolved.
@@ -804,6 +822,8 @@ pub enum ResolvedReward {
     Spar(f32, f32),
     /// The full name of a kind of party, and how far to look for one.
     Toward(String, f32),
+    /// The full name of a boss, and how far to look for its lair.
+    Lair(String, f32),
 }
 
 /// A block name or a `tag:` selector, resolved: what a `seek` or a `Point` looks for.
@@ -861,6 +881,9 @@ fn resolve_reward_in(
         Reward::Toward(_, reach) if !(16.0..=256.0).contains(reach) => return Err(format!("tells of a party within {reach} blocks: 16 to 256")),
         // The kind is checked once every event is read, by `WanderRegistry::new`.
         Reward::Toward(event, reach) => ResolvedReward::Toward(event.clone(), *reach),
+        Reward::Lair(_, reach) if !(64.0..=3000.0).contains(reach) => return Err(format!("tells of a lair within {reach} blocks: 64 to 3000")),
+        // As a party's kind is.
+        Reward::Lair(boss, reach) => ResolvedReward::Lair(boss.clone(), *reach),
         // The group is checked against the cast, and the station against the recipes, by the caller.
         Reward::Hand(group) => ResolvedReward::Hand(*group),
         Reward::Cook(_, most, keep) if *most == 0 || keep >= most => return Err(format!("cooks up to {most} and keeps {keep}: it must give some back")),
@@ -870,7 +893,7 @@ fn resolve_reward_in(
             choices
                 .iter()
                 .map(|choice| match choice {
-                    Reward::Item(..) | Reward::Xp(..) | Reward::Effect(..) | Reward::Heal(_) | Reward::Point(..) | Reward::Town(_) | Reward::Toward(..) => resolve_reward_in(choice, namespace, blocks, skills, effects, false, weather),
+                    Reward::Item(..) | Reward::Xp(..) | Reward::Effect(..) | Reward::Heal(_) | Reward::Point(..) | Reward::Town(_) | Reward::Toward(..) | Reward::Lair(..) => resolve_reward_in(choice, namespace, blocks, skills, effects, false, weather),
                     _ => Err("`OneOf` picks among items, experience, effects, healing, `Point`s, `Town`s and `Toward`s".into()),
                 })
                 .collect::<Result<_, _>>()?,
@@ -901,6 +924,7 @@ fn qualify_reward(reward: &mut Reward, qualify: &impl Fn(&mut String)) {
         Reward::Effect(effect, _) => qualify(effect),
         Reward::OneOf(choices) => choices.iter_mut().for_each(|c| qualify_reward(c, qualify)),
         Reward::Toward(event, _) => qualify(event),
+        Reward::Lair(boss, _) => qualify(boss),
         _ => {}
     }
 }
@@ -1294,7 +1318,7 @@ impl WanderRegistry {
                     return Err(error(format!("a show is watched from 2 to 16 blocks for 3 to 120 seconds and gives something, not {} blocks for {} s", def_show.near, def_show.seconds)));
                 }
                 for reward in &def_show.gives {
-                    if matches!(reward, Reward::Free | Reward::Anger | Reward::Befriend | Reward::Leave | Reward::Hand(_) | Reward::Cook(..) | Reward::Spar(..) | Reward::Point(..) | Reward::Town(_) | Reward::Toward(..) | Reward::OneOf(_)) {
+                    if matches!(reward, Reward::Free | Reward::Anger | Reward::Befriend | Reward::Leave | Reward::Hand(_) | Reward::Cook(..) | Reward::Spar(..) | Reward::Point(..) | Reward::Town(_) | Reward::Toward(..) | Reward::Lair(..) | Reward::OneOf(_)) {
                         return Err(error("a show gives items, experience, effects or healing only".into()));
                     }
                     show.push(resolve_reward(reward, namespace, blocks, skills, effects, false).map_err(|why| error(format!("show: {why}")))?);
@@ -1465,6 +1489,30 @@ impl WanderRegistry {
             if let Some(name) = named.iter().find(|name| !registry.by_name.contains_key(*name)) {
                 return Err(error(format!("tells of `{name}`, which is no event")));
             }
+            for reward in event.meetings.iter().flat_map(|m| m.lines.iter()).flat_map(|l| l.gives.iter()) {
+                if let ResolvedReward::Lair(boss, _) = reward
+                    && !creatures.id(boss).is_some_and(|id| creatures.get(id).def.boss)
+                {
+                    return Err(error(format!("tells of the lair of `{boss}`, which is no boss")));
+                }
+            }
+            if let Some(speaks) = event.def.townsfolk {
+                let speaker = event.groups[0].0;
+                if event.def.weight != 0.0 || event.def.cast.len() != 1 || event.def.halt.is_some() || event.meeting(0).is_none() {
+                    return Err(error("`townsfolk` are one speaker with a meeting, of `weight` 0, with no `halt`".into()));
+                }
+                if creatures.get(speaker).def.kind != Kind::Villager || registry.events.iter().filter(|e| e.def.townsfolk == Some(speaks) && (speaks == Speaks::Anyone || e.groups[0].0 == speaker)).count() > 1 {
+                    return Err(error("`townsfolk` speak for a kind of villager, one event each".into()));
+                }
+                let here = |reward: &ResolvedReward| {
+                    use ResolvedReward::*;
+                    matches!(reward, Item(..) | Xp(..) | Effect(..) | Heal(_) | Point(..) | Town(_) | Toward(..) | Lair(..) | Prayer(_) | OneOf(_))
+                };
+                let needs = |need: &ResolvedNeed| !matches!(need, ResolvedNeed::When(_) | ResolvedNeed::Struck(_));
+                if let Some(line) = event.meetings[0].lines.iter().find(|l| !l.gives.iter().all(here) || !l.needs.iter().all(needs) || !l.asks.is_empty() || l.once == Once::Party) {
+                    return Err(error(format!("line `{}`: townsfolk give items, experience, effects, healing, prayer or directions, to anyone or once to each, and are of no party", line.name)));
+                }
+            }
         }
         Ok(registry)
     }
@@ -1501,6 +1549,13 @@ impl WanderRegistry {
 
     pub fn iter(&self) -> impl Iterator<Item = (usize, &Event)> {
         self.events.iter().enumerate()
+    }
+
+    /// What a settlement's people of `species` say to one who talks to them: what anyone there
+    /// may, then their own.
+    pub fn townsfolk(&self, species: CreatureId) -> impl Iterator<Item = &Event> {
+        let of = move |speaks: Speaks| move |e: &&Event| e.def.townsfolk == Some(speaks) && (speaks == Speaks::Anyone || e.groups[0].0 == species);
+        self.events.iter().filter(of(Speaks::Anyone)).chain(self.events.iter().filter(of(Speaks::Kind)))
     }
 }
 

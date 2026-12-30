@@ -1821,6 +1821,7 @@ impl Server {
         let mut journal: Vec<_> = Self::page_of(&species.def).map(|page| (page, species.def.name.clone(), 1)).into_iter().collect();
         journal.extend(found.iter().map(|&(item, count)| (voxmar_engine::journal::Page::Collection, self.content.blocks.def(item).name.clone(), count as u32)));
         // Its loot comes out once its body has fallen, never from an animal still standing.
+        let fallen = species.def.fallen.clone().map(|fallen| (fallen, species.def.name.clone(), creature.body.position));
         let due = self.tick + (species.def.death.drops_after() * TICKS_PER_SECOND as f32).round() as u64;
         // And what it was making off with, if anything.
         let stolen = creature.carrying.map(|stack| (stack.item, stack.count));
@@ -1840,6 +1841,9 @@ impl Server {
             for (page, name, times) in journal {
                 self.discover(player, page, &name, times);
             }
+        }
+        if let Some((fallen, name, at)) = fallen {
+            self.boss_fell(&fallen, &name, at);
         }
     }
 

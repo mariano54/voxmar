@@ -30,14 +30,17 @@ impl Plugin for TipsPlugin {
 /// A tip stays at least this long, however soon its moment passes, and at most this long
 /// while it lasts.
 const LEAST: f32 = 6.0;
-const MOST: f32 = 25.0;
+const MOST: f32 = 14.0;
 /// Seconds after one tip goes before another may come.
 const APART: f32 = 90.0;
+/// Seconds into a game with no quest done before the book is pointed out: the tracker names its
+/// key all along, so only to one who has not found their way.
+const LOST: f32 = 150.0;
 /// How wide a tip's words may run.
 const WIDTH: f32 = 150.0 * PX;
 
 /// Every tip, by name: its words are `tip.<name>`.
-pub const TIPS: [&str; 12] = ["quests", "fight", "inventory", "recipes", "character", "effect", "seed", "food", "creature", "level", "table", "catalogue"];
+pub const TIPS: [&str; 8] = ["quests", "fight", "inventory", "recipes", "seed", "food", "creature", "catalogue"];
 
 /// The tip showing, since when and whether its moment still lasts; when the last went; and
 /// each mechanic's moment as last seen, to tell when one begins.
@@ -47,8 +50,8 @@ pub struct Tips {
     lasting: bool,
     gone_at: Option<f32>,
     met: Vec<(&'static str, bool)>,
-    /// Skill levels as last seen, to see one go up.
-    levels: Option<Vec<u8>>,
+    /// When the game began, as first looked at.
+    began: Option<f32>,
 }
 
 impl Tips {
@@ -106,26 +109,19 @@ fn notice(
 ) {
     let content = &launch.content;
     let held = player.inventory.get(player.selected).map(|stack| stack.item);
-    let levels: Vec<u8> = content.skills.ids().map(|id| content.skills.level(player.skills.xp(id))).collect();
-    let levelled = player.skills_known && tips.levels.as_ref().is_some_and(|before| before.iter().zip(&levels).any(|(was, is)| is > was));
-    if player.skills_known {
-        tips.levels = Some(levels);
-    }
+    let began = *tips.began.get_or_insert(time.elapsed_secs());
+    let lost = time.elapsed_secs() - began > LOST && !player.quests.is_empty() && player.quests.iter().all(|quest| !quest.done);
     let since = time.elapsed_secs_f64();
-    let met: [(&'static str, bool); 12] = [
-        // The first thing a new player needs: where the quests are. It lasts until the book opens.
-        ("quests", player.skills_known && !ui.quests_open),
+    let met: [(&'static str, bool); 8] = [
+        // Where the quests are. It lasts until the book opens.
+        ("quests", lost && !ui.quests_open),
         // A creature's blow just came at them: how not to take the next.
         ("fight", fighting.hurt.iter().any(|&(.., at)| since - at < 4.0)),
         ("inventory", ui.inventory_open),
         ("recipes", ui.inventory_open && hovered.0.is_some()),
-        ("character", ui.character_open),
-        ("effect", !player.vitals.effects.is_empty() && player.vitals_at > 0.0),
         ("seed", held.is_some_and(|item| content.crops.planted_by(item).is_some())),
         ("food", held.is_some_and(|item| content.blocks.def(item).tags.iter().any(|tag| tag == "edible"))),
         ("creature", target.creature.is_some()),
-        ("level", levelled),
-        ("table", player.station.is_some()),
         ("catalogue", ui.inventory_open && player.allow_flight),
     ];
     let now = time.elapsed_secs();

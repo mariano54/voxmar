@@ -11,6 +11,8 @@
             modifiers: (speed: 1.1)),
         (name: "heartwood", kind: Buff, title: "Heartwood", description: "The Rootmother's heartroot: room for a fifth more health, and you heal a quarter faster.",
             modifiers: (max_health_share: 1.2, heal: 1.25)),
+        (name: "triumph", kind: Buff, title: "Triumph", description: "You brought down something great: you heal twice as fast, and every skill learns a tenth more.",
+            modifiers: (heal: 2.0, xp: 1.1)),
         (name: "sustained", kind: Buff, title: "Sustained", description: "Bread and roots: you heal by yourself a quarter faster.",
             modifiers: (heal: 1.25)),
         (name: "refreshed", kind: Buff, title: "Refreshed", description: "Fresh fruit: a spring in your step.",

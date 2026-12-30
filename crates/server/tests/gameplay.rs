@@ -10712,6 +10712,18 @@ fn first_fights_measured() {
 /// of, to the side, and every other plain one met with the guard. For each: how long the kill took
 /// and how much of it was spent chasing, the health left (or a death), and the blows that
 /// came back. Run by hand (`--ignored --nocapture`); it fights on the clock, so a loaded
+/// Gives the player `piece` of armour and puts it on.
+fn wear(client: &mut Client, piece: &str) {
+    use voxmar_engine::inventory::{SLOTS, WORN, worn_slot};
+    client.ok(&format!("/give {piece} 1"));
+    let item = client.content.blocks.id(&format!("base:{piece}")).unwrap();
+    client.pump_until(|c| (0..SLOTS).any(|s| c.inventory.get(s).is_some_and(|s| s.item == item)));
+    let from = (0..SLOTS).find(|&s| client.inventory.get(s).is_some_and(|s| s.item == item)).unwrap();
+    let to = worn_slot(item).unwrap();
+    client.propose("core:transfer", ActionTarget::Slots { from: from as u8, to: (WORN + to) as u8, count: 1 });
+    client.pump_until(|c| c.inventory.worn[to].is_some_and(|s| s.item == item));
+}
+
 /// machine stretches it.
 #[test]
 #[ignore = "a measurement, printed: run by hand"]
@@ -10723,7 +10735,9 @@ fn first_age_fights_balanced() {
     type Run = (bool, bool, f32, f32, usize, u32, f32);
     let only = std::env::var("FIGHT_ONLY").ok();
     let runs: u32 = std::env::var("FIGHT_RUNS").ok().and_then(|r| r.parse().ok()).unwrap_or(3);
-    let weapon = std::env::var("FIGHT_WEAPON").unwrap_or_else(|_| "stone_sword".into());
+    let weapon = std::env::var("FIGHT_WEAPON").ok();
+    // Whether the Rootmother is met with a fire lit by her.
+    let fire = std::env::var("FIGHT_FIRE").as_deref() != Ok("0");
     #[derive(Clone, Copy, PartialEq)]
     enum Mode {
         Open,
@@ -10736,8 +10750,16 @@ fn first_age_fights_balanced() {
         Ok("2") => vec![Mode::Reading],
         _ => vec![Mode::Open, Mode::Guarding, Mode::Reading],
     };
+    // A boss is met by the player its quest is for: levels, the weapon in hand and what is worn.
+    let ready = |name: &str| -> (&[&str], &str, &[&str]) {
+        match name {
+            "old_tusk" => (&["attack 5", "defence 4", "hitpoints 12"], "flint_spear", &[]),
+            "rootmother" => (&["attack 12", "defence 10", "hitpoints 15"], "copper_sword", &["hide_hood", "hide_tunic", "hide_trousers", "hide_boots"]),
+            _ => (&[], "stone_sword", &[]),
+        }
+    };
     let mut lines = Vec::new();
-    for name in ["wild_boar", "badger", "fox", "aurochs", "wolf", "brown_bear", "scarred_wolf", "bristleback", "brood_crawler", "hollow_warden"].into_iter().filter(|n| only.as_deref().is_none_or(|o| o.split(',').any(|o| o == *n))) {
+    for name in ["wild_boar", "badger", "fox", "aurochs", "wolf", "brown_bear", "scarred_wolf", "bristleback", "brood_crawler", "hollow_warden", "old_tusk", "rootmother"].into_iter().filter(|n| only.as_deref().is_none_or(|o| o.split(',').any(|o| o == *n))) {
         for &mode in &modes {
             let guarding = mode != Mode::Open;
             let named = match mode { Mode::Open => "open", Mode::Guarding => "guarding", Mode::Reading => "reading" };
@@ -10745,7 +10767,14 @@ fn first_age_fights_balanced() {
             for run in 0..runs {
                 let mut client = Client::join();
                 client.ok("/gamemode survival");
-                client.pump_until(|c| c.max_health > 0 && c.health == c.max_health);
+                let (levels, own, worn) = ready(name);
+                for level in levels {
+                    client.ok(&format!("/skill {level}"));
+                }
+                // Their health grown to their Hitpoints, two a level.
+                let whole = levels.iter().find_map(|l| l.strip_prefix("hitpoints ")).map_or(1, |l| l.parse::<u8>().unwrap() * 2);
+                client.pump_until(|c| c.max_health >= whole && c.health == c.max_health);
+                let weapon = weapon.as_deref().unwrap_or(own);
                 let species = client.content.creatures.find(name).unwrap();
                 let def = client.content.creatures.get(species).def.clone();
                 let feel = client.content.combat.feel;
@@ -10761,6 +10790,16 @@ fn first_age_fights_balanced() {
                 client.ok(&format!("/give {weapon} 1"));
                 client.pump_until(|c| (0..voxmar_engine::inventory::HOTBAR_SLOTS).any(|s| c.inventory.get(s).is_some_and(|s| s.item == item)));
                 let slot = (0..voxmar_engine::inventory::HOTBAR_SLOTS).find(|&s| client.inventory.get(s).is_some_and(|s| s.item == item)).unwrap();
+                for piece in worn {
+                    wear(&mut client, piece);
+                }
+                if name == "rootmother" && fire {
+                    // Four of them, so one burns within her reach of it wherever she stands.
+                    for at in ["~3 ~ ~3", "~-3 ~ ~3", "~3 ~ ~6", "~-3 ~ ~6", "~3 ~ ~", "~-3 ~ ~"] {
+                        client.ok(&format!("/setblock {at} campfire"));
+                    }
+                }
+                let braces = client.content.combat.guard(&client.content.combat.wielded(Some(item), |_| 1)).is_some_and(|g| g.brace);
                 client.drain();
                 // Each run a few ticks later than the last: the server's rolls go by its tick.
                 client.after_server_ticks(7 * u64::from(run));
@@ -10785,9 +10824,9 @@ fn first_age_fights_balanced() {
                 let mut guard: Option<(Instant, Instant)> = None;
                 let mut up = false;
                 // The dash waited for and the dash under way: when, and which way; and heavy blows so far.
-                let (mut dodge_at, mut dash, mut heavies) = (None::<Instant>, None::<(Instant, Vec3)>, 0u32);
+                let (mut dodge_at, mut dash, mut heavies, mut plain) = (None::<Instant>, None::<(Instant, Vec3)>, 0u32, 0u32);
                 let mut leaving = None::<Instant>;
-                while client.creatures.contains_key(&id) && client.died == died_before && start.elapsed() < Duration::from_secs(120) {
+                while client.creatures.contains_key(&id) && client.died == died_before && start.elapsed() < Duration::from_secs(if def.boss { 240 } else { 120 }) {
                     let now = Instant::now();
                     let dt = (now - last).as_secs_f32().min(0.1);
                     last = now;
@@ -10834,12 +10873,16 @@ fn first_age_fights_balanced() {
                         let w = attack.and_then(|a| a.windup).unwrap_or(feel.creature_windup);
                         let heavy = attack.is_some_and(|a| a.heavy);
                         heavies += u32::from(heavy);
-                        if mode == Mode::Reading && heavy {
+                        plain += u32::from(!heavy);
+                        // Run onto a braced point: the spear up as it sets off, till it has come.
+                        if let Some(charge) = attack.and_then(|a| a.charge).filter(|_| braces && mode != Mode::Open && heavies % 4 != 3) {
+                            guard = Some((since + Duration::from_secs_f32((w - 0.2).max(0.0)), since + Duration::from_secs_f32(w + charge.seconds())));
+                        } else if mode == Mode::Reading && heavy {
                             // Late in the wind-up, its aim locked; one in four missed.
                             if heavies % 4 != 3 {
                                 dodge_at = Some(since + Duration::from_secs_f32(w - 0.12));
                             }
-                        } else if guarding && tells % 2 == 1 {
+                        } else if guarding && (if heavy { tells } else { plain }) % 2 == 1 {
                             guard = Some((since + Duration::from_secs_f32((w - 0.1).max(0.0)), since + Duration::from_secs_f32(w + 0.25)));
                         }
                     }

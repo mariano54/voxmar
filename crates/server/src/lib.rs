@@ -57,6 +57,7 @@ mod villagers;
 mod wandering;
 mod weather;
 mod tool_wear;
+mod townsfolk;
 mod wear;
 
 use std::collections::VecDeque;
@@ -1107,14 +1108,15 @@ impl Server {
         let (land, spawn, world, blocks) = (&self.overworld, self.spawn, &self.world, &self.content.blocks);
         // Ground, trunks and leaves; grass and flowers are looked over.
         let stands = |p: IVec3| world.block(p).is_some_and(|b| blocks.info(b).solid);
-        *self.spawn_view.get_or_insert_with(|| spawn_kit::view(land, spawn, stands))
+        let kit = spawn_kit::SpawnKit::load(&self.content.files, blocks).expect("checked by load_content");
+        *self.spawn_view.get_or_insert_with(|| spawn_kit::view(land, spawn, stands, |ahead| kit.in_view(land, spawn, ahead)))
     }
 
     /// Sets the spawn kit's camp down ahead of the spawn, on the first site that takes all of
     /// it, and fills its chest. None fit, and there is none: it is a gift, not a need.
     fn leave_camp(&mut self, kit: &spawn_kit::SpawnKit, ahead: Vec3) {
         let today = wear::day(self.day);
-        for middle in kit.camp_sites(&self.overworld, self.spawn, ahead).into_iter().take(20) {
+        for middle in kit.camp_sites(&self.overworld, self.spawn, ahead) {
             let corners = [(-3, -3), (3, -3), (-3, 3), (3, 3)].map(|(x, z)| ColumnPos::of_block(IVec3::new(middle.x + x, 0, middle.y + z)));
             for pos in corners {
                 if !self.world.contains(pos) {

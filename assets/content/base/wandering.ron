@@ -141,6 +141,7 @@
             script: Camp(near: 12.0, stay: (170.0, 210.0), mill: 2.0, away: 60.0),
             meetings: [(who: 0, greets: 2, lines: [
                 (name: "share", gives: [Item("coal_ore", (1, 1)), Item("bread", (1, 1))], once: Player),
+                (name: "town", gives: [Town(1000.0)], once: Player),
             ])],
         ),
         // A tinker's camp: a trader, a helper or two and a dog, resting a while by the road.
@@ -1511,6 +1512,108 @@
             daylight: (0.0, 0.35), needs: (days: 3.0, home: Some(true), near_home: Some(40.0), home_is: Some("cosy")),
             cast: [(species: "hedgehog")],
             script: Camp(near: 8.0, stay: (400.0, 600.0), mill: 3.0, away: 60.0),
+        ),
+        // The people of settlements, talked to in their town (`townsfolk`, server's
+        // townsfolk.rs): no parties. Each line `once: Player` is said, and given, once to a
+        // player in each town. First, whoever is asked: a stranger's bread.
+        (
+            name: "town_welcome", weight: 0.0, townsfolk: Some(Anyone), cast: [(species: "villager")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, lines: [
+                (name: "welcome", gives: [Item("bread", (2, 2)), Effect("sustained", 600.0)], once: Player),
+            ])],
+        ),
+        (
+            name: "folk_villager", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "villager")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, greets: 3, lines: [
+                (name: "news", gives: [Town(1000.0)], once: Player),
+            ])],
+        ),
+        (
+            name: "folk_farmer", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "farmer")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, greets: 2, lines: [
+                (name: "seeds", gives: [Item("cabbage_seeds", (2, 3))], once: Player),
+            ])],
+        ),
+        (
+            name: "folk_herder", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "herder")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, greets: 2, lines: [
+                (name: "tusk", gives: [Xp("hunter", 10.0)], once: Player),
+            ])],
+        ),
+        (
+            name: "folk_baker", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "baker")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, lines: [
+                (name: "oven", once: Player),
+            ])],
+        ),
+        (
+            name: "folk_miller", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "miller")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, lines: [
+                (name: "stones", once: Player),
+            ])],
+        ),
+        (
+            name: "folk_tanner", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "tanner")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, lines: [
+                (name: "rack", once: Player),
+            ])],
+        ),
+        (
+            name: "folk_smith", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "smith")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, greets: 2, lines: [
+                (name: "whet", gives: [Effect("keen_edge", 1200.0)], once: Player),
+                (name: "ore", gives: [Point("tag:ore_sample", 128.0)], once: Player),
+            ])],
+        ),
+        (
+            name: "folk_trader", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "trader")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, greets: 2, lines: [
+                (name: "road", gives: [Town(1000.0)], once: Player),
+            ])],
+        ),
+        (
+            name: "folk_innkeeper", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "innkeeper")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, greets: 2, lines: [
+                (name: "supper", gives: [Heal(12), Effect("hearty", 900.0)], once: Player),
+            ])],
+        ),
+        (
+            name: "folk_priest", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "priest")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, lines: [
+                (name: "blessing", gives: [Prayer(20.0)], once: Player),
+                (name: "candle", once: Player),
+            ])],
+        ),
+        (
+            name: "folk_fisher", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "fisher")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, lines: [
+                (name: "water", gives: [Xp("fishing", 10.0)], once: Player),
+            ])],
+        ),
+        (
+            name: "folk_woodcutter", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "woodcutter")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, lines: [
+                (name: "foot", gives: [Item("firewood", (4, 4))], once: Player),
+            ])],
+        ),
+        (
+            name: "folk_elder", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "elder")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, greets: 2, lines: [
+                (name: "hollow", gives: [Lair("rootmother", 3000.0)], once: Player),
+                (name: "old_days", once: Player),
+            ])],
+        ),
+        (
+            name: "folk_child", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "child")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, greets: 2, lines: [
+                (name: "secret", gives: [Point("tag:locked", 128.0)], once: Player),
+            ])],
+        ),
+        (
+            name: "folk_guard", weight: 0.0, townsfolk: Some(Kind), cast: [(species: "guard")], script: Camp(near: 8.0, stay: (30.0, 30.0), mill: 1.0, away: 40.0),
+            meetings: [(who: 0, greets: 2, lines: [
+                (name: "lamps", once: Player),
+            ])],
         ),
     ],
 )

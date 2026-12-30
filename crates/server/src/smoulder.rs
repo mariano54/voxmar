@@ -44,6 +44,16 @@ pub struct Smouldering {
     /// opened, which is judged only once all of it is loaded, so it is not told done before.
     #[serde(default)]
     pub doubt: bool,
+    /// Which of its flares were clapped down (`Smoulder::flares`), a bit each.
+    #[serde(default)]
+    pub clapped: u8,
+}
+
+impl Smouldering {
+    /// How far through its burn it is at day tick `now`, 0 to 1.
+    fn share(&self, now: u64) -> f32 {
+        now.saturating_sub(self.lit) as f32 / self.done.saturating_sub(self.lit).max(1) as f32
+    }
 }
 
 /// News of a firing for a player away when it came: whose (`player_key`) and what it says.
@@ -73,6 +83,9 @@ impl Server {
         let Some(smoulder) = &structure.smoulder else { return };
         let title = Words::Own(def_key("multiblock", &structure.name), structure.title.clone());
         if self.smoulders.contains_key(&core) {
+            if self.clap(agent, core, structure) {
+                return;
+            }
             let left = self.smoulders[&core].done.saturating_sub(self.day as u64) as f64;
             let words = Words::key("multiblock.smouldering").with("structure", title).with("hours", format!("{:.0}", (left / HOUR).ceil())).with("minutes", Words::text(self.real_minutes(left)));
             self.tell_smoulder(agent, words);
@@ -92,11 +105,33 @@ impl Server {
         // Its flue is loaded now, so a roof already over it is known before it is left.
         let roofed = !self.open_sky(core + IVec3::Y);
         let by = self.players.get(&agent).map(|p| crate::player_key(&p.name));
-        self.smoulders.insert(core, Smouldering { position: core.to_array(), structure: structure.name.clone(), turn, lit: now, done, seen: now, wet: 0, roofed, by, told: false, doubt: false });
+        self.smoulders.insert(core, Smouldering { position: core.to_array(), structure: structure.name.clone(), turn, lit: now, done, seen: now, wet: 0, roofed, by, told: false, doubt: false, clapped: 0 });
         self.set_block(core, smoulder.burning_at(0.0));
         self.tally(agent, "lit", &structure.name, 1);
         let minutes = self.real_minutes(done.saturating_sub(now) as f64);
         self.tell_smoulder(agent, Words::key("multiblock.smoulders").with("structure", title).with("hours", format!("{:.0}", smoulder.hours.ceil())).with("minutes", Words::text(minutes)));
+    }
+
+    /// `agent` claps what is in hand over the flames at `core`'s flue, if there are any and it
+    /// is what puts them down (`Smoulder::flares`).
+    fn clap(&mut self, agent: PlayerId, core: IVec3, structure: &Multiblock) -> bool {
+        let (Some(smoulder), Some(s)) = (&structure.smoulder, self.smoulders.get(&core)) else { return false };
+        let Some(flares) = &smoulder.flares else { return false };
+        let share = s.share(self.day.floor() as u64);
+        let Some(flare) = smoulder.flare_at(share, s.clapped) else { return false };
+        let Some(p) = self.players.get_mut(&agent) else { return false };
+        if !p.held().is_some_and(|item| self.content.blocks.def(item).has_tag(&flares.with)) {
+            return false;
+        }
+        let selected = p.selected;
+        p.inventory.take(selected, 1);
+        p.changed(voxmar_engine::traits::INVENTORY);
+        let s = self.smoulders.get_mut(&core).expect("found above");
+        s.clapped |= 1 << flare;
+        let shows = smoulder.shows_at(share, s.clapped);
+        self.set_block(core, shows);
+        self.tell_smoulder(agent, Words::key("multiblock.clapped").with("count", Words::text(flares.keeps)).with("item", Words::Block(self.content.blocks.def(self.content.blocks.info(smoulder.done).drops).name.clone())));
+        true
     }
 
     /// Day ticks as whole real minutes at the world's pace, rounded up, at least one: a
@@ -190,13 +225,14 @@ impl Server {
             } else if now >= s.done && !s.told && !s.doubt {
                 told.push(core);
             } else if loaded {
-                stage.push((core, now.saturating_sub(s.lit) as f32 / s.done.saturating_sub(s.lit).max(1) as f32));
+                stage.push((core, s.share(now), s.clapped));
             }
         }
-        // Its flue shows how far along the burn is: catching, steady, dying down.
-        for (core, share) in stage {
+        // Its flue shows how far along the burn is, catching, steady, dying down, and flames that
+        // break out.
+        for (core, share, clapped) in stage {
             let Some(smoulder) = self.smoulders.get(&core).and_then(|s| self.content.multiblocks.get(&s.structure)).and_then(|m| m.smoulder.as_ref()) else { continue };
-            let now_shows = smoulder.burning_at(share);
+            let now_shows = smoulder.shows_at(share, clapped);
             if self.block(core).is_some_and(|b| smoulder.is_burning(b) && b != now_shows) {
                 self.set_block(core, now_shows);
             }
@@ -337,6 +373,13 @@ impl Server {
         }
         if self.block(core).is_some_and(|b| smoulder.is_burning(b)) {
             self.set_block(core, smoulder.spent);
+        }
+        // What clapping its flames down saved, on the top of it.
+        if let (End::Done, Some(flares), 1..) = (end, &smoulder.flares, s.clapped.count_ones()) {
+            let item = self.content.blocks.info(smoulder.done).drops;
+            let saved = flares.keeps.saturating_mul(s.clapped.count_ones() as u8);
+            let body = voxmar_engine::dropped::popped(core, self.meta.next_pop(core, 0));
+            self.items.spawn(voxmar_engine::inventory::ItemStack::new(item, saved), body, voxmar_engine::dropped::PICKUP_DELAY);
         }
         if end == End::Done && !s.told {
             self.tell_done(&s, heaps);
@@ -546,6 +589,44 @@ mod tests {
         let heap = server.content.blocks.info(id(&server, "base:charcoal_heap"));
         assert_eq!((heap.drops, heap.drop_count), (id(&server, "base:charcoal"), 4), "thirty-six charcoal, a kiln's charge and more");
         assert!(server.smoulders.is_empty());
+    }
+
+    /// Flames break out of a clamp's flue three times in a burn; earth clapped over them puts
+    /// them down and saves three charcoal each, once each, and nothing is lost by leaving them.
+    #[test]
+    fn earth_clapped_over_a_flare_keeps_more_charcoal() {
+        let mut server = fixture("base:torch");
+        sky(&mut server, "clear");
+        build(&mut server);
+        light(&mut server);
+        let (dirt, charcoal, burn) = (id(&server, "base:dirt"), id(&server, "base:charcoal"), burn_ticks(&server));
+        let flue = |server: &Server| server.block(FLUE).map(|b| server.content.blocks.def(b).name.clone()).unwrap_or_default();
+        let earth = |server: &Server| server.players[&1].inventory.count(dirt);
+        server.players.get_mut(&1).unwrap().inventory.slots[0] = Some(stack(dirt, 5));
+        let mut at = 0.0;
+        let mut until = |server: &mut Server, share: f64| {
+            server.day += burn * (share - at);
+            at = share;
+            server.tend_smoulders();
+        };
+        until(&mut server, 0.13);
+        light(&mut server);
+        assert_eq!((flue(&server).as_str(), earth(&server)), ("base:clamp_flue", 5), "no flames, nothing to clap");
+        until(&mut server, 0.25);
+        assert_eq!(flue(&server), "base:clamp_flue_catching", "flames break out");
+        light(&mut server);
+        light(&mut server);
+        assert_eq!((flue(&server).as_str(), earth(&server)), ("base:clamp_flue", 4), "clapped down, once");
+        // The second is left alone, the third clapped.
+        until(&mut server, 0.4);
+        assert_eq!(flue(&server), "base:clamp_flue_catching");
+        until(&mut server, 0.7);
+        light(&mut server);
+        assert_eq!(earth(&server), 3);
+        until(&mut server, 1.0);
+        assert_eq!(charred(&server), [("base:charcoal_heap".to_owned(), 9)]);
+        let saved: u32 = server.items.take_all().filter(|d| d.stack.item == charcoal).map(|d| u32::from(d.stack.count)).sum();
+        assert_eq!(saved, 6, "three for each clapped");
     }
 
     /// A lit clamp looked at says what it chars, what it will make and the seconds left at

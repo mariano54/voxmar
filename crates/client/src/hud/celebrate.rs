@@ -67,6 +67,8 @@ pub struct Celebrations {
     /// Something new for the journal, and the pages whose new entries are marked.
     pub discovery: Look,
     pub discoveries: Vec<Page>,
+    /// Seconds after one before a land or a creature has a banner again.
+    pub discoveries_apart: f32,
     /// Something that turned up in ordinary work.
     pub find: Look,
 }
@@ -124,6 +126,7 @@ struct CelebrationsFile {
     reward: Option<Look>,
     discovery: Option<Look>,
     discoveries: Option<Vec<Page>>,
+    discoveries_apart: Option<f32>,
     find: Option<Look>,
 }
 
@@ -142,6 +145,7 @@ impl Celebrations {
             all.reward = given.reward.or(all.reward);
             all.discovery = given.discovery.or(all.discovery);
             all.discoveries = given.discoveries.or(all.discoveries);
+            all.discoveries_apart = given.discoveries_apart.or(all.discoveries_apart);
             all.find = given.find.or(all.find);
         }
         let missing = |what: &str| format!("no package's {FILE} gives {what}");
@@ -153,6 +157,7 @@ impl Celebrations {
             reward: all.reward.ok_or_else(|| missing("reward"))?,
             discovery: all.discovery.ok_or_else(|| missing("discovery"))?,
             discoveries: all.discoveries.unwrap_or_default(),
+            discoveries_apart: all.discoveries_apart.unwrap_or(0.0).max(0.0),
             find: all.find.ok_or_else(|| missing("find"))?,
         };
         for (name, look) in [("quest", &celebrations.quest), ("level", &celebrations.level), ("milestone", &celebrations.milestone), ("reward", &celebrations.reward), ("discovery", &celebrations.discovery), ("find", &celebrations.find)] {
@@ -237,6 +242,8 @@ pub struct Stage {
     /// The quest states last seen and their revision, to tell which just turned done;
     /// forgotten on leaving, so another world's states are never compared with this one's.
     quests_seen: (u32, Vec<QuestState>),
+    /// When something last found asked for its banner.
+    found_at: Option<f32>,
 }
 
 impl Stage {
@@ -316,11 +323,24 @@ fn leave(mut stage: ResMut<Stage>, mut row: Query<&mut Visibility, With<BannerRo
     }
 }
 
-/// Levels the server said were reached.
-fn take_levels(mut toasts: ResMut<SkillToasts>, mut stage: ResMut<Stage>) {
+/// Levels the server said were reached: a moment for one that opens something, sparks and a
+/// line at the side for the rest.
+fn take_levels(time: Res<Time>, celebrations: Res<Celebrations>, launch: Res<Launch>, locale: Res<Locale>, mut toasts: ResMut<SkillToasts>, mut stage: ResMut<Stage>, mut sounds: MessageWriter<UiSound>) {
     for (skill, level) in toasts.take_reached() {
-        stage.ask(Moment::Level(skill, level));
+        if celebrations.milestone_at(level) || !opened_at(&locale, &launch, skill, level).is_empty() {
+            stage.ask(Moment::Level(skill, level));
+            continue;
+        }
+        let now = time.elapsed_secs();
+        toasts.noted(format!("{} {level}", locale.skill(launch.content.skills.get(skill))), now);
+        stage.bursts.extend(celebrations.level.bursts.first().map(|burst| (now, burst.clone())));
+        sounds.write(UiSound::LevelUp);
     }
+}
+
+/// What `level` in `skill` opens, in words (`guide`).
+fn opened_at(locale: &Locale, launch: &Launch, skill: SkillId, level: u8) -> Vec<String> {
+    super::guide::entries(locale, launch, skill).into_iter().filter(|e| e.level == level).map(|e| e.words).collect()
 }
 
 /// Quests the server's states say were just finished (not on joining, when the first
@@ -351,14 +371,22 @@ fn take_quests(player: Res<LocalPlayer>, mut stage: ResMut<Stage>) {
 
 /// What the journal just took in for the first time, on the pages that are marked, and what
 /// turned up in ordinary work.
-fn take_found(mut player: ResMut<LocalPlayer>, launch: Res<Launch>, locale: Res<Locale>, generator: Res<crate::render::lod::WorldGenerator>, celebrations: Res<Celebrations>, mut stage: ResMut<Stage>) {
+fn take_found(time: Res<Time>, mut player: ResMut<LocalPlayer>, launch: Res<Launch>, locale: Res<Locale>, generator: Res<crate::render::lod::WorldGenerator>, celebrations: Res<Celebrations>, mut stage: ResMut<Stage>) {
     if player.found.is_empty() {
         return;
     }
     let at = player.position.floor().as_ivec3();
+    let now = time.elapsed_secs();
     for (page, name) in std::mem::take(&mut player.found) {
         if page != Page::Discoveries && !celebrations.discoveries.contains(&page) {
             continue;
+        }
+        // A walk through new land is not a string of banners.
+        if matches!(page, Page::Biomes | Page::Animals | Page::Monsters) {
+            if stage.found_at.is_some_and(|last| now - last < celebrations.discoveries_apart) {
+                continue;
+            }
+            stage.found_at = Some(now);
         }
         let title = found_title(&locale, &launch, &generator, page, &name, IVec2::new(at.x, at.z));
         stage.ask(Moment::Found { page, name, title });
@@ -605,7 +633,7 @@ fn words(moment: &Moment, celebrations: &Celebrations, locale: &Locale, launch: 
         }
         Moment::Level(skill, level) => {
             let heading = if celebrations.milestone_at(*level) { locale.get("celebrate.milestone").to_owned() } else { String::new() };
-            let opened: Vec<String> = super::guide::entries(locale, launch, *skill).into_iter().filter(|e| e.level == *level).map(|e| e.words).collect();
+            let opened = opened_at(locale, launch, *skill, *level);
             let opens = match opened.as_slice() {
                 [] => String::new(),
                 [one] => locale.format("skills.opens", &[("what", one)]),
