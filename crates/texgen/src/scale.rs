@@ -114,12 +114,18 @@ fn doubled(rows: &[Vec<char>]) -> Vec<Vec<char>> {
     for (y, row) in rows.iter().enumerate() {
         let (mut top, mut bottom) = (Vec::with_capacity(row.len() * 2), Vec::with_capacity(row.len() * 2));
         for (x, &p) in row.iter().enumerate() {
-            let at = |row: Option<&Vec<char>>, x: Option<usize>| row.zip(x).and_then(|(row, x)| row.get(x)).copied().unwrap_or(p);
+            let at = |row: Option<&Vec<char>>, x: Option<usize>| row.zip(x).and_then(|(row, x)| row.get(x)).copied();
             let up = at(y.checked_sub(1).and_then(|y| rows.get(y)), Some(x));
             let down = at(rows.get(y + 1), Some(x));
             let left = at(Some(row), x.checked_sub(1));
             let right = at(Some(row), Some(x + 1));
-            let corner = |a: char, b: char, other_a: char, other_b: char| if a == b && a != other_a && b != other_b { a } else { p };
+            // `a` and `b` meet at the corner, with the other two neighbours across from them.
+            // Past the drawing's edge there is nothing to go by: a corner of the drawing,
+            // where both of those are missing, stays square.
+            let corner = |a: Option<char>, b: Option<char>, other_a: Option<char>, other_b: Option<char>| {
+                let stepped = a == b && other_a.or(other_b).is_some() && a != Some(other_a.unwrap_or(p)) && b != Some(other_b.unwrap_or(p));
+                a.filter(|_| stepped).unwrap_or(p)
+            };
             top.push(corner(left, up, right, down));
             top.push(corner(up, right, down, left));
             bottom.push(corner(down, left, up, right));

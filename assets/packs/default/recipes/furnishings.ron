@@ -3,7 +3,7 @@
 // fishing net and hanging herbs.
 (
     palettes: {
-        "hay_straw": ["#765920", "#91742f", "#ae9038", "#c4a84d", "#d8be66", "#ead47f"],
+        "hay_straw": ["#7a5c28", "#957436", "#b18d42", "#c8a652", "#dcbf6a", "#f0d98c"],
         "straw_tie": ["#6a5428", "#8e7438", "#b0944c"],
         "stave": ["#4e3420", "#66442a", "#7e5634", "#94673e", "#a87a4a"],
         "hoop": ["#2a2a2e", "#3e3e44", "#5a5a62", "#7c7c86"],
@@ -16,29 +16,32 @@
         // Straw lying along the bale: long fibres running across in clear streaks, each
         // broken at texel scale, bound by two upright cords that cross the fibres.
         "block/hay_bale_side": (size: (32, 32), palettes: {"main": "hay_straw", "tie": "straw_tie"}, layers: [
-            Paint(palette: "main", base: 0.55, shade: [Noise(cells: (2, 16), octaves: 2, amount: 0.4), Noise(cells: (4, 32), amount: 0.45)], clean: true),
-            Paint(palette: "tie", base: 0.5, shade: [Noise(cells: (32, 4), amount: 0.4)], mask: [Stripes(period: 16.0, width: 0.0625, amount: 1.0, vertical: true, phase: 7.0)], above: 0.5, shadow: -1),
+            Paint(palette: "main", base: 0.36, shade: [Noise(cells: (2, 16), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "main:5", 'l': "main:4", 'm': "main:3", 'n': "main:2", 'd': "main:1", 'k': "main:0"}, sprites: [["hllmm"], ["llmmnn"], ["mmmn"], ["lll...", "..mmmn"], ["...lh", "mmll."], ["nnnd"], ["hlm"], ["ddd"]], count: 120, spacing: 1.9),
+            Paint(palette: "tie", base: 0.5, shade: [Noise(cells: (4, 16), amount: 0.7)], mask: [Stripes(period: 16.0, width: 0.125, amount: 1.0, vertical: true, phase: 7.0)], above: 0.5, shadow: -2, light: -1),
         ]),
         // The cut ends of the straw, the cords crossing them and a shadowed rim.
         "block/hay_bale_top": (size: (32, 32), palettes: {"main": "hay_straw", "tie": "straw_tie"}, layers: [
-            Paint(palette: "main", base: 0.55, shade: [Noise(cells: (8, 8), amount: 0.35), Noise(cells: (32, 32), amount: 0.6), Border(width: 1, amount: -0.35)], clean: true),
-            Paint(palette: "tie", base: 0.5, mask: [Stripes(period: 16.0, width: 0.0625, amount: 1.0, vertical: true, phase: 7.0)], above: 0.5, shadow: -1),
+            Paint(palette: "main", base: 0.2, shade: [Noise(cells: (8, 8), amount: 0.3)]),
+            Scatter(legend: {'h': "main:5", 'l': "main:4", 'm': "main:3", 'n': "main:2", 'd': "main:1", 'k': "main:0"}, sprites: [[".l", "mn"], ["lh", "nm"], ["m", "n"], ["l", "d"], ["hl", ".d"], ["mm", "d."], ["n"]], count: 170, spacing: 1.7),
+            Shift(by: [Flat(-1.0)], mask: [Border(width: 1, amount: 1.0)], above: 0.5),
+            Paint(palette: "tie", base: 0.5, shade: [Noise(cells: (4, 16), amount: 0.7)], mask: [Stripes(period: 16.0, width: 0.125, amount: 1.0, vertical: true, phase: 7.0)], above: 0.5, shadow: -2, light: -1),
         ]),
         // Thatch on a roof: straw running down the slope in fine streaks, laid in courses a
         // quarter of the face high (as the roof shape steps, shapes.ron "roof"), each
         // course's ragged lower edge dark where it hangs over the next.
         "block/thatch": (size: (32, 32), palettes: {"main": "hay_straw"}, layers: [
-            Paint(palette: "main", base: 0.6, shade: [
-                Noise(cells: (16, 2), octaves: 2, amount: 0.35), Noise(cells: (32, 8), amount: 0.45),
-                Stripes(period: 8.0, width: 0.25, amount: -0.55, warp: 1.0, phase: 6.0),
-                Stripes(period: 8.0, width: 0.125, amount: 0.25, phase: 0.0),
-            ], clean: true),
+            Paint(palette: "main", base: 0.42, shade: [Noise(cells: (16, 2), octaves: 2, amount: 0.3), Stripes(period: 8.0, width: 0.375, amount: -0.3, warp: 1.0, phase: 5.0)], clean: true),
+            Scatter(legend: {'h': "main:5", 'l': "main:4", 'm': "main:3", 'n': "main:2", 'd': "main:1", 'k': "main:0"}, sprites: [["l", "l", "m", "m", "n"], ["h", "l", "l", "m"], ["m", "m", "n", "n", "d"], ["l.", "lm", "mn", ".n"], [".h", "lm", "m.", "n."], ["n", "d", "d"]], count: 110, spacing: 1.9),
+            Paint(palette: "main", base: 0.02, shade: [Noise(cells: (16, 4), amount: 0.3)], mask: [Stripes(period: 8.0, width: 0.125, amount: 1.0, warp: 1.0, phase: 7.0), Noise(cells: (16, 4), amount: 0.7)], above: 0.72),
+            Paint(palette: "main", base: 0.9, shade: [Noise(cells: (16, 4), amount: 0.3)], mask: [Stripes(period: 8.0, width: 0.125, amount: 1.0, warp: 1.0), Noise(cells: (16, 4), amount: 0.6)], above: 0.8),
         ]),
         // The home's ladder (blocks_building.ron). Hide stretched over a lean-to's
         // rafters, a seam where each course laps the next (a quarter of the face, as the
         // lean_to shape steps).
-        "block/hide_cover": (palettes: {"main": ["#6e4628", "#865834", "#9c6a3e", "#b27e4c", "#c6925c"]}, layers: [
-            Paint(palette: "main", base: 0.55, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.45), Noise(cells: (16, 16), amount: 0.25), Stripes(period: 4.0, width: 0.0625, amount: -0.4, phase: 3.0)], clean: true),
+        "block/hide_cover": (palettes: {"main": ["#744a30", "#8d5d3a", "#a57148", "#b98658", "#cd9d6e"], "thread": ["#e8cc98"]}, layers: [
+            Paint(palette: "main", base: 0.55, shade: [Noise(cells: (3, 4), octaves: 2, amount: 0.3), Stripes(period: 4.0, width: 0.25, amount: 0.16), Stripes(period: 4.0, width: 0.25, amount: -0.24, phase: 3.0)], clean: true),
+            Grid(legend: {'t': "thread:0"}, rows: ["................", "................", "................", "..t...t....t...t", "................", "................", "................", "t....t...t....t.", "................", "................", "................", "...t...t...t....", "................", "................", "................", ".t....t....t..t."]),
         ]),
         // Sticks woven through stakes: dark gaps between the weave's rows, the stakes paler.
         "block/wattle": (palettes: {"main": ["#43301e", "#5a4028", "#715234", "#886442", "#9e7850"]}, layers: [
