@@ -149,27 +149,34 @@ def club():
 
 
 def club_tusk():
-    """A boar's great tusk on a stout haft, curving forward."""
+    """A great boar tusk, thick as a wrist, driven through the head of a stout haft and bound
+    there: a blunt point before, the broken root behind for its weight."""
     m = Model("club_tusk")
-    haft(m, -0.090, 0.330, 0.0170, wood(3.2, 61), crook=0.002, end=wood(5.0, 62))
+    haft(m, -0.090, 0.430, 0.0185, wood(3.2, 61), crook=0.002, end=wood(5.0, 62))
+    # From the root back over the haft to the point ahead, a little down.
+    path = [(0.388, 0.092, 0.0360), (0.394, 0.080, 0.0440), (0.396, 0.045, 0.0480), (0.392, 0.000, 0.0470), (0.383, -0.045, 0.0430), (0.366, -0.090, 0.0360), (0.341, -0.130, 0.0270), (0.314, -0.160, 0.0170), (0.300, -0.172, 0.0085)]
     rings = []
-    for k in range(9):
-        s = k / 8
-        a = -0.75 + s * 2.35
-        r = 0.115
-        at = V(0, 0.300 + r * math.sin(a) * 0.75 + 0.03, 0.055 - r * (1 - math.cos(a - 0.4)) * 1.1 - 0.06 * s)
-        way = V(0, math.cos(a), -math.sin(a) - 0.35).normalized()
+    for k, (y, z, wide) in enumerate(path):
+        (y0, z0), (y1, z1) = path[max(k - 1, 0)][:2], path[min(k + 1, len(path) - 1)][:2]
+        way = V(0, y1 - y0, z1 - z0).normalized()
         across = V(0, -way.z, way.y)
-        wide = 0.030 * (1 - s) ** 0.6 + 0.0008
-        rings.append(m.ring([at + across * (wide * math.cos(b)) + V(wide * 0.85 * math.sin(b), 0, 0) for b in (j * math.tau / 7 for j in range(7))]))
+        rings.append(m.ring([V(wide * 0.92 * math.sin(b), y, z) + across * (wide * math.cos(b)) for b in (j * math.tau / 8 + 0.39 for j in range(8))]))
 
     def ivory(t):
-        return "accent", 5.7 - 2.2 * (1 - t.v) ** 3 + grain(t, 63, 30, 90) * 1.6
+        # Yellowed and ringed at the root, worn pale at the point.
+        root = max(0.0, (t.at.z + 0.02) / 0.10)
+        shade = 5.6 - 2.0 * root + grain(t, 63, 60, 40) * 1.6
+        if root > 0.1 and t.j % 4 == 0:
+            shade -= 1.0
+        return "accent", 6.8 if t.at.z < -0.145 else shade
 
-    m.loft(rings, ivory, start=flat("accent", 2.5))
-    m.tube([(0.235, 0.0225, 0.0240), (0.275, 0.0300, 0.0360), (0.325, 0.0240, 0.0290)], bound("cord"), sides=8, start=flat("cord", 2), end=flat("cord", 3))
-    m.tube([(-0.055, 0.0190, 0.0200), (0.055, 0.0185, 0.0195)], bound(), sides=8, start=flat("wrap", 2), end=flat("wrap", 3))
-    m.anchors = {"edge0": (0, 0.24, -0.02), "edge1": (0, 0.42, -0.07)}
+    m.loft(rings, ivory, start=lambda t: ("accent", 1.8 + (t.i + t.j) % 2), end=flat("accent", 6.8))
+    # Bound to the haft above and below, and once round the tusk.
+    m.tube([(0.300, 0.0225, 0.0240), (0.330, 0.0310, 0.0330), (0.352, 0.0290, 0.0310)], bound("cord"), sides=8, start=flat("cord", 2), end=flat("cord", 3))
+    band = lambda z, wide: m.ring([(wide * math.sin(b), 0.393 + wide * math.cos(b), z) for b in (j * math.tau / 8 + 0.39 for j in range(8))])
+    m.loft([band(0.030, 0.0500), band(0.022, 0.0535), band(-0.022, 0.0520), band(-0.030, 0.0480)], bound("cord"), start=flat("cord", 2), end=flat("cord", 3))
+    m.tube([(-0.055, 0.0205, 0.0215), (0.055, 0.0200, 0.0210)], bound(), sides=8, start=flat("wrap", 2), end=flat("wrap", 3))
+    m.anchors = {"edge0": (0, 0.27, -0.03), "edge1": (0, 0.345, -0.150)}
     m.bake()
     return m
 

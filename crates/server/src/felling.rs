@@ -142,4 +142,30 @@ mod tests {
         assert!(lying.iter().all(|d| away(d) > 0.0) && lying.iter().any(|d| away(d) > 3.0), "the logs do not lie away from the axe: {:?}", lying.iter().map(away).collect::<Vec<_>>());
         assert!((3..=5).contains(&server.players[&player].inventory.slots[0].unwrap().wear), "five more logs wore the axe {}", server.players[&player].inventory.slots[0].unwrap().wear);
     }
+
+    /// One who fells a tree and is gone before it is down leaves what it gave all the same.
+    #[test]
+    fn a_tree_whose_feller_leaves_still_gives_its_logs() {
+        let mut server = crate::test_server();
+        let centre = pen(&mut server, 10);
+        let player = join(&mut server, centre.as_vec3() + Vec3::new(2.5, 0.0, 0.5));
+        let id = |server: &Server, name: &str| server.content.blocks.expect(name);
+        let (log, leaf, axe) = (id(&server, "base:oak_log"), id(&server, "base:oak_leaves"), id(&server, "base:stone_axe"));
+        for i in 0..25 {
+            server.set_block(centre + IVec3::new(i % 5 - 2, 5, i / 5 - 2), leaf);
+        }
+        for y in 0..5 {
+            server.set_block(centre + IVec3::Y * y, log);
+        }
+        let p = server.players.get_mut(&player).unwrap();
+        p.inventory.slots[0] = Some(ItemStack::new(axe, 1));
+        p.modifiers.fells = 16;
+        let tool = server.tool_in_hand(player);
+        server.fell(player, centre, None, tool);
+        server.leave(player);
+        server.tick += 5 * TICKS_PER_SECOND as u64;
+        server.tick_felled(false);
+        let logs: u32 = server.items.take_all().filter(|d| d.stack.item == log).map(|d| u32::from(d.stack.count)).sum();
+        assert!((4..=6).contains(&logs), "{logs} logs of the four over the cut");
+    }
 }

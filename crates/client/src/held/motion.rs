@@ -141,6 +141,8 @@ pub struct Motion {
     /// The way the last blow goes across the view as it lands (right and up), its length 1,
     /// or nothing for one that goes straight in.
     way: Vec2,
+    /// What the blow under way is heard as (`Clip::heard`), and whether it is the flourish.
+    stroke: (Option<String>, bool),
     /// The swing as last weighed: seconds into it, when it connects and how near its blow.
     swung: Option<(f32, f32, f32)>,
     /// The models the hands were drawn with last frame.
@@ -334,6 +336,7 @@ impl Motion {
             let far = |t: f32| playing.at(clip, playing.connect + t, base).main.point(Vec3::Y * 0.5);
             let goes = far(0.012) - far(-0.012);
             self.way = if goes.truncate().length() > goes.z.abs() * 0.6 { goes.truncate().normalize_or_zero() } else { Vec2::ZERO };
+            self.stroke = (clip.heard.clone(), swing.flourish);
             self.playing = Some(playing);
             self.release = None;
         } else if doing.digging && !doing.guarding && !doing.eating {
@@ -507,6 +510,11 @@ impl Motion {
     /// which it connects (its blow is judged) and how near its blow the hand is (0 to 1).
     pub fn swing(&self) -> Option<(f32, f32, f32)> {
         self.swung
+    }
+
+    /// What the blow under way is heard as, and whether it is the flourish.
+    pub fn stroke(&self) -> (Option<&str>, bool) {
+        (self.stroke.0.as_deref(), self.stroke.1)
     }
 
     /// The way the last blow goes across the view as it lands (right and up).

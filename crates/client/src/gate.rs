@@ -853,6 +853,8 @@ struct Gate {
     /// The tarn visit and the two peers' positions before it, for returning to the gorge
     /// before the settlement lookup uses the observer's position.
     tarn: Option<TarnVisit>,
+    /// The look for the tarn, off the frame.
+    tarn_search: Option<std::thread::JoinHandle<Option<IVec3>>>,
     /// Where `/locate ore` found a sample of ore.
     ore: IVec3,
     /// The Mining level before the ore step raised it, to put back (none when it did not).
@@ -1201,6 +1203,7 @@ impl Gate {
             gorge: IVec3::ZERO,
             gorge_reached: false,
             tarn: None,
+            tarn_search: None,
             settlement: IVec3::ZERO,
             settlement_reply: String::new(),
             town: IVec3::ZERO,
@@ -14337,8 +14340,9 @@ impl SwingWatch {
 
 /// The gate's frame for the watched swing (game seconds).
 const SWING_FRAME: f32 = 1.0 / 60.0;
-/// Server seconds the watched swing has to play out and be answered.
-const SWING_WAIT: f32 = 4.0;
+/// Server seconds the watched swing has to play out and be answered: some sixty frames, as the
+/// hand stays out ready for the next blow, on a machine drawing as few as six a second.
+const SWING_WAIT: f32 = 12.0;
 
 /// Watches the weapon step's first swing: pressed once the bear is in reach and aimed at,
 /// then followed each frame until its stroke is back at rest and the server has answered
@@ -20920,16 +20924,25 @@ fn return_teleport(at: Vec3) -> String {
 fn tarns(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
     match gate.phase {
         0 => {
-            let generator = world.resource::<crate::render::lod::WorldGenerator>().get().cloned();
-            let at = generator.and_then(|g| {
-                // The first highland can lie below the tarn floor. Try a bounded spread
-                // of alpine districts, so the gate visits suitable high ground in this world.
-                [IVec2::ZERO, IVec2::new(24000, 8000), IVec2::new(-8000, 24000), IVec2::new(-24000, -8000), IVec2::new(8000, -24000)].into_iter().find_map(|offset| {
-                    let alpine = g.locate_biome("alpine_meadow", gate.feet.xz() + offset, 60000)?;
-                    g.locate_tarn(alpine, 4096)
-                })
-            });
-            let Some(at) = at else {
+            // Off the frame: a look over so much land froze the game for 1.7 s, which the
+            // gate's own report of its frames then gave as the game's.
+            let Some(search) = gate.tarn_search.take_if(|search| search.is_finished()) else {
+                if gate.tarn_search.is_none() {
+                    let generator = world.resource::<crate::render::lod::WorldGenerator>().get().cloned();
+                    let from = gate.feet.xz();
+                    gate.tarn_search = Some(std::thread::spawn(move || {
+                        let g = generator?;
+                        // The first highland can lie below the tarn floor. Try a bounded spread
+                        // of alpine districts, so the gate visits suitable high ground in this world.
+                        [IVec2::ZERO, IVec2::new(24000, 8000), IVec2::new(-8000, 24000), IVec2::new(-24000, -8000), IVec2::new(8000, -24000)].into_iter().find_map(|offset| {
+                            let alpine = g.locate_biome("alpine_meadow", from + offset, 60000)?;
+                            g.locate_tarn(alpine, 4096)
+                        })
+                    }));
+                }
+                return;
+            };
+            let Some(at) = search.join().ok().flatten() else {
                 gate.check("tarns", Err("no visible generated tarn in the sampled alpine highlands".into()));
                 // Sent home, its way back kept: its position still lags the return, and the
                 // settlement step takes `observer_home` as home over that.
