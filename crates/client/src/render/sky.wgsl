@@ -682,7 +682,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let sun = disc(dir, ddx, ddy, sky.sun.xyz, 0.0275, px);
         // White hot by day, ripening to orange as it nears the horizon.
         let ripe = 1.0 - smoothstep(0.02, 0.4, sky.sun.y);
-        color = mix(color, mix(vec3(8.0, 7.2, 5.6), vec3(2.9, 1.25, 0.36), ripe), sun.z);
+        color = mix(color, mix(vec3(8.0, 7.2, 5.6), vec3(5.2, 2.9, 1.05), ripe), sun.z);
     }
 
     // The moon, with faint darker seas, lit on the side towards the sun: full opposite it,

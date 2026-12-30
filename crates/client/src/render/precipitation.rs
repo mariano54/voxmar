@@ -53,7 +53,7 @@ const SLEET_SPEED: f32 = 8.0;
 const HAIL_SPEED: f32 = 18.0;
 /// Columns along each side of the height map around the camera. It is re-read when the
 /// camera strays this many blocks from its centre (it still covers the drop box then), and
-/// every `REFRESH` seconds for blocks that changed.
+/// every `REFRESH` seconds (`FAIR_REFRESH` in fair weather) for blocks that changed.
 const MAP: i32 = 64;
 const MAP_WORDS: usize = (MAP * MAP / 4) as usize;
 /// A column of the map: the top of the highest block rain lands on, plus one (bits 0..10),
@@ -67,6 +67,7 @@ const LEAVES: u32 = 1 << 21;
 const LEAF_COLOUR_SHIFT: u32 = 22;
 const RECENTER: i32 = 8;
 const REFRESH: f32 = 1.0;
+const FAIR_REFRESH: f32 = 4.0;
 
 /// Ambient particle sets drawn at once: the densest of `ClientAtmosphere::particles`.
 const AMBIENT_SETS: usize = 4;
@@ -538,6 +539,17 @@ fn update(
     // a few orbs, which these are not): nothing glows in the rain.
     let dry = 1.0 - ((shown.precipitation - 0.02) / 0.18).clamp(0.0, 1.0);
     let motes = shown.motes.max(shown.wisps * 0.3) * dry;
+    let eye = camera.translation();
+    let column = eye.xz().floor().as_ivec2();
+    map.age += time.delta_secs();
+    // In fair weather only falling leaves read the map: seldom will do.
+    let refresh = if shown.precipitation > 0.01 || shown.dust > 0.01 { REFRESH } else { FAIR_REFRESH };
+    // A map never read has no origin to measure from (its sentinel would overflow).
+    if map.origin == IVec2::MAX || (column - (map.origin + MAP / 2)).abs().max_element() > RECENTER || map.age > refresh {
+        map.refresh(&world, column);
+        state.heights = Arc::from(map.heights.as_slice());
+        state.heights_version = state.heights_version.wrapping_add(1);
+    }
     // A leaf comes down now and then in still air, many in a wind, none stuck wet by rain.
     let shed = if map.leafy { (SHED_CALM + SHED_WINDY * (shown.wind.length() / 12.0).min(1.0)) * dry * pack.particles.min(1.0) } else { 0.0 };
     for (kind, mut visibility) in &mut drops {
@@ -558,8 +570,7 @@ fn update(
         };
         visibility.set_if_neq(if shows { Visibility::Inherited } else { Visibility::Hidden });
     }
-    let map_stale = map.origin == IVec2::MAX || map.age > REFRESH;
-    if !map_stale && shed <= 0.0 && shown.precipitation <= 0.01 && drips <= 0.0 && shown.dust <= 0.01 && shown.motes <= 0.01 && glints <= 0.01 && mist <= 0.01 && air.particles.is_empty() {
+    if shed <= 0.0 && shown.precipitation <= 0.01 && drips <= 0.0 && shown.dust <= 0.01 && shown.motes <= 0.01 && glints <= 0.01 && mist <= 0.01 && air.particles.is_empty() {
         // Nothing shows: only the warm drop is drawn, and the shader hides it too.
         let p = &state.header;
         if p.rain.w > 0.0 || p.far.w > 0.0 || p.dust.w > 0.0 || p.motes.w > 0.0 || p.ambient.iter().step_by(3).any(|a| a.w > 0.0) {
@@ -571,16 +582,6 @@ fn update(
         }
         return;
     }
-    let eye = camera.translation();
-    let column = eye.xz().floor().as_ivec2();
-    map.age += time.delta_secs();
-    // A map never read has no origin to measure from (its sentinel would overflow).
-    if map.origin == IVec2::MAX || (column - (map.origin + MAP / 2)).abs().max_element() > RECENTER || map.age > REFRESH {
-        map.refresh(&world, column);
-        state.heights = Arc::from(map.heights.as_slice());
-        state.heights_version = state.heights_version.wrapping_add(1);
-    }
-
     let dt = time.delta_secs();
     let wind = Vec3::new(shown.wind.x, 0.0, shown.wind.y);
     let rain_velocity = wind - Vec3::Y * RAIN_SPEED;

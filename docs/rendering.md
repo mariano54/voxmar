@@ -216,6 +216,9 @@ about 3.6–4.2 ms a frame in Low Power Mode. No thread is busy for all of it (t
 thread about 40%): the frame waits on hand-offs between the main and render threads and
 the task pool more than on any one system.
 
+`VOXMAR_SHADERS=crates/client/src` draws with the shaders of a checkout in place of the built-in
+ones (`render/shader_files.rs`), so a shader can be edited and captured again without a build.
+
 ### Render scale
 
 Most of what is left scales with pixels (shading the terrain, light shafts, SMAA, the
@@ -529,7 +532,13 @@ The ambient particle sets (pollen, fireflies, spores, drifting snow, mist, motes
 `precipitation.rs`: a fixed field of particles wrapping around a box that follows the
 camera costs no CPU at all and has no spawn rate to manage, which suits a steady haze of
 particles everywhere better than spawning. Particles tied to events or places (splashes,
-falling leaves from a particular tree, sparks) belong here.
+sparks) belong here.
+
+Leaves come loose from the trees around the same way (`shed_leaf` in precipitation.wgsl): the
+map of what stands highest in each column, which rain already falls by, also says where that is
+leaves and their colour, and a few of 500 slots, more in a wind and none in rain, each take a
+place under such a column, rock down on the wind, lie a moment and start again elsewhere. The
+pack's `particles` scales them.
 
 Breaking a block (`client/src/breaking.rs`) uses it as Minecraft does:
 
@@ -919,19 +928,22 @@ instead of being smeared. It draws:
 
 - *The low cloud*, a layer in the world (Mariano's playtest of 8e6c104: clouds were a
   picture on the sky, and on a mountain they should pass you). Its base lies 135 blocks
-  above sea level in fair weather and comes down to 85 in rain, onto the hills; it is 32
-  blocks deep as a flat layer and up to 150 as heaped cumulus. Its clouds don't all sit
+  above sea level in fair weather and comes down to 85 in rain, onto the hills; it is 46
+  blocks deep as a flat layer and up to 170 as heaped cumulus. Its clouds don't all sit
   at that height (Mariano: "clouds only at 1 y level, looks weird, especially on a
   mountain"): in drifts some 700 blocks across they float higher or lower by up to 0.6 of
   the layer's depth (`cloud_lift`), a few blocks for a flat layer and dozens for heaped
   cloud, so they meet the hills at different heights. The same 2D noise as before
   sets where cloud is, and within the layer heaped cloud rises in domes over flat bases,
-  its thickest cores tallest; within 800 blocks 3D puffs about 20 blocks across bite into
-  its edges and tops. 16 steps cross the layer, up to 32 where it is seen at a slant so no
+  its thickest cores tallest; out to 3200 blocks 3D noise folded about its middle, in three
+  sizes, swells and eats its edges and tops into heads of cauliflower (as smooth puffs near
+  the eye alone, clouds were smears with hard grey undersides). Heaps are small, a hundred
+  or two blocks across, with blue between them in fair weather. 16 steps cross the layer, up to 32 where it is seen at a slant so no
   step is much longer than 12 blocks, closer together near the eye from inside it; inside,
   you see about 20 blocks. Each step looks twice towards the sun for the cloud in the way
   (12 and 48 blocks off), so sunlit faces and tops are bright, the far side and the bases
-  grey, and puffs shade each other; light scattered many times inside softens that, edges
+  a soft blue grey (cloud takes more sky light than shaded ground does, light off the land, and
+  sun coming down through its thinner parts), and puffs shade each other; light scattered many times inside softens that, edges
   towards the sun glow silver, storms darken the bases and lightning lights the layer. The
   haze between the eye and the cloud is the same aerial perspective as the land's, and
   cloud thins into the sky beyond 3000 blocks. Steps start at white noise per ray (the
