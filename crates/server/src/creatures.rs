@@ -139,6 +139,8 @@ pub struct Live {
     pub decision: Decision,
     /// Its size against its species'.
     pub scale: f32,
+    /// The people it is of, a settlement's person (`CreatureView::folk`).
+    pub folk: u8,
     pub seed: u64,
     /// Rolls of its own drawn so far (each thought's, each product's timing), so its next
     /// is numbered by them, never by the tick it falls on. Saved with a kept one.
@@ -257,7 +259,7 @@ pub struct Live {
 
 impl Live {
     /// Its pose as players see it: attacking all through a wind-up.
-    fn pose(&self) -> brain::Pose {
+    pub(crate) fn pose(&self) -> brain::Pose {
         if self.winding || self.charging.is_some() { brain::Pose::Attacking } else { self.decision.pose }
     }
 
@@ -292,6 +294,7 @@ impl Live {
             young: self.grows_up.is_some(),
             ready: self.ready_until > 0,
             trust: if self.owner.is_some() { 0 } else { (self.trust * 100.0).clamp(0.0, 100.0) as u8 },
+            folk: self.folk,
             genes: genes::pack(&self.genome),
         }
     }
@@ -1903,6 +1906,7 @@ impl Server {
         let mut journal: Vec<_> = Self::page_of(&species.def).map(|page| (page, species.def.name.clone(), 1)).into_iter().collect();
         journal.extend(found.iter().map(|&(item, count)| (voxmar_engine::journal::Page::Collection, self.content.blocks.def(item).name.clone(), count as u32)));
         // Its loot comes out once its body has fallen, never from an animal still standing.
+        let fallen = species.def.fallen.clone().map(|fallen| (fallen, species.def.name.clone(), creature.body.position));
         let due = self.tick + (species.def.death.drops_after() * TICKS_PER_SECOND as f32).round() as u64;
         // And what it was making off with, if anything.
         let stolen = creature.carrying.map(|stack| (stack.item, stack.count));
@@ -1922,6 +1926,9 @@ impl Server {
             for (page, name, times) in journal {
                 self.discover(player, page, &name, times);
             }
+        }
+        if let Some((fallen, name, at)) = fallen {
+            self.lairs.falling.push((due, fallen, name, at));
         }
     }
 
@@ -2037,6 +2044,7 @@ impl Server {
             home: at,
             decision: Decision::default(),
             scale,
+            folk: 0,
             seed,
             rolls: 0,
             hurt_by: None,

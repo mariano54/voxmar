@@ -30,7 +30,10 @@ rule numbers field by field (`Setting`, design draft 91). The engine half is
   comes by chance: something sends it. The one so far is `the_camper`, whoever lit the fire a
   new player wakes near (`guest` in spawn_kit.ron), who comes back once, at a new world's first
   dusk, and sits a while near the player with a word about the night and a lump of coal
-  (`Server::first_dusk`, server/src/spawn_kit.rs; `WorldMeta::first_guest`).
+  (`Server::first_dusk`, server/src/spawn_kit.rs; `WorldMeta::first_guest`), and names the way
+  to the nearest town. An event with `townsfolk` is no party at all but what a settlement's
+  people of its leader's species say (`Kind`) or whoever is asked first (`Anyone`), of weight 0
+  (docs/settlements.md, "People").
 - **Budgets.** People of a party count against `people_most`, not against the settlements'
   villager cap. Animals and monsters of a party count against the usual land caps near
   every player (12 animals, the monster cap), so a party can never crowd the land. A chance

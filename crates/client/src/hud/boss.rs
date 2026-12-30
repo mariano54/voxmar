@@ -81,6 +81,12 @@ impl BossFight {
     pub fn on(&self) -> bool {
         self.fought.is_some() || self.entering.is_some()
     }
+
+    /// Whether creature `id` has its name across the view or its bar over it, so nothing
+    /// else need say who it is and how it fares.
+    pub fn tells(&self, id: u32) -> bool {
+        self.fought == Some(id) || self.entering.is_some_and(|(entering, _)| entering == id)
+    }
 }
 
 #[derive(Component)]

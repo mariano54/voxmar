@@ -131,6 +131,10 @@ pub struct CountsDef {
     /// Seats round the table: one for each resident and `guests` more, at most `seats`.
     pub guests: u32,
     pub seats: u32,
+    /// Tables an inn has, each with `seats` seats round it as far as they fit; none (and no
+    /// furnishing at all) if 0.
+    #[serde(default)]
+    pub inn_tables: u32,
     pub stores: Count,
     pub trade: Count,
     pub walls: Count,
@@ -149,7 +153,7 @@ impl Default for CountsDef {
     fn default() -> Self {
         let count = |lo, hi| Count { range: (lo, hi), lean: BTreeMap::new(), parsed: Lean::default() };
         let chance = |c| Chance { chance: c, lean: BTreeMap::new(), parsed: Lean::default() };
-        CountsDef { beds: 4, guests: 1, seats: 4, stores: count(1, 2), trade: count(0, 1), walls: count(0, 1), lights: count(0, 1), rug: chance(0.4), cook: chance(0.4), tops: chance(0.5), roomy: 12 }
+        CountsDef { beds: 4, guests: 1, seats: 4, inn_tables: 0, stores: count(1, 2), trade: count(0, 1), walls: count(0, 1), lights: count(0, 1), rug: chance(0.4), cook: chance(0.4), tops: chance(0.5), roomy: 12 }
     }
 }
 
@@ -545,10 +549,11 @@ impl Furnisher<'_> {
 /// canvas it was drawn on. `wood` is the place's wood; `hearth` whether it has one.
 pub fn furnish(it: &Interiors, spec: &Spec, frame: &Frame, wood: &str, levers: &Levers, home: &Household, hearth: bool, canvas: &mut Canvas) -> Furnished {
     let mut out = Furnished::default();
-    if spec.kind != Kind::House || !spec.inside.is_empty() {
+    let def = &it.def;
+    let inn = spec.kind == Kind::Inn;
+    if !(spec.kind == Kind::House || inn && def.counts.inn_tables > 0) || !spec.inside.is_empty() {
         return out;
     }
-    let def = &it.def;
     let mut rng = Rng::new(spec.seed, 0xf0_a1_57, 0, 0);
     let dye = pick(&def.dyes, levers, &mut rng).map(str::to_owned);
     let glaze = pick(&def.glazes, levers, &mut rng).map(str::to_owned);
@@ -680,31 +685,37 @@ pub fn furnish(it: &Interiors, spec: &Spec, frame: &Frame, wood: &str, levers: &
     let ground = order[0];
     let mut surfaces: Vec<(usize, IVec2)> = Vec::new();
     let table = f.piece(Role::Table);
-    for &at in &order {
-        if !surfaces.is_empty() {
-            break;
-        }
-        let st = &storeys[at];
-        let centre = st.walk.iter().fold(IVec2::ZERO, |a, &p| a + p).as_vec2() / st.walk.len().max(1) as f32;
-        let mut spots: Vec<(IVec2, usize, f32)> = st.walk.iter().copied().filter(|&p| st.free(p)).map(|p| (p, SIDES.iter().filter(|&&s| st.free(p + s)).count(), p.as_vec2().distance(centre))).collect();
-        spots.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.2.total_cmp(&b.2)).then((a.0.x, a.0.y).cmp(&(b.0.x, b.0.y))));
-        if let Some(table) = table {
-            for (p, ..) in spots {
-                if place(&mut storeys[at], canvas, p, table, IVec2::new(0, -1), false) {
-                    surfaces.push((at, p));
-                    let seats = (people + def.counts.guests).min(def.counts.seats);
-                    let mut sat = 0;
-                    for s in SIDES {
-                        if sat >= seats {
-                            break;
-                        }
-                        let Some(seat) = f.piece(Role::Seat) else { break };
-                        if place(&mut storeys[at], canvas, p + s, seat, -s, false) {
-                            out.seats.push(IVec3::new(p.x + s.x, storeys[at].floor + 1, p.y + s.y));
-                            sat += 1;
-                        }
+    for laid in 0..if inn { def.counts.inn_tables as usize } else { 1 } {
+        for &at in &order {
+            if surfaces.len() > laid {
+                break;
+            }
+            let st = &storeys[at];
+            let centre = st.walk.iter().fold(IVec2::ZERO, |a, &p| a + p).as_vec2() / st.walk.len().max(1) as f32;
+            let mut spots: Vec<(IVec2, usize, f32)> = st.walk.iter().copied().filter(|&p| st.free(p)).map(|p| (p, SIDES.iter().filter(|&&s| st.free(p + s)).count(), p.as_vec2().distance(centre))).collect();
+            spots.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.2.total_cmp(&b.2)).then((a.0.x, a.0.y).cmp(&(b.0.x, b.0.y))));
+            if let Some(table) = table {
+                for (p, sides, _) in spots {
+                    // An inn's others only where people fit round them.
+                    if laid > 0 && sides < 3 {
+                        break;
                     }
-                    break;
+                    if place(&mut storeys[at], canvas, p, table, IVec2::new(0, -1), false) {
+                        surfaces.push((at, p));
+                        let seats = if inn { def.counts.seats } else { (people + def.counts.guests).min(def.counts.seats) };
+                        let mut sat = 0;
+                        for s in SIDES {
+                            if sat >= seats {
+                                break;
+                            }
+                            let Some(seat) = f.piece(Role::Seat) else { break };
+                            if place(&mut storeys[at], canvas, p + s, seat, -s, false) {
+                                out.seats.push(IVec3::new(p.x + s.x, storeys[at].floor + 1, p.y + s.y));
+                                sat += 1;
+                            }
+                        }
+                        break;
+                    }
                 }
             }
         }

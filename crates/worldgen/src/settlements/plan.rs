@@ -2263,7 +2263,7 @@ fn layout(ctx: &Ctx, cell: IVec2, centre: IVec2, fresh: bool, mut rng: Rng, smal
     let people = super::people::residents(&def.people, &def.houses, size_name, &levers, &buildings, &gates, hash3(ctx.seed, cell.x, 7, cell.y));
     if let Some(interiors) = &ctx.fixed.interiors {
         for (i, lot) in lots.iter().enumerate() {
-            if lot.spec.kind != Kind::House || !lot.spec.inside.is_empty() {
+            if !matches!(lot.spec.kind, Kind::House | Kind::Inn) || !lot.spec.inside.is_empty() {
                 continue;
             }
             let work = |w: Option<usize>| w.map(|w| buildings[w].work.clone().unwrap_or_else(|| buildings[w].kind.name().to_owned()));

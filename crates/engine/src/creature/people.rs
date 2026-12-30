@@ -136,6 +136,15 @@ pub struct Kind {
     /// tags or names, within reach before them); the first that fits.
     #[serde(default)]
     pub works: Vec<Work>,
+    /// Their clothes are their calling's, whatever the people: a guard's, a baker's whites.
+    #[serde(default)]
+    pub uniform: bool,
+    /// The clip they greet with, over their people's.
+    #[serde(default)]
+    pub greets: Option<String>,
+    /// How many of their walks they have a full basket in their arms on, 0 ..= 1.
+    #[serde(default)]
+    pub loads: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -145,6 +154,44 @@ pub struct Work {
     #[serde(default)]
     pub at: Vec<String>,
 }
+
+/// How a people dress (a family's `dress` in `cultures.ron`): the colours of their cloth,
+/// and their own way with a garment.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Folk {
+    pub shirts: Vec<[u8; 3]>,
+    pub trousers: Vec<[u8; 3]>,
+    /// Bands, sashes and trims; a town's guards wear the first two.
+    pub trims: Vec<[u8; 3]>,
+    /// What they wear for a garment others do: one of these for the piece named.
+    pub swaps: BTreeMap<String, Choice>,
+    /// What any of them wears besides, one of each choice.
+    pub wear: Vec<Choice>,
+    /// The clip they greet with; a wave if none.
+    pub greets: Option<String>,
+    /// What they are called, in English and Japanese (the family's `title`).
+    #[serde(skip)]
+    pub title: (String, String),
+}
+
+/// As much of `cultures.ron` as is read here: worldgen reads the rest.
+#[derive(Deserialize)]
+struct CulturesFile {
+    #[serde(default)]
+    families: Vec<FamilyDress>,
+}
+
+#[derive(Deserialize)]
+struct FamilyDress {
+    name: String,
+    #[serde(default)]
+    title: (String, String),
+    #[serde(default)]
+    dress: Folk,
+}
+
+pub const CULTURES: &str = "cultures.ron";
 
 /// How an item worn or carried on the arm is drawn.
 #[derive(Clone, Debug, Deserialize)]
@@ -179,6 +226,9 @@ pub struct People {
     pub trims: Vec<[u8; 3]>,
     pub worn: BTreeMap<String, Worn>,
     pub player: PlayerDress,
+    /// Every people's dress, by its family's name, in the order the packages give them.
+    #[serde(skip)]
+    pub folk: Vec<(String, Folk)>,
 }
 
 /// One person's look. Two alike share what is made for them.
@@ -248,7 +298,34 @@ impl People {
             }
             all = Some(next);
         }
-        all.ok_or(format!("no package gives {FILE}"))
+        let mut all = all.ok_or(format!("no package gives {FILE}"))?;
+        for file in files.iter().filter(|f| f.name == CULTURES) {
+            let options = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+            let read: CulturesFile = options.from_str(&file.source).map_err(|e| format!("{}/{CULTURES}: {e}", file.package))?;
+            for mut f in read.families {
+                f.dress.title = f.title;
+                match all.folk.iter_mut().find(|(name, _)| *name == f.name) {
+                    Some(before) => before.1 = f.dress,
+                    None => all.folk.push((f.name, f.dress)),
+                }
+            }
+        }
+        Ok(all)
+    }
+
+    /// The number a family's people go by in views of them, from 1; 0 for none.
+    pub fn folk_number(&self, family: &str) -> u8 {
+        self.folk.iter().position(|(name, _)| name == family).map_or(0, |i| (i + 1).min(255) as u8)
+    }
+
+    /// The people a view of one of them says by its number.
+    pub fn folk_of(&self, number: u8) -> Option<&Folk> {
+        self.folk.get(usize::from(number).checked_sub(1)?).map(|(_, folk)| folk)
+    }
+
+    /// The clip someone of `kind`, one of the people `folk`, greets with, if not a wave.
+    pub fn greeting(&self, kind: &str, folk: u8) -> Option<&str> {
+        self.kinds.get(kind).and_then(|k| k.greets.as_deref()).or_else(|| self.folk_of(folk)?.greets.as_deref())
     }
 
     /// Whether every piece and clip named is in the wardrobe.
@@ -283,6 +360,19 @@ impl People {
         for (item, worn) in &self.worn {
             piece(&worn.piece, item)?;
         }
+        for (name, folk) in &self.folk {
+            for garment in folk.swaps.keys() {
+                piece(garment, name)?;
+            }
+            for p in folk.swaps.values().chain(&folk.wear).flatten() {
+                piece(&p.piece, name)?;
+            }
+        }
+        for greets in self.kinds.values().filter_map(|k| k.greets.as_deref()).chain(self.folk.iter().filter_map(|(_, f)| f.greets.as_deref())) {
+            if wardrobe.clip(greets).is_none() {
+                return Err(format!("{FILE}: someone greets by the clip `{greets}`, which there is not"));
+            }
+        }
         let p = &self.player;
         for (name, list) in [("skins", &p.skins), ("shirts", &p.shirts), ("trousers", &p.trousers), ("hair", &p.hair)] {
             if list.is_empty() {
@@ -304,8 +394,9 @@ impl People {
     }
 
     /// The look of one of `kind`, its body's `colours` (shirt, trousers, leather, hair, hat,
-    /// apron) as its genes show them, `seed` its own.
-    pub fn villager(&self, kind: &str, colours: &[[u8; 3]], traits: &Traits, seed: u32) -> Option<PersonLook> {
+    /// apron) as its genes show them, `seed` its own, one of the people `folk`
+    /// ([`People::folk_number`]).
+    pub fn villager(&self, kind: &str, colours: &[[u8; 3]], traits: &Traits, seed: u32, folk: u8) -> Option<PersonLook> {
         let def = self.kinds.get(kind)?;
         let roll = |salt: u64| unit_from(mix(u64::from(seed), 7000 + salt));
         let mut dyes = self.base();
@@ -336,6 +427,28 @@ impl People {
                 _ => {}
             }
         }
+        let folk = self.folk_of(folk).filter(|_| !def.bare);
+        if let Some(folk) = folk {
+            let mut take = |dye: Dye, from: &[[u8; 3]], at: usize| {
+                if let Some(rgb) = from.get(at) {
+                    dyes[dye as usize] = *rgb;
+                }
+            };
+            let any = |from: &[[u8; 3]], salt: u64| (roll(salt) * from.len() as f32) as usize;
+            if def.uniform {
+                take(Dye::Trim, &folk.trims, 0);
+                take(Dye::Apron, &folk.trims, 1);
+            } else {
+                // Most of what they wear is woven here.
+                if roll(40) < 0.75 {
+                    take(Dye::Shirt, &folk.shirts, any(&folk.shirts, 41));
+                }
+                if roll(42) < 0.75 {
+                    take(Dye::Trousers, &folk.trousers, any(&folk.trousers, 43));
+                }
+                take(Dye::Trim, &folk.trims, any(&folk.trims, 44));
+            }
+        }
         let figures: Vec<_> = self.figures.iter().collect();
         let (figure_name, figure) = *draw(&figures, |(_, f)| f.share, roll(3))?;
         let build = def.build.or_else(|| draw(&figure.builds, |b| b.share, roll(4)).copied()).unwrap_or_default();
@@ -350,10 +463,16 @@ impl People {
                 }
             }
         }
-        for (i, choice) in def.wear.iter().chain(def.figures.get(figure_name).into_iter().flatten()).enumerate() {
-            if let Some(p) = draw(choice, |p| p.share, roll(20 + i as u64)) {
-                look.put_on(&p.piece, &p.dyes);
+        let besides = folk.into_iter().filter(|_| !def.uniform).flat_map(|f| &f.wear);
+        for (i, choice) in def.wear.iter().chain(def.figures.get(figure_name).into_iter().flatten()).chain(besides).enumerate() {
+            let Some(mut p) = draw(choice, |p| p.share, roll(20 + i as u64)) else { continue };
+            // Their people's way with it, if they have one.
+            if let Some(own) = folk.and_then(|f| f.swaps.get(&p.piece))
+                && let Some(own) = draw(own, |p| p.share, roll(50 + i as u64))
+            {
+                p = own;
             }
+            look.put_on(&p.piece, &p.dyes);
         }
         Some(look)
     }
@@ -563,7 +682,9 @@ mod tests {
 
     fn shipped() -> (People, Rig) {
         let source = String::from_utf8(read("content/base/people.ron")).unwrap();
-        let people = People::load(&[ContentFile { package: "base".into(), name: FILE.into(), source }]).unwrap();
+        let cultures = String::from_utf8(read("content/base/cultures.ron")).unwrap();
+        let file = |name: &str, source| ContentFile { package: "base".into(), name: name.into(), source };
+        let people = People::load(&[file(FILE, source), file(CULTURES, cultures)]).unwrap();
         (people, Rig::read(&read("models/people/person.glb")).unwrap())
     }
 
@@ -577,7 +698,7 @@ mod tests {
         people.check(&wardrobe).unwrap();
         for kind in people.kinds.keys() {
             for seed in 0..40 {
-                let look = people.villager(kind, &COLOURS, &Traits::default(), seed).unwrap();
+                let look = people.villager(kind, &COLOURS, &Traits::default(), seed, 0).unwrap();
                 assert!(look.dyes.len() <= ROWS);
                 let (rig, rows) = tailor(&wardrobe, &look);
                 let m = &rig.mesh;
@@ -597,9 +718,32 @@ mod tests {
     fn no_two_in_a_square_look_the_same() {
         let (people, _) = shipped();
         for kind in ["villager", "farmer", "trader"] {
-            let looks: Vec<PersonLook> = (0..40).map(|seed| people.villager(kind, &COLOURS, &Traits::default(), seed).unwrap()).collect();
+            let looks: Vec<PersonLook> = (0..40).map(|seed| people.villager(kind, &COLOURS, &Traits::default(), seed, 0).unwrap()).collect();
             let alike = looks.iter().enumerate().filter(|(i, a)| looks[..*i].contains(a)).count();
             assert!(alike <= 6, "{alike} of forty {kind}s look like another");
+        }
+    }
+
+    /// Each people dress their own way: a crowd of each differs from every other's by what
+    /// is worn, and all of it still stands on the ground, few enough triangles for a crowd.
+    #[test]
+    fn every_people_dress_their_own_way() {
+        let (people, wardrobe) = shipped();
+        assert!(people.folk.len() >= 15, "only {} peoples", people.folk.len());
+        let crowd = |folk: u8| -> Vec<PersonLook> { ["villager", "farmer", "trader", "elder"].iter().flat_map(|k| (0..12).map(move |seed| (k, seed))).map(|(k, seed)| people.villager(k, &COLOURS, &Traits::default(), seed, folk).unwrap()).collect() };
+        let shirts = |crowd: &[PersonLook]| crowd.iter().map(|l| (l.wear.clone(), l.dyes[0][Dye::Shirt as usize])).collect::<Vec<_>>();
+        let plain = shirts(&crowd(0));
+        for (i, (name, folk)) in people.folk.iter().enumerate() {
+            let looks = crowd(i as u8 + 1);
+            assert_eq!(people.folk_number(name), i as u8 + 1);
+            assert!(folk.trims.len() >= 2, "{name}: its guards have no colours");
+            let changed = shirts(&looks).iter().zip(&plain).filter(|(a, b)| a != b).count();
+            assert!(changed * 2 > plain.len(), "{name}: only {changed} of {} dress otherwise than anywhere", plain.len());
+            for look in &looks {
+                let (rig, _) = tailor(&wardrobe, look);
+                assert!(rig.mesh.min.y.abs() < 0.03 && rig.mesh.indices.len() / 3 < 4200, "{name}: {} triangles, {} off the ground: {:?}", rig.mesh.indices.len() / 3, rig.mesh.min.y, look.wear);
+                assert!(rig.mesh.parts.iter().any(|(p, _)| p.starts_with("body/head")), "{name}: no head");
+            }
         }
     }
 

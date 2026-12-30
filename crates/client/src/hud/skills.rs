@@ -112,6 +112,11 @@ impl SkillToasts {
         self.push(Line { kind: LineKind::News { text }, at: now, shown: RollUp::default() });
     }
 
+    /// A line at `now` that is seen and not heard: a level that opens nothing.
+    pub fn noted(&mut self, text: String, now: f32) {
+        self.push(Line { kind: LineKind::News { text }, at: now, shown: RollUp::default() });
+    }
+
     /// The news lines showing, newest last.
     #[cfg(test)]
     pub fn news_showing(&self) -> impl Iterator<Item = &str> {

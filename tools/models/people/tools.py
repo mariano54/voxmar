@@ -3,7 +3,7 @@ running forward through the fist as the arm hangs, its edge down."""
 
 import numpy as np
 
-from kit.skin import TEXELS
+from kit.skin import TEXELS, clumps
 from kit.xf import V, ry, rz
 
 from .clothes import cloth, dark
@@ -186,6 +186,36 @@ def club(m):
     m.stuff("stud", steel)
 
 
+def warden_blade(m):
+    """The hollow warden's: a slab of iron as long as a man is tall to the chest, its edge
+    notched, its point broken off, wound at the grip for two hands."""
+    m.begin("warden_blade")
+    _stick(m, "hilt", -0.30, 0.11, 0.021)
+    _block(m, "pommel", -0.315, 0, (0.034, 0.038, 0.030))
+    _block(m, "guard", 0.125, 0, (0.032, 0.165, 0.026))
+    # Along it: how far its back and its edge stand from the haft, and how thick it is.
+    cut = [(0.150, 0.066, -0.078, 0.022), (0.30, 0.066, -0.086, 0.021), (0.42, 0.068, -0.094, 0.020), (0.455, 0.068, -0.066, 0.020), (0.50, 0.068, -0.100, 0.020), (0.74, 0.072, -0.112, 0.018), (0.785, 0.072, -0.080, 0.018), (0.83, 0.072, -0.118, 0.018), (1.06, 0.070, -0.128, 0.016), (1.15, 0.030, -0.128, 0.013), (1.235, -0.052, -0.112, 0.008)]
+    rings = [np.array([_at(x * t, y, z) for x, y in ((-1, a), (1, a), (1, b + 0.040), (0.12, b), (-0.12, b), (-1, b + 0.040))]) for z, a, b, t in cut]
+    m.ring_loft("blade", rings, [R] * len(rings))
+    m.stuff("hilt", cloth("leather", 124))
+    m.stuff("hilt", lambda b, k: b.light(k & ((b.u + b.v) % 3 == 0), -0.26))
+    for part in ("pommel", "guard", "blade"):
+        m.stuff(part, steel)
+    along = lambda b: GRIP[2] - b.z
+
+    def rusted(b, k):
+        # Eaten from the back and out of the notches; the edge still ground bright.
+        eaten = b.rnd(241, b.u // 2, b.v // 2) * 0.5 + 0.5 * clumps(b.p, 5, 242)
+        b.light(k, -0.12)
+        b.put(k & (eaten > 0.42), "rust", 0.92 + 0.3 * (b.rnd(243) - 0.5))
+        b.put(k & (eaten > 0.60), "rust", 0.70)
+        b.light(k & (np.abs(b.y - GRIP[1] + 0.004) < 0.6 / TEXELS) & (along(b) < 1.0), -0.30)
+        b.put(k & (b.y < GRIP[1] - 0.074) & (b.rnd(244) > 0.18), "metal", 1.24)
+
+    m.stuff("blade", rusted)
+    m.stuff("guard", lambda b, k: b.put(k & (b.rnd(245) > 0.6), "rust", 0.95))
+
+
 def bow(m):
     """Held across, its string toward the body."""
     m.begin("bow")
@@ -218,7 +248,7 @@ def lute(m):
     m.stuff("neck", lambda b, k: b.light(k, -0.30))
 
 
-EVERY = (club, bow, lute, hammer, broom, hoe, fork, axe, rod, staff, crook, spear, rolling_pin, mug, bread, basket, sword)
+EVERY = (club, warden_blade, bow, lute, hammer, broom, hoe, fork, axe, rod, staff, crook, spear, rolling_pin, mug, bread, basket, sword)
 
 
 def make(m):

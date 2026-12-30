@@ -619,12 +619,16 @@ impl Client {
 
     /// Runs a command and returns the console lines it answers with.
     #[track_caller]
+    /// What the server answers to a command: not what somebody happens to say meanwhile (a
+    /// priest shouting an intruder out of his house), which stays in `chat`.
     fn command(&mut self, line: &str) -> Vec<(ChatKind, String)> {
         self.chat.clear();
         self.said.clear();
         self.connection.send(ClientMessage::Command { line: line.into() });
-        self.pump_until(|c| !c.chat.is_empty());
-        std::mem::take(&mut self.chat)
+        self.pump_until(|c| c.chat.iter().any(|(kind, _)| *kind != ChatKind::Chat));
+        let (said, answer) = std::mem::take(&mut self.chat).into_iter().partition(|(kind, _)| *kind == ChatKind::Chat);
+        self.chat = said;
+        answer
     }
 
     /// Waits until the server has handled everything sent before (refused or instant
@@ -1679,39 +1683,59 @@ fn creatures_are_tamed_by_feeding_and_kept_ones_breed() {
     let mut client = join_content(content);
     let hen = client.content.creatures.find("junglefowl").expect("junglefowl in the content");
     let wheat = client.content.blocks.id("base:wheat").unwrap();
+    // The two summoned, not a wild one that comes by.
+    let wild: Vec<u32> = client.creatures.keys().copied().collect();
+    let here = client.position;
+    let ours = |c: &Client| -> Vec<u32> {
+        let mut new: Vec<_> = c.creatures.values().filter(|v| v.species == hen && !wild.contains(&v.id)).map(|v| (v.position.distance(here), v.id)).collect();
+        new.sort_by(|a, b| a.0.total_cmp(&b.0));
+        new.into_iter().take(2).map(|(_, id)| id).collect()
+    };
     client.ok("/summon junglefowl 2 ~ ~ ~");
+    client.pump_until(|c| ours(c).len() == 2);
+    let hens = ours(&client);
     client.clear();
     client.ok("/give wheat 64");
-    client.pump_until(|c| c.creatures.values().filter(|v| v.species == hen).count() == 2 && c.inventory.get(0).is_some_and(|s| s.item == wheat));
+    client.pump_until(|c| c.inventory.get(0).is_some_and(|s| s.item == wheat));
     // Hold the wheat.
     client.connection.send(ClientMessage::Input(PlayerInput { teleport: client.teleports, position: client.position, yaw: 0.0, pitch: 0.0, selected_slot: 0, flying: false }));
-    let hens: Vec<u32> = client.creatures.iter().filter(|(_, v)| v.species == hen).map(|(&id, _)| id).collect();
+    // Holds the wheat out to one from beside it, until it is eaten, `done` holds, or half a
+    // server second has gone (it walked off before the server heard): whether it was eaten.
+    let held = |c: &Client| c.inventory.get(0).filter(|s| s.item == wheat).map_or(0, |s| s.count);
+    let feed = |client: &mut Client, id: u32, done: &dyn Fn(&Client) -> bool| {
+        let at = client.creatures[&id].position;
+        client.ok(&format!("/tp {} {} {}", at.x + 0.8, at.y, at.z));
+        let (had, until) = (held(client), client.ticks() + TICKS_PER_SECOND as u64 / 2);
+        client.propose("base:tend", ActionTarget::Creature(id));
+        client.pump_until(|c| held(c) < had || done(c) || c.ticks() >= until);
+        held(client) < had
+    };
     // Feed each until it is ours: three to five feedings at level 1.
     for &id in &hens {
-        let mut fed = 0;
+        let (mut fed, mut offered) = (0, 0);
         while !client.creatures[&id].kept {
-            assert!(fed < 12, "{fed} feedings did not tame it");
-            let at = client.creatures[&id].position;
-            client.ok(&format!("/tp {} {} {}", at.x + 0.8, at.y, at.z));
-            client.propose("base:tend", ActionTarget::Creature(id));
-            fed += 1;
-            let asked = Instant::now();
-            client.pump_until(|c| c.creatures[&id].kept || asked.elapsed() > Duration::from_millis(300));
+            assert!(fed < 12 && offered < 200, "{fed} feedings of {offered} offered did not tame it");
+            fed += u32::from(feed(&mut client, id, &|c| c.creatures[&id].kept));
+            offered += 1;
+            // What came of it is told by the next tick or two.
+            let until = client.ticks() + 4;
+            client.pump_until(|c| c.creatures[&id].kept || c.ticks() >= until);
         }
         assert_eq!(client.creatures[&id].owner, Some(client.id));
     }
-    // Fed again, the two are ready, come together and a young one is born.
-    for &id in &hens {
-        let at = client.creatures[&id].position;
-        client.ok(&format!("/tp {} {} {}", at.x + 0.8, at.y, at.z));
-        client.propose("base:tend", ActionTarget::Creature(id));
-        client.pump_until(|c| c.creatures[&id].ready || !c.creatures.values().any(|v| v.young));
-    }
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !client.creatures.values().any(|v| v.young && v.kept) {
-        assert!(Instant::now() < deadline, "no young one was born");
-        let until = Instant::now() + Duration::from_millis(200);
-        client.pump_until(|_| Instant::now() > until);
+    // Fed again, the two are ready, come together and a young one is born: one not ready
+    // (walked off, or ready so long ago it is over) is fed again, however the waits fall.
+    let born = |c: &Client| c.creatures.values().any(|v| v.young && v.kept);
+    let from = client.ticks();
+    while !born(&client) {
+        assert!(client.ticks() < from + 600 * TICKS_PER_SECOND as u64, "no young one was born in ten minutes");
+        for &id in &hens {
+            if !client.creatures[&id].ready && !born(&client) {
+                feed(&mut client, id, &|c| c.creatures[&id].ready || born(c));
+            }
+        }
+        let until = client.ticks() + TICKS_PER_SECOND as u64;
+        client.pump_until(|c| born(c) || c.ticks() >= until);
     }
     // The chick inherits its plumage from its parents: each of its two alleles is one of
     // theirs (mutation is off in this pack; at the game's rate, a few chicks in a
@@ -2520,10 +2544,10 @@ fn quests_finish_from_what_was_done_and_reward_it() {
     }
     client.propose("core:craft", ActionTarget::Slot(0));
     client.chat.clear();
-    // Finished, it waits to be claimed: the chat line points to the quest screen, and its
-    // Engineering is not given with it.
+    // Finished, it waits to be claimed, and its Engineering is not given with it. (The player's
+    // screen says so from the quest's state; the chat does not say it too.)
     let paid = quest_xp(&client, "base:crafting_table");
-    client.pump_until(|c| done(c, "base:crafting_table") && c.chat.iter().any(|(_, t)| t.contains("Quest done: Crafting Table. Its reward is waiting")));
+    client.pump_until(|c| done(c, "base:crafting_table"));
     client.settle();
     assert!(!client.earned.contains(&paid), "finishing paid before it was claimed: {:?}", client.earned);
     assert!(!client.claimed("base:crafting_table"));
@@ -2841,7 +2865,7 @@ fn looking_an_item_up_finishes_the_look_it_up_quest() {
     client.chat.clear();
     client.earned.clear();
     client.connection.send(ClientMessage::LookedUp { item: pickaxe });
-    client.pump_until(|c| done(c) && c.chat.iter().any(|(_, t)| t.contains("Quest done: Look It Up")));
+    client.pump_until(|c| done(c));
     client.claim("base:look_it_up");
     let paid = quest_xp(&client, "base:look_it_up");
     client.pump_until(|c| c.earned.contains(&paid));
@@ -2850,7 +2874,6 @@ fn looking_an_item_up_finishes_the_look_it_up_quest() {
     }
     client.wait_server(2);
     assert_eq!(client.earned.iter().filter(|&&xp| xp == paid).count(), 1, "repeated look-ups rewarded XP again");
-    assert_eq!(client.chat.iter().filter(|(_, text)| text.contains("Quest done: Look It Up")).count(), 1, "the quest completed again");
 }
 
 /// A content directory with one more package, `zz_test`, holding `files`: what a mod adds.
@@ -2904,7 +2927,6 @@ fn a_quest_is_done_at_the_next_check_once_its_goal_holds_and_rewards_once() {
     client.chat.clear();
     client.ok("/give stick 1");
     client.pump_until(|c| done(c, "zz_test:sticks"));
-    assert!(client.chat.iter().any(|(_, line)| line.contains("Three Sticks")), "{:?}", client.chat);
     // Done, the torches wait to be claimed, and come once.
     client.after_server_ticks(TICKS_PER_SECOND as u64);
     assert_eq!(carried(&client, torch), 0);
@@ -3056,17 +3078,14 @@ fn a_claimed_reward_finishes_the_quests_it_holds_at_once() {
     std::fs::remove_dir_all(&assets).unwrap();
 }
 
-/// A quest that pays nothing has nothing to claim: it is claimed as it finishes, and the
-/// chat does not send the player to the quest screen.
+/// A quest that pays nothing has nothing to claim: it is claimed as it finishes.
 #[test]
 fn a_quest_that_pays_nothing_is_claimed_as_it_finishes() {
     let (assets, content) = with_mod("quests-free", &[("quests.ron", TEST_QUESTS)]);
     let mut client = join_content(content);
     client.pump_until(|c| !c.quests.is_empty());
-    client.chat.clear();
     client.ok("/skill mining 3");
     client.pump_until(|c| c.claimed("zz_test:walk"));
-    assert!(client.chat.iter().any(|(_, t)| t.contains("Quest done: Free Walk") && !t.contains("Claim")), "{:?}", client.chat);
     drop(client);
     std::fs::remove_dir_all(&assets).unwrap();
 }
@@ -6324,72 +6343,6 @@ fn armour_goes_on_from_the_hand_a_shield_guards_and_death_counts_what_is_worn() 
     assert!(carried(shirt) && carried(shield) && carried(sword), "the shirt, the shield and the sword are kept");
 }
 
-#[test]
-fn backing_off_at_a_walk_does_not_escape_a_creatures_blow() {
-    real_time("combat is judged on the clock: blows by when they arrived, wind-ups and rhythm in seconds, not in ticks");
-    use voxmar_engine::combat::Defended;
-    // The wiki's draft 65: a wind-up follows its target at a run for its first part and
-    // the blow lunges as it lands, so stepping back at a walk (4.7 blocks a second) as it
-    // winds up is still within its reach; only a dodge passes it (the test above). Big and
-    // slow (a bear, a frost stag) and small and quick (a cave crawler, an ember salamander).
-    let walk = 4.7;
-    for name in ["brown_bear", "frost_stag", "cave_crawler", "ember_salamander"] {
-        let mut client = Client::join();
-        client.ok("/clear");
-        client.ok("/gamemode survival");
-        client.ok("/skill hitpoints 60");
-        client.pump_until(|c| c.health >= 100);
-        let (id, _) = beside(&mut client, name);
-        // Provoked with bare hands at Attack 1, so a small one (a salamander has 9
-        // hitpoints, an iron sword's max hit) lives to strike twice.
-        client.ok("/skill attack 1");
-        let slot = (0..voxmar_engine::inventory::HOTBAR_SLOTS).find(|&s| client.inventory.get(s).is_none()).expect("an empty hand");
-        let mut outcomes = Vec::new();
-        let mut askew = 0;
-        while outcomes.len() < 2 {
-            // A blow taken lets the creature recover a while before it is provoked again.
-            if !outcomes.is_empty() {
-                client.wait_server_asked(1);
-            }
-            let before = provoke_until_it_winds_up(&mut client, id, slot, name);
-            // Only a wind-up begun facing us: one begun facing away (a creature struck from
-            // behind or the side) turns at its turn rate, and walks at a third of its pace
-            // while it does, so stepping back from it is a different matter. (Its view goes
-            // out the tick its pose comes on, with the way it faces then.) Such a blow is
-            // let fall, and the creature provoked again.
-            let view = client.creatures[&id];
-            let to_us = (client.position - view.position).with_y(0.0).normalize_or_zero();
-            let facing = Vec3::new(-view.yaw.sin(), 0.0, -view.yaw.cos());
-            if to_us.dot(facing) < 45f32.to_radians().cos() {
-                askew += 1;
-                assert!(askew <= 6, "the {name} wound up facing away {askew} times");
-                wait_for_blow(&mut client, id, before);
-                client.wait_server_asked(1);
-                continue;
-            }
-            // Straight back from it, facing it, until the blow lands: a walk's worth each
-            // server tick, as the creature moves by them (a server running behind moves
-            // both slower). Ticks are read off the server as it runs: the `Time` it tells
-            // once a second would move us in jumps of a whole second's walk.
-            let away = (client.position - client.creatures[&id].position).with_y(0.0).normalize_or_zero();
-            let started = client.ticks();
-            let mut last = started;
-            while blow_from(&client.hurt_by, id, before).is_none() {
-                let now = client.ticks();
-                assert!(now < started + 5 * TICKS_PER_SECOND as u64, "the {name}'s blow never came: {:?}", client.creatures.get(&id).map(|v| v.pose));
-                client.position += away * walk * (now - last) as f32 / TICKS_PER_SECOND as f32;
-                last = now;
-                let yaw = yaw_toward(client.position, client.creatures[&id].position);
-                client.connection.send(ClientMessage::Input(PlayerInput { teleport: client.teleports, position: client.position, yaw, pitch: 0.0, selected_slot: slot as u8, flying: false }));
-                client.pump_until(|c| blow_from(&c.hurt_by, id, before).is_some() || c.ticks() > last);
-            }
-            let struck = blow_from(&client.hurt_by, id, before).expect("the selected creature struck");
-            outcomes.push(client.hurt[struck].1);
-        }
-        assert!(outcomes.iter().all(|&o| matches!(o, Defended::Hit | Defended::Missed)), "backing off a {name} at a walk came to {outcomes:?}");
-    }
-}
-
 /// Waits for the bear `id` to strike while the guard is up and the player looks `off`
 /// radians away from it, holding `slot`; returns what came of the blow.
 ///
@@ -7149,8 +7102,12 @@ fn saved_generation(dir: &std::path::Path) -> u64 {
 
 /// Waits until the server has finished the loop that handled what was sent before now: a
 /// `/seed` answer, then the next time it tells, sent by a later step of that loop or after.
+/// The answer itself, by its number: a server whose saves fail says so whenever it finds
+/// out, and that line may come before it.
 fn after_this_loop(client: &mut Client) {
-    client.ok("/seed");
+    client.chat.clear();
+    client.connection.send(ClientMessage::Command { line: "/seed".into() });
+    client.pump_until(|c| c.chat.iter().any(|(kind, text)| *kind == ChatKind::Info && text.contains(char::is_numeric)));
     let told = client.server_tick;
     client.pump_until(|c| c.server_tick > told);
 }
@@ -10742,6 +10699,18 @@ fn first_fights_measured() {
 /// of, to the side, and every other plain one met with the guard. For each: how long the kill took
 /// and how much of it was spent chasing, the health left (or a death), and the blows that
 /// came back. Run by hand (`--ignored --nocapture`); it fights on the clock, so a loaded
+/// Gives the player `piece` of armour and puts it on.
+fn wear(client: &mut Client, piece: &str) {
+    use voxmar_engine::inventory::{SLOTS, WORN, worn_slot};
+    client.ok(&format!("/give {piece} 1"));
+    let item = client.content.blocks.id(&format!("base:{piece}")).unwrap();
+    client.pump_until(|c| (0..SLOTS).any(|s| c.inventory.get(s).is_some_and(|s| s.item == item)));
+    let from = (0..SLOTS).find(|&s| client.inventory.get(s).is_some_and(|s| s.item == item)).unwrap();
+    let to = worn_slot(item).unwrap();
+    client.propose("core:transfer", ActionTarget::Slots { from: from as u8, to: (WORN + to) as u8, count: 1 });
+    client.pump_until(|c| c.inventory.worn[to].is_some_and(|s| s.item == item));
+}
+
 /// machine stretches it.
 #[test]
 #[ignore = "a measurement, printed: run by hand"]
@@ -10753,7 +10722,9 @@ fn first_age_fights_balanced() {
     type Run = (bool, bool, f32, f32, usize, u32, f32);
     let only = std::env::var("FIGHT_ONLY").ok();
     let runs: u32 = std::env::var("FIGHT_RUNS").ok().and_then(|r| r.parse().ok()).unwrap_or(3);
-    let weapon = std::env::var("FIGHT_WEAPON").unwrap_or_else(|_| "stone_sword".into());
+    let weapon = std::env::var("FIGHT_WEAPON").ok();
+    // Whether the Rootmother is met with a fire lit by her.
+    let fire = std::env::var("FIGHT_FIRE").as_deref() != Ok("0");
     #[derive(Clone, Copy, PartialEq)]
     enum Mode {
         Open,
@@ -10766,8 +10737,16 @@ fn first_age_fights_balanced() {
         Ok("2") => vec![Mode::Reading],
         _ => vec![Mode::Open, Mode::Guarding, Mode::Reading],
     };
+    // A boss is met by the player its quest is for: levels, the weapon in hand and what is worn.
+    let ready = |name: &str| -> (&[&str], &str, &[&str]) {
+        match name {
+            "old_tusk" => (&["attack 5", "defence 4", "hitpoints 12"], "flint_spear", &[]),
+            "rootmother" => (&["attack 12", "defence 10", "hitpoints 15"], "copper_sword", &["hide_hood", "hide_tunic", "hide_trousers", "hide_boots"]),
+            _ => (&[], "stone_sword", &[]),
+        }
+    };
     let mut lines = Vec::new();
-    for name in ["wild_boar", "badger", "fox", "aurochs", "wolf", "brown_bear", "scarred_wolf", "bristleback", "brood_crawler", "hollow_warden"].into_iter().filter(|n| only.as_deref().is_none_or(|o| o.split(',').any(|o| o == *n))) {
+    for name in ["wild_boar", "badger", "fox", "aurochs", "wolf", "brown_bear", "scarred_wolf", "bristleback", "brood_crawler", "hollow_warden", "old_tusk", "rootmother"].into_iter().filter(|n| only.as_deref().is_none_or(|o| o.split(',').any(|o| o == *n))) {
         for &mode in &modes {
             let guarding = mode != Mode::Open;
             let named = match mode { Mode::Open => "open", Mode::Guarding => "guarding", Mode::Reading => "reading" };
@@ -10775,7 +10754,14 @@ fn first_age_fights_balanced() {
             for run in 0..runs {
                 let mut client = Client::join();
                 client.ok("/gamemode survival");
-                client.pump_until(|c| c.max_health > 0 && c.health == c.max_health);
+                let (levels, own, worn) = ready(name);
+                for level in levels {
+                    client.ok(&format!("/skill {level}"));
+                }
+                // Their health grown to their Hitpoints, two a level.
+                let whole = levels.iter().find_map(|l| l.strip_prefix("hitpoints ")).map_or(1, |l| l.parse::<u8>().unwrap() * 2);
+                client.pump_until(|c| c.max_health >= whole && c.health == c.max_health);
+                let weapon = weapon.as_deref().unwrap_or(own);
                 let species = client.content.creatures.find(name).unwrap();
                 let def = client.content.creatures.get(species).def.clone();
                 let feel = client.content.combat.feel;
@@ -10786,11 +10772,25 @@ fn first_age_fights_balanced() {
                 for wall in ["~-40 ~ ~-40 ~40 ~2 ~-40", "~-40 ~ ~40 ~40 ~2 ~40", "~-40 ~ ~-40 ~-40 ~2 ~40", "~40 ~ ~-40 ~40 ~2 ~40"] {
                     client.ok(&format!("/fill {wall} stone"));
                 }
+                if name == "rootmother" {
+                    // Her hollow's roof, of glass: the sun on her would do for a fire.
+                    client.ok("/fill ~-40 ~7 ~-40 ~40 ~7 ~40 glass");
+                }
                 let item = client.content.blocks.id(&format!("base:{weapon}")).unwrap();
                 client.ok("/clear");
                 client.ok(&format!("/give {weapon} 1"));
                 client.pump_until(|c| (0..voxmar_engine::inventory::HOTBAR_SLOTS).any(|s| c.inventory.get(s).is_some_and(|s| s.item == item)));
                 let slot = (0..voxmar_engine::inventory::HOTBAR_SLOTS).find(|&s| client.inventory.get(s).is_some_and(|s| s.item == item)).unwrap();
+                for piece in worn {
+                    wear(&mut client, piece);
+                }
+                if name == "rootmother" && fire {
+                    // Four of them, so one burns within her reach of it wherever she stands.
+                    for at in ["~3 ~ ~3", "~-3 ~ ~3", "~3 ~ ~6", "~-3 ~ ~6", "~3 ~ ~", "~-3 ~ ~"] {
+                        client.ok(&format!("/setblock {at} campfire"));
+                    }
+                }
+                let braces = client.content.combat.guard(&client.content.combat.wielded(Some(item), |_| 1)).is_some_and(|g| g.brace);
                 client.drain();
                 // Each run a few ticks later than the last: the server's rolls go by its tick.
                 client.after_server_ticks(7 * u64::from(run));
@@ -10815,9 +10815,9 @@ fn first_age_fights_balanced() {
                 let mut guard: Option<(Instant, Instant)> = None;
                 let mut up = false;
                 // The dash waited for and the dash under way: when, and which way; and heavy blows so far.
-                let (mut dodge_at, mut dash, mut heavies) = (None::<Instant>, None::<(Instant, Vec3)>, 0u32);
+                let (mut dodge_at, mut dash, mut heavies, mut plain) = (None::<Instant>, None::<(Instant, Vec3)>, 0u32, 0u32);
                 let mut leaving = None::<Instant>;
-                while client.creatures.contains_key(&id) && client.died == died_before && start.elapsed() < Duration::from_secs(120) {
+                while client.creatures.contains_key(&id) && client.died == died_before && start.elapsed() < Duration::from_secs(if def.boss { 240 } else { 120 }) {
                     let now = Instant::now();
                     let dt = (now - last).as_secs_f32().min(0.1);
                     last = now;
@@ -10864,12 +10864,16 @@ fn first_age_fights_balanced() {
                         let w = attack.and_then(|a| a.windup).unwrap_or(feel.creature_windup);
                         let heavy = attack.is_some_and(|a| a.heavy);
                         heavies += u32::from(heavy);
-                        if mode == Mode::Reading && heavy {
+                        plain += u32::from(!heavy);
+                        // Run onto a braced point: the spear up as it sets off, till it has come.
+                        if let Some(charge) = attack.and_then(|a| a.charge).filter(|_| braces && mode != Mode::Open && heavies % 4 != 3) {
+                            guard = Some((since + Duration::from_secs_f32((w - 0.2).max(0.0)), since + Duration::from_secs_f32(w + charge.seconds())));
+                        } else if mode == Mode::Reading && heavy {
                             // Late in the wind-up, its aim locked; one in four missed.
                             if heavies % 4 != 3 {
                                 dodge_at = Some(since + Duration::from_secs_f32(w - 0.12));
                             }
-                        } else if guarding && tells % 2 == 1 {
+                        } else if guarding && (if heavy { tells } else { plain }) % 2 == 1 {
                             guard = Some((since + Duration::from_secs_f32((w - 0.1).max(0.0)), since + Duration::from_secs_f32(w + 0.25)));
                         }
                     }

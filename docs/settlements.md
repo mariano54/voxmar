@@ -427,7 +427,22 @@ shape: a baker's puffed cap, a farmer's straw brim, a smith's long apron and gau
 guard's kettle hat, tabard and spear. The server says when they are at their work
 (`Pose::Working`) or talking (`Talking`); the client picks what that looks like by what is
 about them, with the tool for it in hand (`villager_life.rs`). Their voice is the synthesized
-`person` (`creature_sounds.ron`), higher for a child. Clothing by culture is not there yet.
+`person` (`creature_sounds.ron`), higher for a child.
+
+**Dress by culture.** Each family of `cultures.ron` may give a `dress` (engine
+`creature::people::Folk`): the cloth of its shirts and trousers, its `trims` (a town's guards
+wear the first two on their tabards), `swaps` (what its people wear for a garment of
+`people.ron`: a kilt for trousers, a wide felt hat for a cap), `wear` (what any of them may
+wear besides) and the clip they greet with (a bow for a wave). A creature's view carries its
+people's number (`CreatureView::folk`, in the order the packages give the families). A calling
+that is `uniform` (guards) keeps its own cut in every land. A family without a `dress`
+wears what `people.ron` says.
+
+**Stations.** Each of a calling's `works` in `people.ron` may name blocks (`at`, by name or
+tag): the server stands them beside one, or across a counter from it, turned to it, no two at
+one spot (`Server::station`), the first kind of block there is; the smith at the anvil, the
+priest at the altar, the baker at the oven, the woodcutter at the logs, the farmer at the
+crops. With none about, they work where the building has room.
 
 The server keeps them only near players (`crates/server/src/villagers.rs`, every number
 in `people.live`): a settlement comes to life within `active` blocks of a player, its
@@ -477,6 +492,22 @@ their bed for the night, they sigh content once a night. A guard sent after a pl
 struck a villager (or killed one, in one blow or many) knows who they are after, whatever
 stands between them.
 
+**Talked to** (Dec 30, server's townsfolk.rs; the words in `wandering.ron`'s `townsfolk` events):
+right-clicked with nothing they want in hand, each answers in their own name instead of being
+read like a creature. The first anyone is asked in a town, a stranger is fed (two bread and
+Sustained; the quest A Town at Last). After that each calling has something of its own, once to
+a player in each town (kept on their tallies): a smith whets their tools and points to the
+nearest ore sample, a farmer gives seed, an innkeeper a supper that heals, an elder the way to
+the nearest Rootmother's hollow, a child the way to a locked chest, a herder how Old Tusk is
+beaten, a trader and any villager the way to the next town. Then a greeting. Whoever is at
+their work with something to trade says what.
+
+**Sold for coins**: a baker, miller, tanner, smith, trader, innkeeper, priest, fisher, farmer,
+herder or woodcutter at their work sells one thing a day for coins held out, as often as they
+are held out (`trades` wanting `gold_coin`): bread, flour, seed, a hot meal, a lamp, a fishing
+rod, a smith's copper axe, shovel or knife. Nothing the main line or its fuel asks a player to
+have. First coins come of the camp's chest, finds, quests and leaders.
+
 One keeping a market stall trades there, and only there (`trades` on their species in
 creatures_villagers.ron, checked at load): while at work within a block of their stall,
 they want one thing a day (by the day and who they are) that the first two ages teach a
@@ -498,9 +529,14 @@ holding it) they take it, say thanks and go back to their day, wanting another n
 why. A child coming to food is not counted as a lured creature. The content test that keeps
 stall wants taught also keeps every villager's favourite taught by a nomad or farm quest.
 
+One a monster frightens runs home (2.6 times their walk) and cowers there till it is over; rain
+hurries them in. At a trade they turn to the player and hand it over. On the square some sit on
+its benches, and at the inn they eat and drink, sat down where there is a seat no one has
+(`Pose::Eating`, `Trading`, `Cowering`).
+
 People sit at their own tables: `people.sit` of their stays about the house (0.4) are spent
 on a seat of their own (`Building::seats`, one for each of the home's people in the order
-they live there), resting and turned to the table beside it; one with no seat to sit on, or
+they live there), resting or at a meal and turned to the table beside it; one with no seat to sit on, or
 whose seat is gone, stays on their feet about the room. At bedtime each lies on a bed of
 their own (`Building::beds`, the same way), and one with none sleeps about the room. Nobody
 is sent to a seat a player sits on or a bed a player lies in, and one resting on a seat or a
@@ -531,7 +567,8 @@ list, so a rich martial hold hangs banners and a festive one paper lanterns and 
 Pieces never stand in the doorway or at the foot of a stair, and none cuts a part of a
 floor off from the door: the floor is walked from the door (and from each stairwell
 upstairs) before every solid piece is set. A home with a lit hearth needs no stove; one
-without may get one. Only plain homes are furnished: inns, temples and workshops keep their
+without may get one. An inn is furnished for its keepers with
+`counts.inn_tables` tables, a full round of seats at each. Temples and workshops keep their
 own insides.
 
 Every piece is a furnishing (P58a), so breaking it in a village gives nothing, and a bed in

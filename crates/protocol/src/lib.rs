@@ -62,7 +62,9 @@ pub use voxmar_engine::weather::Weather;
 // 63: ServerMessage::Timber, a felled tree going over as one body.
 // 64: what another player wears (PlayerView::worn), and people at work or talking
 // (Pose::Working, Pose::Talking).
-pub const PROTOCOL_VERSION: u32 = 64;
+// 65: which people a settlement's person is of (CreatureView::folk), people at a meal, trading
+// or cowering (Pose), and what another player is busy at (PlayerView::busy).
+pub const PROTOCOL_VERSION: u32 = 65;
 
 /// Lines of news a client shows at once (its toasts). The server keeps one fewer waiting for
 /// a player away, so all of it is seen as they come back on with a line still free for
@@ -309,6 +311,8 @@ pub struct CreatureView {
     pub ready: bool,
     /// How far a wild one has come to trust the player feeding it, in hundredths.
     pub trust: u8,
+    /// The people a settlement's person is of (`people::People::folk_number`), 0 for none.
+    pub folk: u8,
     /// Its genes, packed (`engine::genes::pack`), for the client to paint what shows.
     pub genes: [u16; voxmar_engine::genes::MOST],
 }
@@ -376,6 +380,18 @@ pub struct PlayerView {
     pub worn: [Option<BlockId>; WORN_SEEN],
     /// What they are doing in a fight, as the server has it.
     pub fight: FightView,
+    pub busy: Busy,
+}
+
+/// What a player is part way through, for others to see.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Busy {
+    #[default]
+    Nothing,
+    /// Eating or drinking what is in their hand.
+    Eating,
+    /// Mining, or anything else that takes them time at something before them.
+    Working,
 }
 
 /// How many of the worn slots (`inventory::WORN` on) others see: all but the charm.

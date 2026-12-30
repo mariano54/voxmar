@@ -34,6 +34,7 @@
 use std::collections::BTreeMap;
 
 use rustc_hash::FxHashMap;
+use voxmar_engine::block::BlockId;
 use voxmar_engine::coords::ColumnPos;
 use voxmar_engine::creature::brain::{Errand, Pose};
 use voxmar_engine::creature::{Bark, Behaviour, CreatureId, Kind, mix, unit_from};
@@ -55,6 +56,7 @@ fn ticks(seconds: f32) -> u64 {
 /// of anyone's died.
 #[derive(Default)]
 pub struct Villagers {
+    callings: Callings,
     towns: BTreeMap<u64, Town>,
     by_creature: FxHashMap<u32, (u64, usize)>,
     /// Cells searched for ways this tick, so a whole village waking at once spreads its
@@ -70,6 +72,9 @@ pub struct Villagers {
     /// A short-lived guard cooldown outlives a forgotten town, so leaving/rejoining
     /// cannot reset a safe-spot fight. Entries expire on the server's clock.
     recovering: BTreeMap<(u64, usize), Recovery>,
+    /// Who last talked to whom (player, creature), when, and when they last said what they
+    /// trade (`townsfolk`): clicked at again and again, they do not say it all again.
+    pub(crate) talked: FxHashMap<(u32, u32), (u64, u64)>,
     /// Who barked what to which player, until the tick they may again
     /// (`Barking::every`, `Server::bark`).
     pub(crate) barked: FxHashMap<(u32, u32, Bark), u64>,
@@ -77,6 +82,60 @@ pub struct Villagers {
     /// settlement, where they fell and who killed them (`call_guards`).
     slain: Vec<(u64, Vec3, u32)>,
 }
+
+/// What the peoples' data (`people.ron`, `cultures.ron`) says that their days go by: the
+/// blocks each calling works at, first choices first, and the peoples by number.
+#[derive(Default)]
+pub(crate) struct Callings {
+    stations: FxHashMap<CreatureId, Vec<Vec<BlockId>>>,
+    folk: FxHashMap<String, u8>,
+}
+
+impl Callings {
+    pub(crate) fn of(content: &voxmar_engine::content::Content) -> Self {
+        use voxmar_engine::creature::people::People;
+        let people = match People::load(&content.files) {
+            Ok(people) => people,
+            Err(why) => {
+                tracing::warn!("settlement people have no stations nor dress of their own: {why}");
+                return Self::default();
+            }
+        };
+        let blocks = &content.blocks;
+        let named = |want: &String| {
+            let is = move |id: &BlockId| {
+                let def = blocks.def(*id);
+                def.has_tag(want) || def.name.rsplit(':').next().is_some_and(|name| name == want)
+            };
+            blocks.ids().filter(is).collect::<Vec<_>>()
+        };
+        let stations = content
+            .creatures
+            .iter()
+            .filter_map(|(id, species)| {
+                let kind = people.kinds.get(species.def.body.person.as_deref()?)?;
+                let works: Vec<Vec<BlockId>> = kind.works.iter().map(|w| w.at.iter().flat_map(&named).collect::<Vec<_>>()).filter(|w: &Vec<_>| !w.is_empty()).collect();
+                (!works.is_empty()).then_some((id, works))
+            })
+            .collect();
+        let folk = people.folk.iter().map(|(name, _)| (name.clone(), people.folk_number(name))).collect();
+        Self { stations, folk }
+    }
+}
+
+/// How much faster than they walk they go home from a threat, and in out of the rain.
+const FLIGHT: f32 = 2.6;
+const HURRY: f32 = 1.5;
+/// The share of their time sat at their own table they are at a meal.
+const MEALS: f32 = 0.4;
+/// The share of their time at work they are at their station, if there is one.
+const AT_STATION: f32 = 0.85;
+/// How often one on the square stays where they are when a spell there is over.
+const STAY_PUT: f32 = 0.7;
+/// The share of those on the square who stand in one of its rounds of talk.
+const GATHER: f32 = 0.8;
+/// Seconds they take to hand over what was traded for.
+const HANDS_OVER: f32 = 2.6;
 
 /// One of a settlement's people who died.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,6 +155,11 @@ struct Recovery {
 }
 
 impl Villagers {
+    /// The settlement one of its people belongs to.
+    pub(crate) fn town_of(&self, id: u32) -> Option<u64> {
+        self.by_creature.get(&id).map(|&(town, _)| town)
+    }
+
     fn remember_town(&mut self, info: SettlementInfo, margin: i32) {
         let mut town = Town::new(info, margin);
         for (i, person) in town.people.iter_mut().enumerate() {
@@ -110,9 +174,9 @@ impl Villagers {
     }
 
     /// From who died, as saved.
-    pub(crate) fn restore(saved: Vec<SavedDead>) -> Self {
+    pub(crate) fn restore(saved: Vec<SavedDead>, callings: Callings) -> Self {
         let dead = saved.into_iter().map(|d| ((d.town, d.person), Dead { generation: d.generation, away_until: d.away_until })).collect();
-        Self { dead, ..Self::default() }
+        Self { dead, callings, ..Self::default() }
     }
 
     /// Who died, to save. One entry a person ever killed (their newcomers' looks hang on
@@ -150,7 +214,7 @@ impl Villagers {
         let trip = self.towns.get(&town)?.people[i].trip.as_ref()?;
         let to = *trip.path.get(trip.step)?;
         let last = trip.step + 1 >= trip.path.len();
-        Some(Errand { to: to.as_vec3() + Vec3::new(0.5, 0.0, 0.5), last, pose: trip.pose, face: trip.face, chase: trip.pursuit.map(|_| handoff), pace: 1.0, steady: false })
+        Some(Errand { to: to.as_vec3() + Vec3::new(0.5, 0.0, 0.5), last, pose: trip.pose, face: trip.face, chase: trip.pursuit.map(|_| handoff), pace: trip.pace, steady: false })
     }
 }
 
@@ -171,6 +235,11 @@ struct Town {
 struct Person {
     species: Option<CreatureId>,
     creature: Option<u32>,
+    /// What a greeting or a talk took them from where they stood: what they were at, when they
+    /// would leave it, and what they faced.
+    left_off: Option<(Pose, Option<u64>, Option<Vec3>)>,
+    /// Handing a player what they traded for: where the player's eyes were, till when.
+    trading: Option<(Vec3, u64)>,
     trip: Option<Trip>,
     /// A guard's quarry: the player, the nearest it has come to them, and when.
     quarry: Option<(u32, f32, u64)>,
@@ -223,7 +292,16 @@ enum Way {
     Later,
 }
 
+impl Person {
+    /// A greeting or a talk over: back to what it took them from, or off to their next spot.
+    fn go_back(&mut self, tick: u64) {
+        let Some(trip) = self.trip.as_mut() else { return };
+        (trip.pose, trip.next_spot, trip.face) = self.left_off.take().unwrap_or((trip.pose, Some(tick), None));
+    }
+}
+
 /// Where someone is going and the way there.
+#[derive(Clone)]
 struct Trip {
     place: Place,
     slot: usize,
@@ -232,6 +310,8 @@ struct Trip {
     path: Vec<IVec3>,
     step: usize,
     pose: Pose,
+    /// How fast they go there, as a share of their walk.
+    pace: f32,
     face: Option<Vec3>,
     /// Tick to move to another spot of the place, for places one stays at a while.
     next_spot: Option<u64>,
@@ -243,6 +323,13 @@ struct Trip {
     retry: u64,
     /// The player an angry guard is going after, by the way found to them.
     pursuit: Option<u32>,
+}
+
+impl Trip {
+    /// Whether one at `at` has come where the trip leads.
+    fn there(&self, at: Vec3) -> bool {
+        self.step + 1 >= self.path.len() && self.path.last().is_some_and(|c| (c.as_vec3() + Vec3::new(0.5, 0.0, 0.5)).with_y(at.y).distance(at) < 1.0)
+    }
 }
 
 impl Town {
@@ -571,6 +658,7 @@ impl Server {
             creature.health = health;
         }
         creature.home = home;
+        creature.folk = self.villagers.callings.folk.get(&self.villagers.towns[&town].info.culture.family).copied().unwrap_or(0);
         creature.scale = traits.scale * (scale.0 + (scale.1 - scale.0) * unit_from(mix(seed, 0x5ca1e)));
         creature.adult_scale = creature.scale;
         creature.body.size = (def.body.size.0 * creature.scale, def.body.size.1 * creature.scale);
@@ -586,7 +674,7 @@ impl Server {
     /// Where person `i` is meant to be now, and the trip that leaves them there.
     fn spot_for(&self, town: u64, i: usize, seed: u64) -> Option<(IVec3, Trip)> {
         let (place, slot, day) = self.place_now(town, i, seed);
-        let mut trip = Trip { place, slot, day, path: Vec::new(), step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, best: (f32::MAX, self.tick), retry: 0, pursuit: None };
+        let mut trip = Trip { place, slot, day, path: Vec::new(), step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, pace: 1.0, best: (f32::MAX, self.tick), retry: 0, pursuit: None };
         let target = self.target(town, i, seed, &mut trip, &self.live())?;
         trip.path = vec![target];
         Some((target, trip))
@@ -659,7 +747,7 @@ impl Server {
         };
         if fresh {
             let leg = self.villagers.towns[&town].people[i].trip.as_ref().filter(|t| t.place == place).map_or(0, |t| t.leg + 1);
-            let mut trip = Trip { place, slot, day, path: Vec::new(), step: 0, pose: Pose::Idle, face: None, next_spot: None, leg, best: (f32::MAX, tick), retry: 0, pursuit: None };
+            let mut trip = Trip { place, slot, day, path: Vec::new(), step: 0, pose: Pose::Idle, face: None, next_spot: None, leg, pace: 1.0, best: (f32::MAX, tick), retry: 0, pursuit: None };
             // Which spot, by the day, the place's slot and the trip's leg there, never the tick
             // it sets out on; a miss draws the next try otherwise.
             let misses = self.villagers.towns[&town].people[i].misses;
@@ -738,11 +826,25 @@ impl Server {
                 trip.face = None;
             }
             if !was {
+                if let Some(trip) = person.trip.as_mut() {
+                    trip.next_spot = Some(tick);
+                }
                 self.bark(id, Bark::Alarm);
             }
             return false;
         }
         self.shoo(id, town, i, react);
+        if let Some((eye, until)) = self.villagers.towns[&town].people[i].trading {
+            let person = &mut self.villagers.towns.get_mut(&town).expect("listed").people[i];
+            let Some(trip) = person.trip.as_mut() else { return false };
+            let over = tick >= until;
+            if over {
+                (person.trading, trip.next_spot) = (None, Some(tick));
+            }
+            (trip.path, trip.step) = (vec![at.floor().as_ivec3()], 0);
+            (trip.pose, trip.face) = if over { (Pose::Working, None) } else { (Pose::Trading, Some(eye)) };
+            return !over;
+        }
         let person = &self.villagers.towns[&town].people[i];
         // One struck, running from whoever struck them, greets no one.
         let afraid = person.afraid_until > tick || self.creatures.live.get(&id).is_some_and(|c| c.mind.attacker().is_some());
@@ -770,24 +872,35 @@ impl Server {
         let Some((player, eyes, new)) = greeted else {
             // A greeting over: back to their day from where they stand, no longer turned to
             // the player.
-            if person.greeting.take().is_some()
-                && let Some(trip) = person.trip.as_mut()
-            {
-                trip.next_spot = Some(tick);
-                trip.face = None;
+            if person.greeting.take().is_some() {
+                person.go_back(tick);
             }
             return self.talk(id, town, i, at, react, !afraid && !asleep && !guard);
         };
+        let key = self.players.get(&player).map(|p| crate::player_key(&p.name));
         // A player met ends any talk with a neighbour (the neighbour walks on alone).
         person.chat = None;
         let Some(trip) = person.trip.as_mut() else { return false };
+        let there = trip.there(at);
+        if new && there && matches!(trip.pose, Pose::Resting | Pose::Eating) {
+            // One sat down greets from their seat, and stays on it.
+            if let Some(name) = key {
+                person.greet_after.retain(|_, after| *after > tick);
+                person.greet_after.insert(name, tick + ticks(react.greet_every));
+            }
+            self.bark(id, Bark::Greet);
+            return false;
+        }
+        if new {
+            person.left_off = there.then_some((trip.pose, trip.next_spot, trip.face));
+        }
         trip.path = vec![at.floor().as_ivec3()];
         trip.step = 0;
         trip.pose = Pose::Talking;
         trip.face = Some(eyes + Vec3::new(0.0, 1.6, 0.0));
         if new {
             person.greeting = Some((player, tick + ticks(react.greet_for)));
-            if let Some(name) = self.players.get(&player).map(|p| crate::player_key(&p.name)) {
+            if let Some(name) = key {
                 person.greet_after.retain(|_, after| *after > tick);
                 person.greet_after.insert(name, tick + ticks(react.greet_every));
             }
@@ -994,15 +1107,34 @@ impl Server {
         self.bark(id, Bark::Alarm);
     }
 
-    /// The trade creature `id` offers today, if they are one of a settlement's people who
-    /// keeps a market stall and stands at it at work (within a block of its lot): one of
-    /// their kind's trades (`CreatureDef::trades`), by the day and who they are.
+    /// Tells `player` what creature `id` trades today, if they are at their work: what they want
+    /// and give, or that the player has had their barter today.
+    pub(crate) fn offer(&self, player: voxmar_protocol::PlayerId, id: u32) {
+        use voxmar_engine::lang::Words;
+        let (Some(trade), Some(p)) = (self.trade_today(id), self.players.get(&player)) else { return };
+        let text = if self.traded_today(player) && !self.for_coin(trade) {
+            Words::key("inspect.traded")
+        } else {
+            let item = |&(item, count): &(voxmar_engine::block::BlockId, u8)| Words::key("inspect.trade_item").with("count", Words::text(count)).with("item", Words::Block(self.content.blocks.def(item).name.clone()));
+            Words::key("inspect.trade").with("wants", item(&trade.wants)).with("gives", Words::List(trade.gives.iter().map(item).collect()))
+        };
+        p.connection.send(voxmar_protocol::ServerMessage::Chat { kind: voxmar_protocol::ChatKind::Info, text });
+    }
+
+    /// Whether a trade is a sale, for coins: open to anyone with the coins, any time.
+    fn for_coin(&self, trade: &voxmar_engine::creature::Trade) -> bool {
+        self.content.blocks.def(trade.wants.0).has_tag("coin")
+    }
+
+    /// The trade creature `id` offers today, if they are one of a settlement's people at their
+    /// work with something to trade (within a block of its lot: a stall, a bakery, a forge): one
+    /// of their kind's trades (`CreatureDef::trades`), by the day and who they are.
     pub(crate) fn trade_today(&self, id: u32) -> Option<&voxmar_engine::creature::Trade> {
         let &(town, i) = self.villagers.by_creature.get(&id)?;
         let t = &self.villagers.towns[&town];
         let resident = &t.info.people[i];
         let stall = &t.info.buildings[resident.work?];
-        if resident.guard || !is(stall, "stall") || t.people[i].trip.as_ref().is_none_or(|trip| trip.place != Place::Work) {
+        if resident.guard || t.people[i].trip.as_ref().is_none_or(|trip| trip.place != Place::Work) {
             return None;
         }
         let c = self.creatures.live.get(&id)?;
@@ -1021,7 +1153,8 @@ impl Server {
     }
 
     /// `base:trade`: the player trades what they hold with creature `id` at their stall,
-    /// today's want for what they give (`trade_today`), once a day; refused, with why,
+    /// today's want for what they give (`trade_today`), once a day, or as often as they like
+    /// for coins (`for_coin`); refused, with why,
     /// away from the stall, with the wrong thing or too few in hand, or traded today at any
     /// stall (`Player::traded_on`, saved with the player, so no reload or town let go
     /// trades again).
@@ -1034,7 +1167,8 @@ impl Server {
             return;
         };
         let today = days(self.day) as u64;
-        if self.traded_today(player) {
+        let sale = self.for_coin(&trade);
+        if !sale && self.traded_today(player) {
             self.refuse(player, Words::key("trade.done_today"));
             return;
         }
@@ -1055,9 +1189,18 @@ impl Server {
             }
         }
         p.changed(voxmar_engine::traits::INVENTORY);
-        p.traded_on = Some(today);
+        if !sale {
+            p.traded_on = Some(today);
+        }
         if let (Some(p), Some(who)) = (self.players.get(&player), self.speaker_name(id)) {
-            p.connection.send(voxmar_protocol::ServerMessage::Chat { kind: voxmar_protocol::ChatKind::Chat, text: Words::key("wander.said").with("who", who).with("text", Words::key("trade.thanks")) });
+            p.connection.send(voxmar_protocol::ServerMessage::Chat { kind: voxmar_protocol::ChatKind::Chat, text: Words::key("wander.said").with("who", who).with("text", Words::key(if sale { "trade.sold" } else { "trade.thanks" })) });
+        }
+        // They turn to the player and hand it over.
+        let (tick, eye) = (self.tick, self.players[&player].eye());
+        if let Some(&(town, i)) = self.villagers.by_creature.get(&id) {
+            let person = &mut self.villagers.towns.get_mut(&town).expect("listed").people[i];
+            person.trading = Some((eye, tick + ticks(HANDS_OVER)));
+            (person.greeting, person.chat) = (None, None);
         }
         self.bark(id, Bark::Content);
     }
@@ -1092,8 +1235,7 @@ impl Server {
                 return true;
             }
             person.chat = None;
-            trip.next_spot = Some(tick);
-            trip.face = None;
+            person.go_back(tick);
             return false;
         }
         if !free || !(react.chat > 0.0) || t.people[i].chat_after > tick || !idle(i) {
@@ -1124,6 +1266,7 @@ impl Server {
             person.chat = Some((with, tick + ticks(react.chat_for)));
             person.chat_after = tick + ticks(react.chat_every);
             let trip = person.trip.as_mut().expect("idle");
+            person.left_off = trip.there(stand).then_some((trip.pose, trip.next_spot, trip.face));
             trip.path = vec![stand.floor().as_ivec3()];
             trip.step = 0;
             trip.pose = Pose::Talking;
@@ -1181,7 +1324,7 @@ impl Server {
             }
         };
         let (place, slot, day) = (Place::Patrol, usize::MAX, 0);
-        let trip = Trip { place, slot, day, path, step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, best: (f32::MAX, tick), retry: tick + ticks(live.repath), pursuit: Some(player) };
+        let trip = Trip { place, slot, day, path, step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, pace: 1.0, best: (f32::MAX, tick), retry: tick + ticks(live.repath), pursuit: Some(player) };
         self.villagers.towns.get_mut(&town).expect("listed").people[i].trip = Some(trip);
     }
 
@@ -1264,6 +1407,16 @@ impl Server {
         let spot = match place {
             Place::Sleep | Place::Home => {
                 trip.pose = if place == Place::Sleep { Pose::Resting } else { Pose::Idle };
+                let afraid = t.people[i].afraid_until > self.tick;
+                if place == Place::Home && afraid {
+                    // Home at a run, and there they hide.
+                    (trip.pose, trip.pace) = (Pose::Cowering, FLIGHT);
+                    stay(trip, 1);
+                    return self.spot_inside(resident.home, t, seed);
+                }
+                if t.raining && place == Place::Home {
+                    trip.pace = HURRY;
+                }
                 if place == Place::Sleep
                     && let Some(bed) = self.own_bed(t, i)
                 {
@@ -1274,7 +1427,7 @@ impl Server {
                     if unit_from(mix(seed, 0x5ea7)) < people.sit
                         && let Some((seat, face)) = self.own_seat(t, i)
                     {
-                        trip.pose = Pose::Resting;
+                        trip.pose = if unit_from(mix(seed, 0xea7)) < MEALS { Pose::Eating } else { Pose::Resting };
                         trip.face = Some(face);
                         return Some(seat);
                     }
@@ -1290,6 +1443,15 @@ impl Server {
                 Some(w) => {
                     trip.pose = Pose::Working;
                     let b = &buildings[w];
+                    // Where they stand at it is one for the day; now and then they go about.
+                    let post = mix(t.info.people[i].seed, trip.day);
+                    if unit_from(mix(seed, 0x57a8)) < AT_STATION
+                        && let Some((cell, station)) = self.station(w, t, i, post)
+                    {
+                        stay(trip, 3);
+                        trip.face = Some(station);
+                        return Some(cell);
+                    }
                     if matches!(b.kind, BuildingKind::House | BuildingKind::Trader | BuildingKind::Inn) {
                         stay(trip, 3);
                         trip.face = Some(((b.min + b.max).as_vec2() / 2.0).extend(b.floor as f32 + 1.5).xzy());
@@ -1307,6 +1469,41 @@ impl Server {
             Place::Square => {
                 stay(trip, 5);
                 trip.face = Some(centre.as_vec3() + Vec3::new(0.5, 1.5, 0.5));
+                if unit_from(mix(seed, 0x5ea7)) < people.sit {
+                    let r = r.square;
+                    let round = (-r..=r).flat_map(|x| (-r..=r).map(move |z| (x, z))).flat_map(|(x, z)| (-2..=2).map(move |y| centre + IVec3::new(x, y, z)));
+                    if let Some(seat) = self.free_seat(round, t, i, seed) {
+                        trip.pose = Pose::Resting;
+                        return Some(seat);
+                    }
+                }
+                // Most stay where they stand from one spell to the next.
+                let at = t.people[i].creature.and_then(|c| self.creatures.live.get(&c)).map(|c| c.body.position);
+                let old = t.people[i].trip.as_ref().filter(|o| o.place == Place::Square && o.face.is_some() && at.is_some_and(|at| o.there(at)));
+                if let Some((spot, pose, face)) = old.and_then(|o| Some((*o.path.last()?, o.pose, o.face)))
+                    && unit_from(mix(seed, 0x90a8)) < STAY_PUT
+                {
+                    (trip.pose, trip.face) = (pose, face);
+                    return Some(spot);
+                }
+                // Most stand in one of two rounds of talk, a new pair of places every few
+                // hours: everyone turned to its middle.
+                let hours = (self.day / TICKS_PER_DAY as f64 * 6.0) as u64;
+                let round = mix(mix(town, hours), mix(seed, 0x90a7) & 1);
+                if unit_from(mix(seed, 0x90a5)) < GATHER
+                    && let Some(middle) = self.near_spot(t, centre, r.square, round)
+                {
+                    let ring: Vec<IVec3> = (-1..=1).flat_map(|x| (-1..=1).map(move |z| middle + IVec3::new(x, 0, z))).filter(|&c| c != middle && self.stands(c) && !self.spoken_for(t, i, c)).collect();
+                    let company = t.people.iter().enumerate().any(|(j, p)| {
+                        let to = p.trip.as_ref().filter(|t| t.place == Place::Square).and_then(|t| t.path.last());
+                        j != i && p.creature.is_some() && to.is_some_and(|to| (to - middle).abs().max_element() == 1)
+                    });
+                    if !ring.is_empty() {
+                        trip.face = Some(middle.as_vec3() + Vec3::new(0.5, 1.4, 0.5));
+                        trip.pose = if company { Pose::Talking } else { Pose::Idle };
+                        return Some(ring[(mix(seed, 0x90a6) % ring.len() as u64) as usize]);
+                    }
+                }
                 self.near_spot(t, centre, r.square, seed)
             }
             Place::Well => {
@@ -1318,7 +1515,11 @@ impl Server {
             Place::Inn => {
                 stay(trip, 7);
                 let inn = first(BuildingKind::Inn)?;
-                self.spot_inside(inn, t, seed)
+                // A meal and a mug, sat down where there is a seat for them.
+                trip.pose = Pose::Eating;
+                let b = &buildings[inn];
+                let round = b.room.iter().map(|p| IVec3::new(p.x, b.floor + 1, p.y));
+                self.free_seat(round, t, i, seed).or_else(|| self.spot_inside(inn, t, seed))
             }
             Place::Shrine => {
                 stay(trip, 8);
@@ -1362,6 +1563,52 @@ impl Server {
             }
         };
         spot
+    }
+
+    /// Whether anyone of the town but person `i` is at `cell` or bound for it.
+    fn spoken_for(&self, town: &Town, i: usize, cell: IVec3) -> bool {
+        town.people.iter().enumerate().any(|(j, p)| j != i && p.creature.is_some() && p.trip.as_ref().and_then(|t| t.path.last()) == Some(&cell))
+    }
+
+    /// Where person `i` works at building `w`: beside one of the blocks their calling works at
+    /// (`Callings::stations`; the first kind of them there is), or over a counter from it, no
+    /// one else there; and that block's middle, to face.
+    fn station(&self, w: usize, town: &Town, i: usize, seed: u64) -> Option<(IVec3, Vec3)> {
+        let species = self.content.creatures.id(&town.info.people[i].species)?;
+        let works = self.villagers.callings.stations.get(&species)?;
+        let b = &town.info.buildings[w];
+        // The water or the trees worked at may lie a little way off, outdoors.
+        let out = if b.room.is_empty() { 3 } else { 0 };
+        let (lo, hi) = (b.min - out, b.max + out);
+        let mut found: Vec<Vec<(IVec3, IVec3)>> = vec![Vec::new(); works.len()];
+        for (x, z) in (lo.x..=hi.x).flat_map(|x| (lo.y..=hi.y).map(move |z| (x, z))) {
+            for y in b.floor - 1..=b.floor + 2 {
+                let at = IVec3::new(x, y, z);
+                let Some(block) = self.block(at) else { continue };
+                let Some(k) = works.iter().position(|blocks| blocks.contains(&block)) else { continue };
+                for d in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+                    let beside = [d, d + IVec3::Y, d - IVec3::Y].into_iter().map(|d| at + d).find(|&c| self.stands(c));
+                    let over = || Some(at + d * 2).filter(|&c| !self.passable(at + d) && self.passable(at + d + IVec3::Y) && self.stands(c));
+                    if let Some(cell) = beside.or_else(over).filter(|&c| !self.spoken_for(town, i, c)) {
+                        found[k].push((cell, at));
+                    }
+                }
+            }
+        }
+        let spots = found.into_iter().find(|spots| !spots.is_empty())?;
+        let (cell, at) = spots[(mix(seed, 0x57a7) % spots.len() as u64) as usize];
+        Some((cell, at.as_vec3() + Vec3::new(0.5, 1.0, 0.5)))
+    }
+
+    /// Where person `i` would sit on one of the seats among `cells`, by `seed`, that no one
+    /// else has or is bound for.
+    fn free_seat(&self, cells: impl Iterator<Item = IVec3>, town: &Town, i: usize, seed: u64) -> Option<IVec3> {
+        let seats: Vec<IVec3> = cells
+            .filter(|&c| self.block(c).is_some_and(|b| self.content.blocks.def(b).has_tag("seat")) && !self.players.values().any(|p| p.vitals.seated == Some(c)))
+            .filter_map(|c| self.block(c).map(|b| voxmar_engine::vitals::seated_feet(c, self.content.blocks.info(b).solid).floor().as_ivec3()))
+            .filter(|&feet| self.stands(feet) && !self.spoken_for(town, i, feet))
+            .collect();
+        (!seats.is_empty()).then(|| seats[(mix(seed, 0x5ea8) % seats.len() as u64) as usize])
     }
 
     /// A cell a body can stand in inside building `b`, by `seed`.
@@ -1414,7 +1661,7 @@ impl Server {
         let Some(&end) = trip.path.last() else { return };
         let b = &t.info.buildings[t.info.people[i].home];
         let gone = match trip.place {
-            Place::Home if trip.pose == Pose::Resting => self.own_seat(t, i).is_none_or(|(feet, _)| feet != end),
+            Place::Home if matches!(trip.pose, Pose::Resting | Pose::Eating) => self.own_seat(t, i).is_none_or(|(feet, _)| feet != end),
             Place::Sleep => b.beds.iter().any(|&bed| end == bed || end == bed + IVec3::Y) && self.own_bed(t, i) != Some(end),
             _ => false,
         };
@@ -1477,7 +1724,7 @@ impl Server {
     }
 
     /// Whether a body can stand in `cell`: ground beneath, room for its head, no water.
-    fn stands(&self, cell: IVec3) -> bool {
+    pub(crate) fn stands(&self, cell: IVec3) -> bool {
         let info = |c: IVec3| self.block(c).map(|b| self.content.blocks.info(b));
         let free = |c: IVec3| info(c).is_some_and(|i| !i.solid && i.fluid.is_none());
         free(cell) && free(cell + IVec3::Y) && info(cell - IVec3::Y).is_some_and(|i| i.solid)
@@ -2005,9 +2252,9 @@ mod tests {
         for i in 0..3 {
             let mut sat = 0;
             for pick in 0..200u64 {
-                let mut trip = Trip { place: Place::Home, slot: 0, day: 0, path: Vec::new(), step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, best: (f32::MAX, 0), retry: 0, pursuit: None };
+                let mut trip = Trip { place: Place::Home, slot: 0, day: 0, path: Vec::new(), step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, pace: 1.0, best: (f32::MAX, 0), retry: 0, pursuit: None };
                 let Some(spot) = server.target(1, i, mix(100 + i as u64, pick), &mut trip, &live) else { panic!("nowhere at home") };
-                if trip.pose == Pose::Resting {
+                if matches!(trip.pose, Pose::Resting | Pose::Eating) {
                     sat += 1;
                     assert!(i < 2, "person {i} sat with no seat of their own");
                     assert_eq!(spot, seats[i], "person {i} sat on another's seat");
@@ -2024,7 +2271,7 @@ mod tests {
         }
         // Bedtime never sends them to their seat.
         for pick in 0..50u64 {
-            let mut trip = Trip { place: Place::Sleep, slot: 0, day: 0, path: Vec::new(), step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, best: (f32::MAX, 0), retry: 0, pursuit: None };
+            let mut trip = Trip { place: Place::Sleep, slot: 0, day: 0, path: Vec::new(), step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, pace: 1.0, best: (f32::MAX, 0), retry: 0, pursuit: None };
             let spot = server.target(1, 0, mix(100, pick), &mut trip, &live);
             assert!(spot.is_none_or(|s| !seats.contains(&s)), "went to sleep on a seat");
         }
@@ -2046,7 +2293,7 @@ mod tests {
         let home = &mut server.villagers.towns.get_mut(&1).unwrap().info.buildings[0];
         (home.beds, home.seats) = (beds.to_vec(), vec![seat]);
         let live = server.live();
-        let trip = |place: Place| Trip { place, slot: 0, day: 0, path: Vec::new(), step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, best: (f32::MAX, 0), retry: 0, pursuit: None };
+        let trip = |place: Place| Trip { place, slot: 0, day: 0, path: Vec::new(), step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, pace: 1.0, best: (f32::MAX, 0), retry: 0, pursuit: None };
         let sleeps = |server: &Server, i: usize| (0..40u64).map(|pick| server.target(1, i, mix(100 + i as u64, pick), &mut trip(Place::Sleep), &live)).collect::<Vec<_>>();
         for i in 0..2 {
             assert!(sleeps(&server, i).iter().all(|&s| s == Some(beds[i] + IVec3::Y)), "person {i} did not go to their own bed: {:?}", sleeps(&server, i));
@@ -2213,6 +2460,147 @@ mod tests {
             assert_eq!(afraid, frightened, "{species}: afraid {afraid}");
             let (place, _, _) = server.place_now(1, 0, server.creatures.live[&id].seed);
             assert_eq!(place == Place::Home, frightened, "{species} goes to {place:?}");
+        }
+    }
+
+    /// A smith at the smithy stands beside the anvil (`works` of `people.ron`) turned to it,
+    /// each at a side of their own; with none there, about the smithy as anyone would.
+    #[test]
+    fn they_work_at_their_calling_s_own_station() {
+        let mut server = fixture("base:smith", 2);
+        let anvil = IVec3::new(8, 200, 8);
+        let trip = || Trip { place: Place::Work, slot: 0, day: 0, path: Vec::new(), step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, pace: 1.0, best: (f32::MAX, 0), retry: 0, pursuit: None };
+        for person in &mut server.villagers.towns.get_mut(&1).unwrap().info.people {
+            person.work = Some(0);
+        }
+        let live = server.live();
+        let mut about = trip();
+        assert!(server.target(1, 0, 5, &mut about, &live).is_some() && about.pose == Pose::Working);
+        let block = server.content.blocks.expect("base:polished_basalt");
+        server.set_block(anvil, block);
+        let (mut first, mut there) = (None, 0);
+        for pick in 0..100u64 {
+            let mut at = trip();
+            let spot = server.target(1, 0, mix(3, pick), &mut at, &live).expect("nowhere to work");
+            if at.face.is_none_or(|f| f.y != 201.0) {
+                continue;
+            }
+            there += 1;
+            assert!(first.is_none_or(|f| f == spot), "about the anvil in a day");
+            assert_eq!((spot - anvil).abs().element_sum(), 1, "the smith at {spot}, the anvil at {anvil}");
+            assert!(at.pose == Pose::Working && at.face.is_some_and(|f| f.xz() == Vec2::new(8.5, 8.5)), "not turned to it: {:?}", at.face);
+            first = Some(spot);
+        }
+        assert!((70..100).contains(&there), "at the anvil {there} times of 100");
+        // Where one works, no other does.
+        let person = &mut server.villagers.towns.get_mut(&1).unwrap().people[0];
+        (person.creature, person.trip) = (Some(77), Some(Trip { path: vec![first.unwrap()], ..trip() }));
+        for pick in 0..20u64 {
+            assert_ne!(server.target(1, 1, mix(4, pick), &mut trip(), &live), first, "two at one side of the anvil");
+        }
+    }
+
+    /// One frightened runs home and cowers there; in the rain they hurry in.
+    #[test]
+    fn the_frightened_cower_at_home_and_rain_hurries_them() {
+        let mut server = fixture("base:villager", 1);
+        let live = server.live();
+        let home = |server: &Server| {
+            let mut trip = Trip { place: Place::Home, slot: 0, day: 0, path: Vec::new(), step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, pace: 1.0, best: (f32::MAX, 0), retry: 0, pursuit: None };
+            server.target(1, 0, 9, &mut trip, &live).expect("nowhere at home");
+            (trip.pose, trip.pace)
+        };
+        assert_eq!(home(&server).1, 1.0);
+        server.villagers.towns.get_mut(&1).unwrap().raining = true;
+        assert_eq!(home(&server).1, HURRY);
+        let tick = server.tick;
+        server.villagers.towns.get_mut(&1).unwrap().people[0].afraid_until = tick + 100;
+        assert_eq!(home(&server), (Pose::Cowering, FLIGHT));
+    }
+
+    /// On the square people gather in a round of talk, each at a place of their own, turned to
+    /// its middle, and talk once there is someone to talk to.
+    #[test]
+    fn on_the_square_they_stand_together_and_talk() {
+        let mut server = fixture("base:villager", 6);
+        // The house is out of the way of the square.
+        server.villagers.towns.get_mut(&1).unwrap().info.centre = IVec3::new(22, 200, 22);
+        let live = server.live();
+        let (mut spots, mut talking) = (Vec::new(), 0);
+        for i in 0..6 {
+            let mut trip = Trip { place: Place::Square, slot: 0, day: 0, path: Vec::new(), step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, pace: 1.0, best: (f32::MAX, 0), retry: 0, pursuit: None };
+            let spot = server.target(1, i, mix(40 + i as u64, 3), &mut trip, &live).expect("nowhere on the square");
+            assert!(!spots.contains(&spot), "two on one spot: {spot}");
+            if trip.pose == Pose::Talking {
+                talking += 1;
+                let face = trip.face.expect("turned to no one").floor().as_ivec3();
+                assert!(spots.iter().any(|s: &IVec3| (*s - spot).abs().max_element() <= 2) && (face - spot).with_y(0).abs().max_element() == 1, "{spot} faces {face}");
+            }
+            spots.push(spot);
+            trip.path = vec![spot];
+            let person = &mut server.villagers.towns.get_mut(&1).unwrap().people[i];
+            (person.creature, person.trip) = (Some(900 + i as u32), Some(trip));
+        }
+        assert!(talking >= 2, "{talking} of six talked");
+    }
+
+    /// One at a meal greets a player from their seat; one at their work looks up from it, and
+    /// goes back to it as it was.
+    #[test]
+    fn a_greeting_unseats_no_one_and_work_is_gone_back_to() {
+        let mut server = fixture("base:villager", 1);
+        out_in_the_open(&mut server);
+        server.bring_out(1, 0);
+        let id = server.villagers.towns[&1].people[0].creature.expect("out");
+        let live = server.live();
+        server.tick = 1_000;
+        server.follow_day(id, 1, 0, &live);
+        player(&mut server);
+        let at = server.creatures.live[&id].body.position;
+        server.players.get_mut(&1).unwrap().position = at + Vec3::new(2.0, 0.0, 0.0);
+        let anvil = Some(at + Vec3::new(0.0, 1.0, 1.0));
+        for pose in [Pose::Eating, Pose::Working, Pose::Idle] {
+            let person = &mut server.villagers.towns.get_mut(&1).unwrap().people[0];
+            person.greet_after.clear();
+            let trip = person.trip.as_mut().unwrap();
+            (trip.path, trip.step, trip.pose, trip.face, trip.next_spot) = (vec![at.floor().as_ivec3()], 0, pose, anvil, Some(90_000));
+            notice(&mut server, id, 1);
+            server.tick += 1;
+            server.follow_day(id, 1, 0, &live);
+            let person = &server.villagers.towns[&1].people[0];
+            assert_eq!(person.greet_after.len(), 1, "{pose:?}: no greeting");
+            assert_eq!(person.trip.as_ref().unwrap().pose, if pose == Pose::Eating { pose } else { Pose::Talking });
+            if let Some((_, until)) = person.greeting {
+                server.tick = until;
+                server.follow_day(id, 1, 0, &live);
+            }
+            let trip = server.villagers.towns[&1].people[0].trip.as_ref().unwrap();
+            assert_eq!((trip.pose, trip.face, trip.next_spot), (pose, anvil, Some(90_000)), "not back to it");
+        }
+    }
+
+    /// `/creatures visit`: before one of a calling or at something, in the clear, not in them.
+    #[test]
+    fn an_admin_may_stand_before_one_of_a_calling() {
+        let mut server = fixture("base:smith", 1);
+        server.bring_out(1, 0);
+        let id = server.villagers.towns[&1].people[0].creature.expect("out");
+        let at = server.creatures.live[&id].body.position;
+        let spot = server.beside_one(at, "smith").expect("no room by the smith");
+        assert!((1.8..4.4).contains(&spot.distance(at)), "{spot} from {at}");
+        assert_eq!(server.beside_one(at, "baker"), None);
+    }
+
+    /// The people of `cultures.ron` are known by number, and every calling's station is a
+    /// block there is.
+    #[test]
+    fn the_callings_know_their_stations_and_peoples() {
+        let content = crate::test_content();
+        let callings = Callings::of(&content);
+        assert!(callings.folk.len() >= 17 && callings.folk.values().all(|&n| n > 0), "{:?}", callings.folk);
+        for name in ["smith", "baker", "farmer", "priest", "fisher", "woodcutter", "innkeeper", "tanner"] {
+            let id = content.creatures.id(&format!("base:{name}")).unwrap();
+            assert!(callings.stations.get(&id).is_some_and(|s| s.iter().all(|blocks| !blocks.is_empty())), "{name} has no station");
         }
     }
 
@@ -2590,7 +2978,7 @@ mod tests {
         assert_eq!(saved.len(), 1);
         let due = saved[0].away_until;
         let info = server.villagers.towns[&1].info.clone();
-        server.villagers = Villagers::restore(saved);
+        server.villagers = Villagers::restore(saved, Callings::default());
         server.villagers.remember_town(info, 12);
         server.day = (due - 0.001) * TICKS_PER_DAY as f64;
         server.bring_out(1, 0);
@@ -2667,8 +3055,63 @@ mod tests {
         let id = server.villagers.towns[&1].people[i].creature.expect("out");
         server.creatures.live.get_mut(&id).unwrap().body.position = stand.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
         let day = days(server.day) as u64;
-        server.villagers.towns.get_mut(&1).unwrap().people[i].trip = Some(Trip { place: Place::Work, slot: 0, day, path: vec![stand], step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, best: (f32::MAX, 0), retry: 0, pursuit: None });
+        server.villagers.towns.get_mut(&1).unwrap().people[i].trip = Some(Trip { place: Place::Work, slot: 0, day, path: vec![stand], step: 0, pose: Pose::Idle, face: None, next_spot: None, leg: 0, pace: 1.0, best: (f32::MAX, 0), retry: 0, pursuit: None });
         id
+    }
+
+    /// A stranger is fed by the first they talk to in a town, then told what each calling knows,
+    /// each once: again only the greeting, and nothing more from another of the same calling,
+    /// nor after coming back.
+    #[test]
+    fn a_stranger_is_fed_once_in_a_town_and_told_what_each_calling_knows() {
+        let mut server = fixture("base:smith", 2);
+        player(&mut server);
+        let (bread, edge) = (server.content.blocks.expect("base:bread"), server.content.effects.find("base:keen_edge").unwrap());
+        let ids = [0, 1].map(|i| {
+            server.bring_out(1, i);
+            server.villagers.towns[&1].people[i].creature.expect("out")
+        });
+        let carried = |server: &Server| server.players[&1].inventory.count(bread);
+        let keen = |server: &Server| server.players[&1].timed_effects.iter().any(|&(effect, _)| effect == edge);
+        assert!(server.talk_to(1, ids[0]));
+        assert_eq!((carried(&server), keen(&server)), (2, false), "first a stranger's bread");
+        assert!(server.talk_to(1, ids[0]));
+        assert!(!keen(&server), "said the next thing before the first was heard");
+        assert!(server.talk_to(1, ids[1]));
+        assert_eq!((carried(&server), keen(&server)), (2, true), "then what a smith does for one");
+        server.players.get_mut(&1).unwrap().timed_effects.clear();
+        for id in ids.into_iter().cycle().take(6) {
+            server.tick += 2 * u64::from(TICKS_PER_SECOND);
+            assert!(server.talk_to(1, id), "they always answer");
+        }
+        assert_eq!((carried(&server), keen(&server)), (2, false), "given twice in a town");
+        assert_eq!(server.players[&1].tallies.get("met:base:town_welcome"), Some(&1));
+        // Not a creature of the wild, nor anyone's sheep.
+        assert!(!server.talk_to(1, 9999));
+    }
+
+    /// One at their work sells for coins held out, as often as they are held out, and the
+    /// barter at the stalls is still to be had that day.
+    #[test]
+    fn a_craftsman_at_work_sells_for_coins() {
+        let mut server = fixture("base:baker", 1);
+        player(&mut server);
+        let id = at_their_stall(&mut server);
+        let coin = server.content.blocks.expect("base:gold_coin");
+        let trade = server.trade_today(id).cloned().expect("nothing for sale");
+        assert_eq!(trade.wants.0, coin);
+        let p = server.players.get_mut(&1).unwrap();
+        p.inventory.add(coin, trade.wants.1 * 2);
+        p.selected = (0..9).find(|&s| p.inventory.get(s).is_some_and(|s| s.item == coin)).unwrap();
+        let (goods, count) = trade.gives[0];
+        for times in 1..=2u32 {
+            server.trade(1, id);
+            assert_eq!(server.players[&1].inventory.count(goods), u32::from(count) * times);
+        }
+        assert_eq!(server.players[&1].inventory.count(coin), 0);
+        server.trade(1, id);
+        assert_eq!(server.players[&1].inventory.count(goods), u32::from(count) * 2, "sold for nothing");
+        assert!(!server.traded_today(1), "a purchase spent the day's barter");
     }
 
     /// One keeping a market stall trades at it, one of their kind's trades a day (by the day
@@ -2699,6 +3142,16 @@ mod tests {
         server.trade(1, id);
         assert_eq!(server.players[&1].inventory.count(want), 0, "the want not taken");
         assert_eq!(gave(&server), trade.gives.iter().map(|g| g.1 as u32).sum::<u32>(), "not given what they give");
+        // They hand it over, turned to the player, and then go back to their stall.
+        let live = server.live();
+        let before = server.villagers.towns[&1].people[0].trip.clone();
+        server.follow_day(id, 1, 0, &live);
+        let trip = |server: &Server| server.villagers.towns[&1].people[0].trip.as_ref().map(|t| (t.pose, t.face.is_some()));
+        assert_eq!(trip(&server), Some((Pose::Trading, true)));
+        server.tick += ticks(HANDS_OVER);
+        server.follow_day(id, 1, 0, &live);
+        assert!(server.villagers.towns[&1].people[0].trading.is_none() && trip(&server).is_none_or(|t| t.0 != Pose::Trading));
+        server.villagers.towns.get_mut(&1).unwrap().people[0].trip = before;
         // Again the same day: no.
         let p = server.players.get_mut(&1).unwrap();
         p.inventory = Default::default();
@@ -2761,6 +3214,7 @@ mod tests {
         // What the player is shown inspecting them, from now.
         let shown = |server: &mut Server| {
             while let Ok(Some(_)) = client.try_recv() {}
+            server.villagers.talked.clear();
             server.inspect(1, first);
             std::iter::from_fn(|| client.try_recv().ok().flatten()).map(|m| format!("{m:?}")).collect::<String>()
         };
@@ -2792,7 +3246,8 @@ mod tests {
 
     /// Every stall trade wants something the first two ages teach a player to make (a Craft,
     /// Cook or Pick goal of a nomad or farm quest names it), and gives nothing any quest asks
-    /// a player to hold or hand over (a Have or Offered goal), so a trade skips no lesson.
+    /// a player to hold or hand over (a Have or Offered goal), so a trade skips no lesson. What
+    /// is sold for coins may be what a side path asks for, never the main line or its fuel.
     #[test]
     fn stall_trades_and_treats_are_what_the_first_ages_teach_and_skip_no_lesson() {
         use voxmar_engine::quest::Goal;
@@ -2808,14 +3263,17 @@ mod tests {
         let goals = |early: bool| content.quests.iter().filter(move |q| !early || q.age == "nomad" || q.age == "farm").flat_map(|q| q.tasks.iter().flatten());
         let taught: Vec<BlockId> = goals(true).filter(|g| matches!(g, Goal::Craft(..) | Goal::Cook(..) | Goal::CookAt(..) | Goal::Pick(..))).filter_map(Goal::item).flat_map(named).collect();
         let asked: Vec<BlockId> = goals(false).filter(|g| matches!(g, Goal::Have(..) | Goal::Offered(..))).filter_map(Goal::item).flat_map(named).collect();
+        let line: Vec<BlockId> = content.quests.iter().filter(|q| q.branch == "main" || q.branch == "fuel").flat_map(|q| q.tasks.iter().flatten()).filter(|g| matches!(g, Goal::Have(..) | Goal::Offered(..))).filter_map(Goal::item).flat_map(named).collect();
         let mut trades = 0;
         for (_, species) in content.creatures.iter() {
             for trade in &species.trades {
                 trades += 1;
                 let want = &blocks.def(trade.wants.0).name;
-                assert!(taught.contains(&trade.wants.0), "{} wants {want}, which no nomad or farm quest teaches a player to make", species.def.name);
+                // For coins, anything; a barter teaches what the first ages do.
+                let sale = blocks.def(trade.wants.0).has_tag("coin");
+                assert!(sale || taught.contains(&trade.wants.0), "{} wants {want}, which no nomad or farm quest teaches a player to make", species.def.name);
                 for &(item, _) in &trade.gives {
-                    assert!(!asked.contains(&item), "{} gives {} for {want}, which a quest asks a player to hold or hand over", species.def.name, blocks.def(item).name);
+                    assert!(!if sale { &line } else { &asked }.contains(&item), "{} gives {} for {want}, which a quest asks a player to hold or hand over", species.def.name, blocks.def(item).name);
                 }
             }
         }
@@ -3014,7 +3472,7 @@ mod tests {
             for place in [Place::Square, Place::Patrol] {
                 for seed in 0..100 {
                     // Patrol's square leg, including both seed parities.
-                    let mut trip = Trip { place, slot: 0, day: 0, path: Vec::new(), step: 0, pose: Pose::Idle, face: None,
+                    let mut trip = Trip { place, slot: 0, day: 0, path: Vec::new(), step: 0, pose: Pose::Idle, pace: 1.0, face: None,
                         next_spot: None, leg: 1 - (seed % 2) as usize, best: (f32::MAX, 0), retry: 0, pursuit: None };
                     let cell = server.target(1, 0, seed, &mut trip, &live).expect("usable outdoor ground");
                     assert!(town.outdoor_column(cell), "{place:?} selected raised {kind:?} at {cell}");

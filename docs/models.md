@@ -169,7 +169,7 @@ from it for them, one draw each, on one skin all share.
 | Where | What |
 | --- | --- |
 | `people/frame.py`, `body.py`, `hair.py` | The skeleton and the body's measures; the body, hands, head and face; hair and beards. |
-| `people/clothes.py`, `armour.py`, `tools.py`, `monsters.py` | What is worn and held, a function a piece; the shambler and the hollow warden, whole bodies that are a piece. |
+| `people/clothes.py`, `folk.py`, `armour.py`, `tools.py`, `monsters.py` | What is worn and held, a function a piece; the shambler and the hollow warden, whole bodies that are a piece. |
 | `people/paint.py` | The palette, and brushes for flesh, cloth, hide, mail, scales, plate. |
 | `people/clips.py`, `works.py`, `fights.py`, `haunts.py` | Getting about and idling; resting, talking, working; fighting, being hurt, leaping, swimming; how the dead move. |
 | `people/look.py` | Draws them without Blender, for making them: `look.py --wear tunic,trousers,boots,hair_short --turn t.png`, `--clip walk --view side`, `--face f.png`, `--dye shirt=96,120,160`. |
@@ -192,10 +192,18 @@ from it for them, one draw each, on one skin all share.
 - **Manners.** A clip named `elder.walk` takes `walk`'s place for those whose manner is
   `elder`.
 - **Hands.** `grip_r` and `grip_l` are where a hand closes: a haft runs through along the
-  hand's −Z with its edge down. `shield` hangs on the left forearm.
+  hand's −Z with its edge down. `shield` hangs on the left forearm. An arm that `hold`s keeps
+  its fist on what the other wields, however it swings (the hollow warden's blade, a spear).
 - **Work.** A clip's `hold` is the piece in the hand while it plays; `works` in `people.ron`
   picks the clip by what stands about them. The server says when they work, talk or rest
-  (`Pose::Working`, `Talking`, `Resting`); beds and seats are found by their tags.
+  (`Pose::Working`, `Talking`, `Resting`, `Eating`, `Trading`, `Cowering`); beds and seats are
+  found by their tags. A clip marked `upper` is laid over whatever else they do: a bite at the
+  table, a wave, a basket carried on some walks (`loads`). They cheer a monster struck down
+  near them, and a child its treat.
+- **Other players.** `PlayerView::busy` says a bite is being taken or a block broken: `eat` and
+  `mine` over whatever their legs do.
+- **Peoples.** `folk.py` has what the cultures wear that others do not; which people wears it
+  is `dress` in `cultures.ron` (docs/settlements.md).
 - **Faces.** `eyes` slide, `brows` lift, `lids` and `mouth` grow out from behind the face. The
   game blinks, turns the eyes before the head, and moves the mouth of one who speaks.
 
@@ -208,5 +216,6 @@ are.
 
 ```bash
 voxmar --capture smith.png --studio smith:work --view 140,-8,5 --clip 3
+voxmar --capture gown.png --studio villager@hanami:walk --view 140,-8,5 --clip 3
 voxmar --capture ada.png --studio player/chainmail_coif,chainmail_shirt,iron_shield,stone_sword:attack --view 150,-6,5 --clip 3
 ```

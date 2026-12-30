@@ -8105,6 +8105,11 @@ fn celebrate(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
     };
     let banner = |world: &mut World| world.query::<(&BannerText, &Text)>().iter(world).map(|(line, text)| (*line, text.0.clone())).collect::<Vec<_>>();
     let shown = |world: &mut World| world.resource::<Stage>().showing_level();
+    // A level short of the milestone that opens something: one that opens nothing has no banner.
+    let opens = {
+        let (locale, every) = (world.resource::<Locale>(), world.resource::<Celebrations>().milestone_every.max(1));
+        (2..every).find(|&level| !crate::hud::celebrate::opened_at(locale, &launch, skill, level).is_empty()).unwrap_or(every * 2)
+    };
     match gate.phase {
         0 => {
             *world.resource_mut::<Stage>() = Stage::default();
@@ -8140,7 +8145,7 @@ fn celebrate(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             let quest = launch.content.quests.iter().next().map(|q| q.name.clone()).unwrap_or_default();
             *world.resource_mut::<Stage>() = Stage::default();
             world.resource_mut::<Stage>().ask_quest(quest);
-            world.resource_mut::<crate::hud::skills::SkillToasts>().level_up(skill, 3);
+            world.resource_mut::<crate::hud::skills::SkillToasts>().level_up(skill, opens);
             gate.advance(now);
         }
         2 if in_phase > 0.3 => {
@@ -8158,7 +8163,7 @@ fn celebrate(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             if level.is_none() && in_phase < hold + 1.0 {
                 return;
             }
-            gate.check("celebrate: in turn", match level { Some(3) => Ok(format!("the quest showed first, the level after its turn ({hold} s)")), other => Err(format!("after the quest came {other:?}, not level 3")) });
+            gate.check("celebrate: in turn", if level == Some(opens) { Ok(format!("the quest showed first, the level after its turn ({hold} s)")) } else { Err(format!("after the quest came {level:?}, not level {opens}")) });
             gate.advance(now);
         }
         // Each moment asked for its own tune as it showed, from the clips `sounds.ron` lists
@@ -17053,6 +17058,7 @@ fn creature_motion(world: &mut World, gate: &mut Gate, stage: u32) {
         ready: false,
         trust: 0,
         genes: [0; voxmar_engine::genes::MOST],
+        folk: 0,
     };
     // Walking across the view, then running straight away from the player.
     let (across, away) = (Vec3::X, Vec3::Z);
@@ -17187,6 +17193,7 @@ fn boss_tells(world: &mut World, gate: &mut Gate) {
         ready: false,
         trust: 0,
         genes: [0; voxmar_engine::genes::MOST],
+        folk: 0,
     };
     let say = |world: &mut World, pose: Pose, tell: u8| world.resource_mut::<Creatures>().receive(vec![view(pose, tell)], vec![]);
     let asked = |world: &World, name: &str| world.resource::<Heard>().asked.get(name).copied().unwrap_or(0);
@@ -17324,6 +17331,7 @@ fn ranged_feel(world: &mut World, gate: &mut Gate) {
                 ready: false,
                 trust: 0,
                 genes: [0; voxmar_engine::genes::MOST],
+                folk: 0,
             };
             let mut creatures = world.resource_mut::<Creatures>();
             creatures.receive(vec![view], vec![]);
@@ -17530,6 +17538,7 @@ fn first_fights(world: &mut World, gate: &mut Gate) {
         ready: false,
         trust: 0,
         genes: [0; voxmar_engine::genes::MOST],
+        folk: 0,
     };
     let asked = |world: &World, name: &str| world.resource::<Heard>().asked.get(name).copied().unwrap_or(0);
     let before = |gate: &Gate, name: &str| gate.feel_asked.get(name).copied().unwrap_or(0);
@@ -17721,6 +17730,7 @@ fn shot_cancel(world: &mut World, gate: &mut Gate) {
         ready: false,
         trust: 0,
         genes: [0; voxmar_engine::genes::MOST],
+        folk: 0,
     };
     let frames = gate.puppet.1;
     match gate.phase {
@@ -17917,7 +17927,7 @@ fn others(world: &mut World, gate: &mut Gate) {
     let pace = OTHER_PACE;
     // Facing the eye, so its front and its right fist show.
     let shooter = shooter.unwrap_or(weapon);
-    let fought = |at: Vec3, held: voxmar_engine::block::BlockId, fight: voxmar_protocol::FightView| voxmar_protocol::PlayerView { id: OTHER, name: Some("Gate".into()), position: at, yaw: 0.0, pitch: OTHER_PITCH, held: Some(held), worn: Default::default(), fight };
+    let fought = |at: Vec3, held: voxmar_engine::block::BlockId, fight: voxmar_protocol::FightView| voxmar_protocol::PlayerView { id: OTHER, name: Some("Gate".into()), position: at, yaw: 0.0, pitch: OTHER_PITCH, held: Some(held), worn: Default::default(), fight, busy: Default::default() };
     let view = |at: Vec3| fought(at, weapon, Default::default());
     let walked = |frames: u32| start + Vec3::X * pace * PUPPET_STEP * frames as f32;
     let done = |world: &mut World, gate: &mut Gate, result: Result<String, String>| {
@@ -19981,7 +19991,8 @@ fn settlements(world: &mut World, gate: &mut Gate, now: f32, _in_phase: f32) {
         // The greeting asked for its voice's own greeting clips (silently: asked, not heard).
         4 => {
             let asked: Vec<_> = world.resource::<crate::creature_sounds::Heard>().barks.iter().cloned().collect();
-            if asked.is_empty() && gate.server_in_phase() < SETTLEMENT_BARK {
+            // Neighbours talking on the square hum too: it is the greeting that is waited for.
+            if !asked.iter().any(|b| b.1 == crate::creature_sounds::Kind::Greet) && gate.server_in_phase() < SETTLEMENT_BARK {
                 return;
             }
             let greeted = settlement_greeted(world, &asked);

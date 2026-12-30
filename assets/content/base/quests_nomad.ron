@@ -650,6 +650,14 @@
             rewards: [Xp("crafting", 60.0), Item("bread", 2)],
         ),
         (
+            name: "a_town_at_last", age: "nomad", branch: "explore", title: "A Town at Last",
+            side: true,
+            why: "Trails end at gates, and folk on the road can tell you which way the nearest town lies. Walk in by day, when people are at their work. The first one you talk to (right-click them) feeds a stranger; after that each calling knows something of its own, and whoever is at a stall, a shop or a workshop takes coins held out in your hand. Get a town's welcome.",
+            tasks: [[Met("town_welcome", 1)]],
+            after: ["folk_of_the_road"],
+            rewards: [Xp("hitpoints", 40.0), Item("gold_coin", 6)],
+        ),
+        (
             name: "a_pilgrims_blessing", age: "nomad", branch: "explore", title: "A Pilgrims' Blessing",
             side: true,
             why: "Pilgrims walk the far roads by day, well away from where the world began. Greet them and they bless you for the road: a blessing that keeps hunger off a while, and a hurt traveller is mended first.",

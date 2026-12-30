@@ -208,6 +208,8 @@ def face(m):
         white = patch(f"white_{side}", x0, x1, low, top, 0.003, 3, 2, "head")
         mid = s * (inner + 1.5 * PX)
         patch(f"iris_{side}", mid + 0.5 * PX, mid - 0.5 * PX, low, top, 0.006, 1, 2, "eyes")
+        # The upper lid at rest, a little way down over the eye: calm, not startled.
+        patch(f"hood_{side}", x0 + 0.003, x1 - 0.003, top - 0.40 * PX, top + 0.003, 0.0083, 3, 1, "head")
         # The lid waits inside the head and comes out as its bone grows.
         lids = np.array([p + V(0, 0, 0) for p in patch(f"lid_{side}", x0 + 0.002, x1 - 0.002, low - 0.002, top + 0.002, 0.008, 3, 2, "lids")])
         o = SKULL + V(0, 0.16, 0.05)
@@ -216,9 +218,9 @@ def face(m):
             m.verts[i] = o + (p - o) / 1.10
         # A brow is a little ridge that can rise, fall and tilt.
         bx0, bx1 = (outer + 0.004, inner - 0.002) if s > 0 else (-inner + 0.002, -outer - 0.004)
-        y = EYE_Y + PX * 1.75
+        y = EYE_Y + PX * 1.66
         ring = lambda out, h0, h1: [on_face(bx0, y + h1, out), on_face(bx1, y + h1, out), on_face(bx1, y + h0, out), on_face(bx0, y + h0, out)]
-        a, b = ring(-0.004, -PX * 0.5, PX * 0.55), ring(0.014, -PX * 0.5, PX * 0.42)
+        a, b = ring(-0.004, -PX * 0.30, PX * 0.55), ring(0.014, -PX * 0.30, PX * 0.42)
         m.ring_loft(f"brow_{side}", [np.array(a), np.array(b)], [{"brows": 1}, {"brows": 1}], axis=None)
     # The open mouth, inside the head till it speaks.
     y = 0.045

@@ -61,6 +61,7 @@ mod villagers;
 mod wandering;
 mod weather;
 mod tool_wear;
+mod townsfolk;
 mod wear;
 
 use std::collections::VecDeque;
@@ -949,6 +950,7 @@ impl Server {
         incoming: Receiver<ServerConnection>,
         console: Receiver<String>,
     ) -> Self {
+        let callings = villagers::Callings::of(&content);
         let overworld = Overworld::shared_loading(meta.seed, &content).expect("checked by load_content");
         let climate = overworld.clone();
         let temperature = Field::new("core:temperature", move |x, z| climate.site(x, z).temperature);
@@ -1041,7 +1043,7 @@ impl Server {
             arrival: Instant::now(),
             heard: None,
             creatures: creatures::Creatures::default(),
-            villagers: villagers::Villagers::restore(state.villagers),
+            villagers: villagers::Villagers::restore(state.villagers, callings),
             wandering: Default::default(),
             lairs,
             survival,
@@ -1133,14 +1135,15 @@ impl Server {
         let (land, spawn, world, blocks) = (&self.overworld, self.spawn, &self.world, &self.content.blocks);
         // Ground, trunks and leaves; grass and flowers are looked over.
         let stands = |p: IVec3| world.block(p).is_some_and(|b| blocks.info(b).solid);
-        *self.spawn_view.get_or_insert_with(|| spawn_kit::view(land, spawn, stands))
+        let kit = spawn_kit::SpawnKit::load(&self.content.files, blocks).expect("checked by load_content");
+        *self.spawn_view.get_or_insert_with(|| spawn_kit::view(land, spawn, stands, |ahead| kit.in_view(land, spawn, ahead)))
     }
 
     /// Sets the spawn kit's camp down ahead of the spawn, on the first site that takes all of
     /// it, and fills its chest. None fit, and there is none: it is a gift, not a need.
     fn leave_camp(&mut self, kit: &spawn_kit::SpawnKit, ahead: Vec3) {
         let today = wear::day(self.day);
-        for middle in kit.camp_sites(&self.overworld, self.spawn, ahead).into_iter().take(20) {
+        for middle in kit.camp_sites(&self.overworld, self.spawn, ahead) {
             let corners = [(-3, -3), (3, -3), (-3, 3), (3, 3)].map(|(x, z)| ColumnPos::of_block(IVec3::new(middle.x + x, 0, middle.y + z)));
             for pos in corners {
                 if !self.world.contains(pos) {
@@ -1596,7 +1599,7 @@ impl Server {
     /// a creature they keep shows its keeper), and those gone or out of sight named once as
     /// gone. One already told of goes out of sight only past `players_seen_margin` more.
     fn broadcast_players(&mut self) {
-        let views: Vec<voxmar_protocol::PlayerView> = self.players.values().filter(|p| p.joined).map(|p| voxmar_protocol::PlayerView { fight: self.fight_view(p.id), ..p.view() }).collect();
+        let views: Vec<voxmar_protocol::PlayerView> = self.players.values().filter(|p| p.joined).map(|p| voxmar_protocol::PlayerView { fight: self.fight_view(p.id), busy: self.busy(p.id), ..p.view() }).collect();
         let (seen, margin) = (self.config.limits.players_seen, self.config.limits.players_seen_margin);
         for player in self.players.values_mut().filter(|p| p.joined) {
             let near: Vec<&voxmar_protocol::PlayerView> = views

@@ -178,6 +178,7 @@ struct Options {
     repeat: bool,
     /// `--face-creature`: keep looking at the nearest creature.
     face_creature: bool,
+    bare: bool,
     /// `--studio`, `--view` and `--coat`: a creature by itself on a lawn (`studio`).
     studio: Option<studio::Studio>,
     view: Option<[f32; 3]>,
@@ -244,6 +245,7 @@ fn parse_options() -> Result<Options, String> {
         wear: Vec::new(),
         repeat: false,
         face_creature: false,
+        bare: false,
         studio: None,
         view: None,
         coat: None,
@@ -312,6 +314,7 @@ fn parse_options() -> Result<Options, String> {
             "--repeat" => options.repeat = true,
             "--claim" => options.claim = true,
             "--face-creature" => options.face_creature = true,
+            "--bare" => options.bare = true,
             "--studio" => options.studio = Some(studio::Studio::parse(&value()?)?),
             "--view" => {
                 let parts: Vec<f32> = value()?.split(',').map(str::parse).collect::<Result<_, _>>().map_err(|e| format!("--view: {e}"))?;
@@ -691,6 +694,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             wear: options.wear,
             repeat: options.repeat,
             face_creature: options.face_creature,
+            bare: options.bare,
             strike: options.strike,
             level_up: options.level_up,
             tend: options.tend,

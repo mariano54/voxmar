@@ -1394,6 +1394,77 @@ mod tests {
         blows
     }
 
+    /// What `blows` of a `name`'s blows come to at a player who backs straight off from it at
+    /// a walk from the tick each wind-up begins, a tick's walk each tick, answering the
+    /// server's pings `round_trip` seconds late; each tick 50 ms of the players' clock.
+    fn backed_off_from(name: &str, blows: usize, round_trip: f32) -> Vec<Defended> {
+        use crate::creatures::cornered_tests::{pen, put};
+        const WALK: f32 = 4.7;
+        let mut server = crate::test_server();
+        let c = pen(&mut server, 14);
+        let middle = c.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+        let (client, connection) = voxmar_protocol::local_pair();
+        let mut joined = crate::player::Player::new(1, connection, middle, 2, server.tick, server.survival.max_health, &server.config.limits);
+        (joined.joined, joined.allow_flight) = (true, false);
+        server.players.insert(1, joined);
+        let creature = put(&mut server, name, middle - Vec3::X * 2.0, Vec3::X);
+        server.tick = 1000;
+        server.hurt_creature(1, creature, 0, None, Blow::Plain);
+        let (mut came, mut back): (Vec<Defended>, Option<Vec3>) = (Vec::new(), None);
+        for _ in 0..600 * TICKS_PER_SECOND {
+            server.fights.epoch = server.fights.epoch.checked_sub(Duration::from_millis(50)).expect("a clock that far back");
+            let full = voxmar_engine::traits::Health::full(server.survival.max_health);
+            let player = server.players.get_mut(&1).expect("still here");
+            (player.health, player.round_trip) = (full, Some(round_trip));
+            if let Some(away) = back {
+                player.position += away * WALK / TICKS_PER_SECOND as f32;
+            }
+            // As `Server::tick` runs them.
+            server.tick += 1;
+            server.think_and_move();
+            server.tick_fights();
+            while let Ok(Some(message)) = client.try_recv() {
+                if let voxmar_protocol::ServerMessage::Hurt { defended, .. } = message {
+                    came.push(defended);
+                    // From the middle again, it beside them.
+                    back = None;
+                    server.players.get_mut(&1).expect("still here").position = middle;
+                    server.creatures.live.get_mut(&creature).expect("alive").body.position = middle - Vec3::X * 2.0;
+                }
+            }
+            if came.len() >= blows {
+                return came;
+            }
+            let live = &server.creatures.live[&creature];
+            if live.winding && back.is_none() {
+                back = Some((server.players[&1].position - live.body.position).with_y(0.0).normalize_or(Vec3::X));
+            }
+        }
+        panic!("the {name} came down only {} times in ten minutes: {came:?}", came.len());
+    }
+
+    /// The wiki's draft 65: a wind-up follows its target at a run for its first part and the
+    /// blow lunges as it lands, so stepping back at a walk (4.7 blocks a second) as it winds
+    /// up is still within its reach; only a dodge passes it. Big and slow (a bear, a frost
+    /// stag) and small and quick (a cave crawler, an ember salamander).
+    ///
+    /// Stepped tick by tick here, not played in real time: there, whenever this thread or the
+    /// server's was kept off the cores, the player stood and then leapt back all they would
+    /// have walked, which does pass a blow.
+    ///
+    /// Only on a good connection: a blow waits for a late guard as long as the player's round
+    /// trip (`lag_allowance`) and is judged where they have walked to by then, so from about
+    /// 0.1 s a walk passes the frost stag's every blow, and from 0.15 s the bear's.
+    #[test]
+    fn backing_off_at_a_walk_does_not_escape_a_creatures_blow() {
+        for name in ["base:brown_bear", "base:frost_stag", "base:cave_crawler", "base:ember_salamander"] {
+            for late in [0.0, 0.05] {
+                let came = backed_off_from(name, 12, late);
+                assert!(came.iter().all(|c| matches!(c, Defended::Hit | Defended::Missed)), "backing off a {name} at a walk, {late} s late, came to {came:?}");
+            }
+        }
+    }
+
     /// A creature's blows come by game time: a server whose ticks run behind the clock (or,
     /// in a test, ahead of it) gives the same blows on the same ticks, a wolf's `every`
     /// apart in game seconds. Before: a wind-up ran out by the clock, so a server running

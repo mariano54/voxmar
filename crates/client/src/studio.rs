@@ -12,10 +12,12 @@
 //! `land` (down out of the air, for what has wings), `wake` (a boss gets up: asleep, then
 //! rising), `rear` (between its phases), `hill` (its fore feet a step higher than its hind),
 //! `none` (the bare floor); for a villager also
-//! `work`, `talk`, `greet`, `bed` and `seat` (one of each is put there), and `crowd` (48 people of every calling, half of them walking).
+//! `work`, `talk`, `greet`, `bed` and `seat` (one of each is put there), `meal`, `trade`,
+//! `cower`, `cheer`, and `crowd` (48 people of every calling and people, half of them walking).
+//! `NAME@PEOPLE` dresses one as a people of cultures.ron do: `villager@hanami:walk`.
 //! `--studio player:SCENES`, or `player/iron_shield,chainmail_coif,stone_sword:SCENES`, is
 //! another player by what they wear and hold: `idle`, `walk`, `run`, `strafe`, `back`, `jump`,
-//! `attack`, `guard`, `draw`. `=SECONDS` after one
+//! `attack`, `guard`, `draw`, `meal`, `mine`. `=SECONDS` after one
 //! sets how long it lasts. `--view YAW,PITCH,DISTANCE` puts the eye round it: 0 behind it, 90
 //! at its right, 180 before it, in degrees; pitch looks down when negative; blocks away.
 //! `--coat N` gives every one of its genes its N-th allele.
@@ -43,16 +45,19 @@ pub struct Studio {
     /// Degrees round and up, and blocks away.
     pub view: Option<[f32; 3]>,
     pub coat: Option<u8>,
+    /// The people it is dressed as one of.
+    pub people: Option<String>,
 }
 
-const SCENES: [&str; 35] = [
+const SCENES: [&str; 40] = [
     "idle", "look", "walk", "run", "amble", "turn", "stalk", "circle", "eat", "sleep", "alert", "warn", "attack", "hit", "stagger", "death", "herd", "work", "talk", "greet", "crowd", "strafe",
-    "back", "jump", "guard", "draw", "bed", "seat", "fly", "glide", "land", "rear", "wake", "none", "hill",
+    "back", "jump", "guard", "draw", "bed", "seat", "fly", "glide", "land", "rear", "wake", "none", "hill", "meal", "trade", "cower", "cheer", "mine",
 ];
 
 impl Studio {
     pub fn parse(given: &str) -> Result<Self, String> {
         let (name, scenes) = given.split_once(':').unwrap_or((given, "idle"));
+        let (name, people) = name.split_once('@').map_or((name, None), |(name, people)| (name, Some(people.to_owned())));
         let scenes = scenes
             .split('+')
             .map(|scene| {
@@ -69,7 +74,7 @@ impl Studio {
                 Ok((scene.to_owned(), seconds.map_err(|e| format!("--studio: {scene}: {e}"))?.unwrap_or(usual)))
             })
             .collect::<Result<_, _>>()?;
-        Ok(Self { name: name.to_owned(), scenes, view: None, coat: None })
+        Ok(Self { name: name.to_owned(), scenes, view: None, coat: None, people })
     }
 
     /// Where in a clip a time is: the scene, seconds into it, and how many came before.
@@ -144,7 +149,7 @@ fn lay(studio: Res<Studio>, mut show: ResMut<Show>, mut player: ResMut<LocalPlay
             console.run_when_joined(vec![format!("/fill {} {} {} {} {} {} packed_earth", a.x, FLOOR, a.z, b.x, FLOOR, middle.z - 1)]);
         }
         // What a villager rests on, if they are to be seen resting.
-        for (scene, block) in [("bed", "oak_bed"), ("seat", "oak_stool")] {
+        for (scene, block) in [("bed", "oak_bed"), ("seat", "oak_stool"), ("meal", "oak_stool")] {
             if studio.scenes.iter().any(|(name, _)| name == scene) {
                 let at = middle + if scene == "bed" { IVec3::X } else { IVec3::ZERO };
                 console.run_when_joined(vec![format!("/setblock {} {} {} {block}", at.x, at.y, at.z)]);
@@ -156,7 +161,7 @@ fn lay(studio: Res<Studio>, mut show: ResMut<Show>, mut player: ResMut<LocalPlay
 }
 
 /// Nothing is drawn in the hand.
-fn bare_hand(mut handled: ResMut<crate::held::Handled>) {
+pub fn bare_hand(mut handled: ResMut<crate::held::Handled>) {
     if handled.0.is_some() {
         handled.0 = None;
     }
@@ -180,7 +185,7 @@ fn genes(def: &CreatureDef, coat: Option<u8>) -> [u16; voxmar_engine::genes::MOS
 }
 
 #[allow(clippy::too_many_arguments)]
-fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: Res<crate::capture::Capture>, mut show: ResMut<Show>, mut creatures: ResMut<Creatures>, mut players: ResMut<crate::net::RemotePlayers>, mut exit: MessageWriter<AppExit>) {
+fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, wardrobe: Res<crate::people::Wardrobe>, capture: Res<crate::capture::Capture>, mut show: ResMut<Show>, mut creatures: ResMut<Creatures>, mut players: ResMut<crate::net::RemotePlayers>, mut exit: MessageWriter<AppExit>) {
     let Some(middle) = show.middle else { return };
     if studio.name == "player" || studio.name.starts_with("player/") {
         show.time = if capture.rolling() && !show.rolling { 0.0 } else { show.time + time.delta_secs() };
@@ -239,6 +244,7 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
         ready: false,
         trust: 0,
         genes: genes(def, studio.coat),
+        folk: studio.people.as_deref().map_or(0, |people| wardrobe.people.folk_number(people)),
     };
     let attack = |index: usize| if index == 0 { def.attack.as_ref() } else { def.moves.get(index - 1).map(|m| &m.attack) };
     match name.as_str() {
@@ -312,6 +318,15 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
         "eat" => view.pose = Pose::Grazing,
         "sleep" | "bed" | "seat" => view.pose = Pose::Resting,
         "alert" => view.pose = Pose::Alert,
+        "meal" => view.pose = Pose::Eating,
+        "trade" => view.pose = Pose::Trading,
+        "cower" => view.pose = Pose::Cowering,
+        "cheer" => {
+            if into > 0.2 && !show.struck {
+                show.struck = true;
+                creatures.cheers(id);
+            }
+        }
         "work" => view.pose = Pose::Working,
         "talk" => view.pose = Pose::Talking,
         "greet" => {
@@ -375,7 +390,7 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
             let species = kinds[i % kinds.len()];
             let def = &launch.content.creatures.get(species).def;
             let genes = genes(def, Some((i * 7 % 5) as u8));
-            CreatureView { id: id + 100 + i as u32, species, position, velocity, yaw, pose, seed: 31 * i as u32 + 7, genes, ..view }
+            CreatureView { id: id + 100 + i as u32, species, position, velocity, yaw, pose, seed: 31 * i as u32 + 7, genes, folk: if studio.people.is_some() { view.folk } else { (i % 18) as u8 }, ..view }
         });
         creatures.receive(views.collect(), vec![]);
     } else if name == "herd" {
@@ -406,6 +421,11 @@ fn player(studio: &Studio, launch: &Launch, show: &mut Show, scene: &(String, f3
         }
     }
     let mut fight = voxmar_protocol::FightView::default();
+    let busy = match scene.0.as_str() {
+        "meal" => voxmar_protocol::Busy::Eating,
+        "mine" => voxmar_protocol::Busy::Working,
+        _ => voxmar_protocol::Busy::Nothing,
+    };
     let way = match scene.0.as_str() {
         "walk" => Vec3::NEG_Z * 2.2,
         "run" => Vec3::NEG_Z * 4.3,
@@ -438,7 +458,7 @@ fn player(studio: &Studio, launch: &Launch, show: &mut Show, scene: &(String, f3
         }
         _ => {}
     }
-    voxmar_protocol::PlayerView { id: PUPPET, name: Some(["Ada", "Bo", "Cy", "Di", "Ed", "Flo", "Gus", "Hal"][usize::from(studio.coat.unwrap_or(0)) % 8].into()), position, yaw: 0.0, pitch: 0.0, held, worn, fight }
+    voxmar_protocol::PlayerView { id: PUPPET, name: Some(["Ada", "Bo", "Cy", "Di", "Ed", "Flo", "Gus", "Hal"][usize::from(studio.coat.unwrap_or(0)) % 8].into()), position, yaw: 0.0, pitch: 0.0, held, worn, fight, busy }
 }
 
 fn pace_of(scene: &str, def: &CreatureDef) -> f32 {

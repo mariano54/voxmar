@@ -671,6 +671,33 @@ impl Server {
             .min_by(|a, b| a.0.length().total_cmp(&b.0.length()))
     }
 
+    /// `town_near`, but for one of a settlement's people the nearest other than their own.
+    fn other_town_near(&self, from: Vec3, speaker: u32, reach: f32) -> Option<(Vec2, voxmar_worldgen::SettlementInfo)> {
+        let Some(home) = self.villagers.town_of(speaker) else { return self.town_near(from, reach) };
+        let at = IVec2::new(from.x.floor() as i32, from.z.floor() as i32);
+        self.overworld
+            .settlements_near(at, reach.ceil() as i32)
+            .into_iter()
+            .filter(|s| s.id != home)
+            .map(|s| (Vec2::new(s.centre.x as f32 + 0.5, s.centre.z as f32 + 0.5) - xz(from), s))
+            .filter(|(to, _)| to.length() <= reach)
+            .min_by(|a, b| a.0.length().total_cmp(&b.0.length()))
+    }
+
+    /// Which way, across the ground from `from`, the way into the nearest lair of `boss` within
+    /// `reach` blocks lies, if there is one.
+    fn lair_near(&self, from: Vec3, boss: &str, reach: f32) -> Option<Vec2> {
+        let defs = self.overworld.lair_defs();
+        let at = IVec2::new(from.x.floor() as i32, from.z.floor() as i32);
+        self.overworld
+            .lairs_near(at, reach.ceil() as i32)
+            .into_iter()
+            .filter(|site| self.content.creatures.id(&defs[site.lair].boss) == self.content.creatures.id(boss))
+            .map(|site| Vec2::new(site.heart.x as f32 + 0.5, site.heart.z as f32 + 0.5) - xz(from))
+            .filter(|to| to.length() <= reach)
+            .min_by(|a, b| a.length().total_cmp(&b.length()))
+    }
+
     /// Whether creature `id` is fair game to a hunt after `quarry`: a live, wild one of
     /// those species, nobody's and of no party.
     fn is_quarry(&self, id: u32, quarry: &[CreatureId]) -> bool {
@@ -689,10 +716,11 @@ impl Server {
 
     /// Whether `reward`, given from `from`, has something to tell: a `Point` or a `Town`
     /// only with one near.
-    fn has_to_tell(&self, from: Vec3, reward: &ResolvedReward) -> bool {
+    pub(crate) fn has_to_tell(&self, from: Vec3, reward: &ResolvedReward) -> bool {
         match reward {
             ResolvedReward::Point(want, reach) => self.point_at(from, want, *reach).is_some(),
             ResolvedReward::Town(reach) => self.town_near(from, *reach).is_some(),
+            ResolvedReward::Lair(boss, reach) => self.lair_near(from, boss, *reach).is_some(),
             ResolvedReward::Toward(name, reach) => self.party_near(from, name, *reach).is_some(),
             ResolvedReward::OneOf(choices) => choices.iter().any(|c| self.has_to_tell(from, c)),
             _ => true,
@@ -1238,7 +1266,7 @@ impl Server {
 
     /// Reward `gifts` to `player`, from creature `source` (where those that point the way
     /// start from); what is drawn, by the player's own count of rewards.
-    fn hand_out(&mut self, player: PlayerId, source: u32, gifts: &[ResolvedReward]) {
+    pub(crate) fn hand_out(&mut self, player: PlayerId, source: u32, gifts: &[ResolvedReward]) {
         for gift in gifts {
             match *gift {
                 ResolvedReward::Point(ref want, reach) => {
@@ -1261,7 +1289,7 @@ impl Server {
                 ResolvedReward::Town(reach) => {
                     let from = self.creatures.live.get(&source).map(|c| c.body.position).or_else(|| self.players.get(&player).map(|p| p.position));
                     let (Some(from), Some(p)) = (from, self.players.get(&player)) else { return };
-                    let text = match self.town_near(from, reach) {
+                    let text = match self.other_town_near(from, source, reach) {
                         Some((to, s)) => Words::key("wander.town")
                             .with("name", Words::Name(vec![("en".into(), s.name.0.clone()), ("ja".into(), s.name.1.clone())]))
                             .with("size", Words::key(&format!("settlement.size.{}", s.size)))
@@ -1269,6 +1297,17 @@ impl Server {
                             .with("far", Words::text(((to.length() / 50.0).round().max(1.0) * 50.0) as u32)),
                         None => Words::key("wander.town_none"),
                     };
+                    p.connection.send(ServerMessage::Chat { kind: ChatKind::Chat, text });
+                }
+                ResolvedReward::Lair(ref boss, reach) => {
+                    let from = self.creatures.live.get(&source).map(|c| c.body.position).or_else(|| self.players.get(&player).map(|p| p.position));
+                    let (Some(from), Some(p)) = (from, self.players.get(&player)) else { return };
+                    let (Some(to), Some(species)) = (self.lair_near(from, boss, reach), self.content.creatures.id(boss)) else { continue };
+                    let def = &self.content.creatures.get(species).def;
+                    let text = Words::key("wander.lair")
+                        .with("boss", Words::Own(def_key("creature", &def.name), def.title.clone()))
+                        .with("dir", crate::commands::compass(to))
+                        .with("far", Words::text(((to.length() / 50.0).round().max(1.0) * 50.0) as u32));
                     p.connection.send(ServerMessage::Chat { kind: ChatKind::Chat, text });
                 }
                 ResolvedReward::Toward(ref name, reach) => {
@@ -2308,7 +2347,7 @@ impl Server {
                     ResolvedReward::Hand(group) => can_hand(*group),
                     ResolvedReward::Cook(station, ..) => held.is_some_and(|h| self.content.cooking.for_item(h.item, std::slice::from_ref(station)).is_some()),
                     // Where nothing of the kind is near, they have nothing to tell.
-                    ResolvedReward::Point(..) | ResolvedReward::Town(_) | ResolvedReward::Toward(..) | ResolvedReward::OneOf(_) => self.creatures.live.get(&id).is_some_and(|c| self.has_to_tell(c.body.position, g)),
+                    ResolvedReward::Point(..) | ResolvedReward::Town(_) | ResolvedReward::Toward(..) | ResolvedReward::Lair(..) | ResolvedReward::OneOf(_) => self.creatures.live.get(&id).is_some_and(|c| self.has_to_tell(c.body.position, g)),
                     // Prayer is restored only to one short of it.
                     ResolvedReward::Prayer(_) => p.praying.points < self.prayer_most(player),
                     // A blessing on the fields wants a field with something growing in it.

@@ -204,9 +204,9 @@ impl Server {
         }
     }
 
-    /// Marks a quest done for `agent`. What it pays waits to be claimed (`claim_quest`), and
-    /// the chat line says so, and a second names what finishing it opened (none of `batch`,
-    /// the quests finishing with it, which say so themselves); a quest that pays nothing is
+    /// Marks a quest done for `agent`. What it pays waits to be claimed (`claim_quest`), and a
+    /// line names what finishing it opened (none of `batch`, the quests finishing with it, which
+    /// say so themselves); a quest that pays nothing is
     /// claimed at once.
     pub(crate) fn finish_quest(&mut self, agent: PlayerId, name: &str, batch: &[String]) {
         let Some(quest) = self.content.quests.get(name).cloned() else { return };
@@ -218,10 +218,8 @@ impl Server {
         // Blocks set down that no quest still open to them counts are no longer kept.
         self.prune_placed(agent);
         let Some(player) = self.players.get_mut(&agent) else { return };
-        let title = Words::Own(voxmar_engine::lang::def_key("quest", &quest.name), quest.title.clone());
-        let key = if quest.pays() { "quest.ready" } else { "quest.done" };
-        player.connection.send(ServerMessage::Chat { kind: ChatKind::Info, text: Words::key(key).with("quest", title) });
-        // And what it opened, so the next step is named as this one ends: open now, and
+        // That it is done, and what it pays, their screen says (`Quests`). What it opened is
+        // said here, so the next step is named as this one ends: open now, and
         // not before it was done (one coming after it or another quest already done).
         let done = |n: &str| player.quests_done.iter().any(|d| d == n);
         let without = |n: &str| n != name && done(n);
@@ -464,7 +462,7 @@ mod tests {
                     lines.push(text);
                 }
             }
-            match lines.get(1) {
+            match lines.first() {
                 Some(Words::Key(key, args)) if key == "quest.opens" => match args.iter().find(|(arg, _)| arg == "list") {
                     Some((_, Words::List(opened))) => opened.iter().map(|w| if let Words::Own(_, title) = w { title.clone() } else { panic!("{w:?}") }).collect(),
                     _ => panic!("{args:?}"),
