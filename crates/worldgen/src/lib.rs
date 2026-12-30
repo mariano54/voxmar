@@ -28,6 +28,7 @@ mod generated_water;
 mod geology;
 mod growth;
 mod hue;
+mod lanes;
 mod lattice;
 mod levels;
 mod noise;
