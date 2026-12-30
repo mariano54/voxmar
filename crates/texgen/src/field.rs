@@ -58,10 +58,6 @@ pub struct Seed {
 }
 
 impl Seed {
-    pub fn new(seed: u32) -> Self {
-        Self { edge: seed, inner: seed }
-    }
-
     pub fn hash(self, a: i32, b: i32) -> Self {
         Self { edge: hash(self.edge, a, b), inner: hash(self.inner, a, b) }
     }
@@ -439,10 +435,11 @@ mod tests {
     #[test]
     fn value_noise_tiles() {
         let size = Size { w: 16, h: 16 };
+        let seed = Seed { edge: 7, inner: 8 };
         for y in 0..16 {
             for x in 0..16 {
-                let a = value_noise(x as f32, y as f32, size, (4, 2), Seed::new(7));
-                let b = value_noise(x as f32 + 16.0, y as f32 - 16.0, size, (4, 2), Seed::new(7));
+                let a = value_noise(x as f32, y as f32, size, (4, 2), seed);
+                let b = value_noise(x as f32 + 16.0, y as f32 - 16.0, size, (4, 2), seed);
                 assert!((a - b).abs() < 1e-5);
             }
         }
