@@ -19,7 +19,7 @@ pub struct DeathPlugin;
 
 impl Plugin for DeathPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PostStartup, spawn).add_systems(Update, (show, respawn).run_if(in_state(Screen::InGame)));
+        app.add_systems(PostStartup, spawn).add_systems(Update, (show, respawn).after(crate::ui::prune::PruneWakeSystems).run_if(in_state(Screen::InGame)));
     }
 }
 
@@ -30,7 +30,7 @@ struct RespawnButton;
 
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
-    commands.spawn((DeathScreen, screen(DEATH_SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
+    commands.spawn((DeathScreen, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Death), screen(DEATH_SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
         root.spawn(panel(WIDTH)).with_children(|card| {
             spawn_heading(card, font, "hud.died.title");
             let hint = Node { justify_content: JustifyContent::Center, margin: UiRect::vertical(Val::Px(space::INNER)), ..default() };
@@ -45,7 +45,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
     });
 }
 
-fn show(player: Res<LocalPlayer>, ui: Res<UiState>, mut root: Query<&mut Visibility, With<DeathScreen>>) {
+fn show(player: Res<LocalPlayer>, ui: Res<UiState>, mut root: Query<&mut Visibility, (With<DeathScreen>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>) {
     if let Ok(mut visibility) = root.single_mut() {
         // The menu, opened over it, comes first.
         let shown = player.dead && !ui.menu_open;

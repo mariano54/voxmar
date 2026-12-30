@@ -1980,7 +1980,7 @@ fn show(
                     voxmar_engine::creature::rig::contains(&rig.rig, &globals, local)
                 }
             }
-            None => eye_inside(&registry.get(shown.view.species).parts, eye, shown.position, shown.yaw, scale, height, shown.dying.is_some()),
+            None => !far && to_eye.length_squared() < (height * 2.0 + 4.0).powi(2) && eye_inside(&registry.get(shown.view.species).parts, eye, shown.position, shown.yaw, scale, height, shown.dying.is_some()),
         };
         if around_eye && shown.dying.is_some() {
             shown.death_around_eye = true;
@@ -1990,6 +1990,10 @@ fn show(
             if *shows != want {
                 *shows = want;
             }
+        }
+        if far && !watched && shown.dying.is_none() {
+            shown.white = (shown.white - dt).max(0.0);
+            continue;
         }
         // Each foot travels the same ground in a stride, however long its leg: half of it
         // either way from under the hip.

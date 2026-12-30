@@ -30,14 +30,15 @@ use bevy::render::render_phase::{
     SetItemPipeline,
 };
 use bevy::render::render_resource::{
-    AddressMode, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer, BufferDescriptor,
-    BufferUsages, CachedRenderPipelineId, ColorTargetState, ColorWrites, Extent3d, FilterMode, FragmentState, LoadOp, MipmapFilterMode,
-    Operations, PipelineCache, RenderPassColorAttachment, RenderPassDepthStencilAttachment, RenderPassDescriptor,
-    RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor, ShaderStages, ShaderType, StoreOp,
-    TextureDataOrder, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages, TextureView,
-    TextureViewDescriptor, encase,
+    AddressMode, BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, Buffer, BufferDescriptor,
+    BufferUsages, CachedRenderPipelineId, ColorTargetState, ColorWrites, Extent3d, FilterMode, FragmentState, LoadOp,
+    MipmapFilterMode, Operations, PipelineCache, RenderPassColorAttachment, RenderPassDepthStencilAttachment,
+    RenderPassDescriptor, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor, ShaderStages, ShaderType,
+    StoreOp, TextureDataOrder, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
+    TextureView, TextureViewDescriptor, TextureViewId, encase,
     binding_types::{sampler, texture_2d, texture_depth_2d, texture_depth_2d_multisampled, uniform_buffer},
 };
+use rustc_hash::FxHashMap;
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy::render::sync_world::MainEntity;
 use bevy::render::view::{ViewDepthTexture, ViewTarget};
@@ -50,7 +51,7 @@ use serde::{Deserialize, Serialize};
 
 use super::pack::ActivePack;
 use super::terrain::{DrawTerrain, TerrainDraws};
-use super::{DayCycle, SkyHandle, SkyMaterial};
+use super::{DayCycle, SkyState};
 use crate::weather::Wind;
 
 mod waves;
@@ -148,7 +149,7 @@ impl WaterParams {
 }
 
 /// See `Water` in water_surface.wgsl.
-#[derive(ShaderType, Clone, Copy, Default)]
+#[derive(ShaderType, Clone, Copy, Default, PartialEq)]
 struct WaterUniform {
     layers: [Vec4; LAYERS],
     phases: [Vec4; LAYERS],
@@ -175,8 +176,7 @@ fn update_params(
     pack: Res<ActivePack>,
     wind: Res<Wind>,
     cycle: Res<DayCycle>,
-    sky_handle: Option<Res<SkyHandle>>,
-    sky_materials: Res<Assets<SkyMaterial>>,
+    sky: Res<SkyState>,
     camera: Query<&GlobalTransform, With<Camera3d>>,
     mut params: ResMut<WaterParams>,
 ) {
@@ -195,11 +195,9 @@ fn update_params(
     uniform.origin = Vec4::new(origin.x as f32, windiness, origin.y as f32, height);
     let flow_origin = (DVec2::new(at.x, at.z) / FLOW_ORIGIN_SNAP).floor() * FLOW_ORIGIN_SNAP;
     uniform.flow_origin = Vec4::new(flow_origin.x as f32, 0.0, flow_origin.y as f32, 0.0);
-    if let Some(sky) = sky_handle.and_then(|handle| sky_materials.get(&handle.0)) {
-        uniform.zenith = sky.params.zenith;
-        uniform.horizon = sky.params.horizon;
-        uniform.sun = sky.params.sun;
-    }
+    uniform.zenith = sky.params.zenith;
+    uniform.horizon = sky.params.horizon;
+    uniform.sun = sky.params.sun;
     uniform.optics = Vec4::new(look.absorption, look.scattering, look.refraction, if cycle.underwater { 1.0 } else { 0.0 });
     uniform.strengths = Vec4::new(look.reflections, look.foam, if look.pixelated { 1.0 } else { 0.0 }, look.waves);
     uniform.budget = UVec4::new(layers, steps, refinements, 0);
@@ -360,11 +358,17 @@ fn prepare_depth_textures(
     }
 }
 
-fn write_uniform(params: Res<WaterParams>, gpu: Option<Res<WaterGpu>>, queue: Res<RenderQueue>) {
+fn write_uniform(params: Res<WaterParams>, gpu: Option<Res<WaterGpu>>, queue: Res<RenderQueue>, mut last: Local<Option<WaterUniform>>) {
     let Some(gpu) = gpu else { return };
-    let mut buffer = encase::UniformBuffer::new(Vec::<u8>::new());
+    if last.as_ref() == Some(&params.uniform) {
+        return;
+    }
+    *last = Some(params.uniform);
+    let mut bytes = [0u8; 256];
+    debug_assert_eq!(bytes.len() as u64, WaterUniform::min_size().get());
+    let mut buffer = encase::UniformBuffer::new(bytes.as_mut_slice());
     buffer.write(&params.uniform).expect("the water uniform fits");
-    queue.write_buffer(&gpu.uniform, 0, buffer.as_ref());
+    queue.write_buffer(&gpu.uniform, 0, &bytes);
 }
 
 /// Stands for the translucent terrain in the water pass, to run its draw commands.
@@ -427,6 +431,12 @@ type WaterView = (
     Option<&'static MarchDepth>,
 );
 
+#[derive(Default)]
+struct WaterBindGroupCache {
+    depth: FxHashMap<(TextureViewId, bool), BindGroup>,
+    water: FxHashMap<(TextureViewId, TextureViewId, TextureViewId, bool), BindGroup>,
+}
+
 /// Draws the translucent terrain of a camera with the scene so far bound for reading. With
 /// MSAA it draws into the multisampled image, reading the resolved one, and leaves it to be
 /// resolved into the other main image at the end of the main passes (`resolve`); without,
@@ -436,7 +446,9 @@ fn water_pass(
     world: &World,
     view: ViewQuery<WaterView>,
     gpu: Option<Res<WaterGpu>>,
+    params: Res<WaterParams>,
     pipeline_cache: Res<PipelineCache>,
+    mut groups: Local<WaterBindGroupCache>,
     mut ctx: RenderContext,
 ) {
     let view_entity = view.entity();
@@ -447,13 +459,19 @@ fn water_pass(
     let multisampled = *msaa != Msaa::Off;
     let Some(depth_pipeline) = pipeline_cache.get_render_pipeline(gpu.depth_pipelines[multisampled as usize]) else { return };
 
-    // The half-resolution depth for the reflection march.
-    let depth_bind_group = ctx.render_device().create_bind_group(
-        "water_depth_bind_group",
-        &pipeline_cache.get_bind_group_layout(&gpu.depth_layouts[multisampled as usize]),
-        &BindGroupEntries::single(depth.view()),
-    );
-    {
+    // The half-resolution depth for the reflection march (skipped when reflections are off).
+    if params.uniform.budget.y > 0 {
+        let depth_key = (depth.view().id(), multisampled);
+        if groups.depth.len() > 8 && !groups.depth.contains_key(&depth_key) {
+            groups.depth.clear();
+        }
+        let depth_bind_group = groups.depth.entry(depth_key).or_insert_with(|| {
+            ctx.render_device().create_bind_group(
+                "water_depth_bind_group",
+                &pipeline_cache.get_bind_group_layout(&gpu.depth_layouts[multisampled as usize]),
+                &BindGroupEntries::single(depth.view()),
+            )
+        });
         let mut pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
             label: Some("water_depth"),
             color_attachments: &[Some(RenderPassColorAttachment {
@@ -468,7 +486,7 @@ fn water_pass(
             multiview_mask: None,
         });
         pass.set_render_pipeline(depth_pipeline);
-        pass.set_bind_group(0, &depth_bind_group, &[]);
+        pass.set_bind_group(0, &*depth_bind_group, &[]);
         pass.draw(0..3, 0..1);
     }
 
@@ -498,19 +516,25 @@ fn water_pass(
             }
         }
     };
-    let bind_group = ctx.render_device().create_bind_group(
-        "water_bind_group",
-        &pipeline_cache.get_bind_group_layout(&layout(multisampled)),
-        &BindGroupEntries::sequential((
-            depth.view(),
-            write.source,
-            &gpu.sampler,
-            gpu.uniform.as_entire_binding(),
-            &march.default_view,
-            &gpu.waves,
-            &gpu.wave_sampler,
-        )),
-    );
+    let water_key = (depth.view().id(), write.source.id(), march.default_view.id(), multisampled);
+    if groups.water.len() > 8 && !groups.water.contains_key(&water_key) {
+        groups.water.clear();
+    }
+    let bind_group = groups.water.entry(water_key).or_insert_with(|| {
+        ctx.render_device().create_bind_group(
+            "water_bind_group",
+            &pipeline_cache.get_bind_group_layout(&layout(multisampled)),
+            &BindGroupEntries::sequential((
+                depth.view(),
+                write.source,
+                &gpu.sampler,
+                gpu.uniform.as_entire_binding(),
+                &march.default_view,
+                &gpu.waves,
+                &gpu.wave_sampler,
+            )),
+        )
+    });
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
     let mut pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
@@ -526,7 +550,7 @@ fn water_pass(
     if let Some(viewport) = camera.viewport.as_ref() {
         pass.set_camera_viewport(viewport);
     }
-    pass.set_bind_group(4, &bind_group, &[]);
+    pass.set_bind_group(4, &*bind_group, &[]);
     let functions = world.resource::<DrawFunctions<WaterItem>>();
     let mut functions = functions.write();
     functions.prepare(world);

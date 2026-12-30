@@ -395,6 +395,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let rigs = creature_rig::Rigs::load(&assets, &content.creatures)?;
     let look = hud::target::LookStyle::load(&content.files)?;
+    let day_light = render::day_light::DayLight::load(&content.files)?;
     let night_light = render::night_light::NightLight::load(&content.files)?;
     let player_look = figures::PlayerLook::load(&content.files)?;
     let celebrations = hud::celebrate::Celebrations::load(&content.files)?;
@@ -580,7 +581,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         Screen::Title
     };
-    app.insert_resource(FirstScreen(first)).insert_resource(launch).insert_resource(interface).insert_resource(quest_look).insert_resource(menu_bar).insert_resource(combat_marks).insert_resource(fight_look).insert_resource(creature_motion).insert_resource(rigs).insert_resource(look).insert_resource(celebrations).insert_resource(night_light).insert_resource(player_look);
+    app.insert_resource(FirstScreen(first)).insert_resource(launch).insert_resource(interface).insert_resource(quest_look).insert_resource(menu_bar).insert_resource(combat_marks).insert_resource(fight_look).insert_resource(creature_motion).insert_resource(rigs).insert_resource(look).insert_resource(celebrations).insert_resource(day_light).insert_resource(night_light).insert_resource(player_look);
     app.insert_resource(creature_sounds::Checked(creature_bank));
     app.insert_resource(ambience::Checked(ambience, roof_patters));
     if options.loading {
@@ -670,6 +671,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             windowed: options.windowed,
         });
     }
+    render::shader_files::use_files(&mut app);
     // An error exit (a failed gate, or wgpu reporting a rendering error, which Bevy quits
     // on) must reach whoever ran the game.
     if let AppExit::Error(code) = app.run() {
