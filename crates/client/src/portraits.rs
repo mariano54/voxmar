@@ -24,7 +24,7 @@ use voxmar_engine::creature::volume::{self, BodyMesh, Shape};
 use voxmar_engine::creature::coat::{Coat, Pixels};
 use voxmar_engine::creature::rig::{self, Rig};
 use voxmar_engine::creature::{BodyDef, CreatureId, CreatureRegistry, Creature, Part, Swing, anatomy};
-use voxmar_engine::genes::Traits;
+use voxmar_engine::genes::{Population, Traits, express};
 use crate::creature_anim::{Animator, Frame};
 use crate::creature_rig::Rigs;
 use crate::people::{Dyed, Wardrobe};
@@ -501,7 +501,10 @@ impl Sitter {
             return Self::Modelled(model, stands);
         }
         // One of their calling, as they stand in the world.
-        if let Some(look) = body.person.as_deref().and_then(|kind| wardrobe.people.villager(kind, &body.colours, &Traits::default(), 11, 0)) {
+        // Someone of a mild land: a person without genes has no colour of skin.
+        let own = Population::of(&species.def.genes, 0, 0, (0, 0), 14.0, 0.0).individual(&species.def.genes, 11);
+        let traits = express(&species.def.genes, &own);
+        if let Some(look) = body.person.as_deref().and_then(|kind| wardrobe.people.villager(kind, &body.colours, &traits, 11, 0)) {
             let (rig, moves, dyed) = wardrobe.sitter(&look);
             let mut animator = Animator::new(&rig, &moves, 11, false);
             animator.frame(&rig, &moves, &Frame { dt: 1e-3, ..Default::default() });
