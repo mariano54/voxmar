@@ -104,6 +104,7 @@ fn notice(
     target: Res<Target>,
     hovered: Res<super::recipes::HoveredItem>,
     fighting: Res<crate::fight::Fighting>,
+    creatures: Res<crate::creatures::Creatures>,
     mut settings: ResMut<Settings>,
     mut tips: ResMut<Tips>,
 ) {
@@ -112,6 +113,7 @@ fn notice(
     let began = *tips.began.get_or_insert(time.elapsed_secs());
     let lost = time.elapsed_secs() - began > LOST && !player.quests.is_empty() && player.quests.iter().all(|quest| !quest.done);
     let since = time.elapsed_secs_f64();
+    let tameable = target.creature.and_then(|id| creatures.living().find(|(living, ..)| *living == id)).is_some_and(|(_, kind, _)| !content.creatures.get(kind).tame_food.is_empty());
     let met: [(&'static str, bool); 8] = [
         // Where the quests are. It lasts until the book opens.
         ("quests", lost && !ui.quests_open),
@@ -121,7 +123,8 @@ fn notice(
         ("recipes", ui.inventory_open && hovered.0.is_some()),
         ("seed", held.is_some_and(|item| content.crops.planted_by(item).is_some())),
         ("food", held.is_some_and(|item| content.blocks.def(item).tags.iter().any(|tag| tag == "edible"))),
-        ("creature", target.creature.is_some()),
+        // One that can be tamed, and no fight on.
+        ("creature", tameable && !fighting.hurt.iter().any(|&(.., at)| since - at < 20.0)),
         ("catalogue", ui.inventory_open && player.allow_flight),
     ];
     let now = time.elapsed_secs();

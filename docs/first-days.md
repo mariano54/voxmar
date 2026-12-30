@@ -73,7 +73,8 @@ the first real outing, and a village a journey: the walk is never the stall.
   best, once worked out per run. The kit's flint lies before them and its snag four blocks off
   and to the side, and bushes and trunks close before the eyes count against a way. A new world also gets the `camp` (13 to 21 blocks off, ahead if the ground
   allows, else round about, out to 31 blocks; none if nowhere does: `camp_census`
-  found one on each of the first twelve seeds, 8 to 22 blocks off, ahead on eight and to the side on four) and `fair` weather for its first nine
+  found one on each of the first twelve seeds, 8 to 26 blocks off and within 45 degrees of where
+  the player looks: of the ways nearly as fine as the finest, one with the camp in it is chosen) and `fair` weather for its first nine
   minutes. An older save keeps its land and sky. No terrain changed.
 - **One thread on the tracker** (`then`, docs/quests.md) and **rewards taken on the spot** (Y).
 - **Finds** (`finds.ron`, server/src/finds.rs): a bird's nest in leaves, a lost pouch in turf,
@@ -140,8 +141,56 @@ charcoal while an altar is built.
   block's time and wears the shovel for each. It never reaches what a player set down.
 - **A Fine Firing** (`worked` finds in finds.ron): rolled when a full load is taken out, so half
   loads and an empty kiln give none, and it gives less than the clay that was put in.
-- What was left alone: the kiln's own building, the wait for the clamp (an altar is built in it),
-  and copper, which comes after the kiln.
+- **The clamp's flames** (Dec 30, `flares` in multiblocks.ron): three times in a burn flames break out
+  at the flue for some fourteen seconds. Earth clapped over them (right-click) saves three
+  charcoal each; left alone they die down and nothing is lost. So the wait is something to stay by.
+- What was left alone: the kiln's own building, and copper, which comes after the kiln.
+
+## The first town: five minutes (Dec 30, 2026)
+
+Before, a town was a sight: people hummed a greeting, one stall in a village swapped four torches
+for two loaves once a day, and looking closely at a smith read out a creature's health and
+temper. Nothing said a town was there to be walked to.
+
+| Minute | What the player does, sees and gets |
+|---|---|
+| (first dusk) | The camper names the nearest town, which way and how far; so may folk on the road. **A Town at Last** opens after the first dealing with any of them. |
+| 0:00 | Through a gate by day: the town's name on a banner, its motif, +25 Hunter. |
+| 0:30 | The first person talked to feeds a stranger: two loaves, ten minutes of Sustained, "ask anyone what they know". The quest is done, and pays six coins to spend here. |
+| 1:00 | The smith whets every tool (Keen edge, twenty minutes), then points to the nearest ore sample. Today for eight coins, a copper axe. |
+| 2:00 | The inn: a supper on the house, healing 12, and Hearty. Tomorrow's meals for a coin. |
+| 3:00 | The elder: a hollow under the oldest trees, a mother of roots in it, never without fire; and which way, about how far. |
+| 4:00 | A child has found a locked box and points to it. The farmer gives seed. The herder tells how Old Tusk is beaten. |
+| 5:00 | Out again fed, whetted, with something bought, and two or three places to go that were not on the map before. |
+
+Each is said and given once in each town, so the next town is worth its walk too.
+
+## Bosses, as a player comes to them (Dec 30, 2026)
+
+**Old Tusk** (Nomad): told of by the quest and any town's herder; then, on any day's walk in a
+leafy wood, "Turf torn up in furrows, and still wet", and which way. Fifty blocks on he is there,
+grazing. A gore and a charge by turns, quicker below half; brace a spear, step aside, or stand by
+a tree. Forty-five seconds or so. The wood goes quiet, Triumph, a tusk for a club.
+**The Rootmother** (Farm): told of by the quest and any town's elder, who names the way to the
+nearest hollow. A passage down, no sun, and cuts that close as fast as they are made until
+something burns near her. Then the hollow lights itself. Numbers in docs/bosses.md.
+
+## What was cut because it nagged (Dec 30, 2026)
+
+On the bot's way to the lit kiln, two hours of a newcomer's time: some 45 quests, as many rewards
+taken and 61 levels, each with a banner, one more for every land and beast met, twelve tips, and a
+finished quest saying so four ways (a banner, two lines of chat, the claim pill). That is a
+banner every forty-five seconds or so.
+
+- **Levels**: a banner only for one that opens something, and every tenth. The rest have their
+  sparks, their chime and a line at the side.
+- **Lands and beasts** met within forty seconds of the last go to the journal without a banner.
+  Towns, bosses and finds always have theirs.
+- **A quest done** no longer says so in chat as well; the line naming what it opened stays.
+- **Tips** from twelve to eight: gone are the ones for the effects row, a skill gone up, the
+  crafting table and the character screen, which the screens say themselves. The quest book's
+  comes only to one who has finished nothing in two and a half minutes (the tracker names its key
+  all along). A tip stays fourteen seconds at most, not twenty-five.
 
 ## The loop, day by day
 

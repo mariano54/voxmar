@@ -573,7 +573,11 @@ pub enum BannerText {
 const TOP: Val = Val::Percent(8.0);
 
 /// The banner stands under the bar of a boss being fought.
-fn make_way(boss: Query<&Visibility, (With<super::boss::BossBar>, Changed<Visibility>)>, mut row: Query<&mut Node, With<BannerRow>>) {
+fn make_way(boss: Query<&Visibility, (With<super::boss::BossBar>, Changed<Visibility>)>, mut row: Query<&mut Node, With<BannerRow>>, mut stage: ResMut<Stage>) {
+    // Its bar names a boss: the card that said it was met gives way.
+    if boss.single().is_ok_and(|bar| *bar != Visibility::Hidden) && matches!(&stage.showing, Some((Moment::Found { page: Page::Bosses, .. }, _))) {
+        stage.showing = None;
+    }
     let (Ok(boss), Ok(mut row)) = (boss.single(), row.single_mut()) else { return };
     row.top = if *boss == Visibility::Hidden { TOP } else { Val::Px(super::boss::FOOT) };
 }
@@ -872,6 +876,27 @@ mod tests {
         assert_eq!(jingle(&Moment::Quest(plain.name.clone()), &looks, capstone), Some(UiSound::QuestDone), "{}", plain.name);
         assert_eq!(jingle(&Moment::Level(SkillId(2), looks.milestone_every), &looks, capstone), Some(UiSound::Milestone));
         assert_eq!(jingle(&Moment::Level(SkillId(2), looks.milestone_every + 1), &looks, capstone), Some(UiSound::LevelUp));
+    }
+
+    /// Of the levels the quest-book bot reaches by the lit Crucible Kiln (docs/first-days.md), most
+    /// open nothing and pass without a banner; those that open something, and tens, have one.
+    #[test]
+    fn most_early_levels_pass_without_a_banner() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let content = voxmar_server::load_content(&assets).unwrap();
+        let locale = Locale::load(&assets.join("content"), "en");
+        let launch = Launch { name: "tester".into(), host: false, content };
+        let looks = base();
+        let (mut all, mut shown) = (0, 0);
+        for (skill, reached) in [("mining", 12), ("crafting", 18), ("engineering", 18), ("cooking", 3), ("construction", 15)] {
+            let id = launch.content.skills.id(&format!("core:{skill}")).unwrap();
+            for level in 2..=reached {
+                all += 1;
+                shown += usize::from(looks.milestone_at(level) || !opened_at(&locale, &launch, id, level).is_empty());
+            }
+        }
+        eprintln!("banners for {shown} of {all} levels");
+        assert!(shown * 2 <= all && shown >= 8, "banners for {shown} of {all} levels");
     }
 
     /// A quest finished by reaching a level shows first, even when the level was told first;

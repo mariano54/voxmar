@@ -64,6 +64,20 @@ counter, no knockback. What it adds, in `creature.rs` and `creature/moves.rs`:
   met, never another biome's; untagged boss tracks (none yet) are every boss's fallback.
   `every_boss_has_a_fight_track_of_its_own` checks each boss has one.
 
+## Being sought, and the moment after
+
+- `quarry` (a roaming boss: quest, near, every). While a player with that quest open walks
+  its biomes in its hours and none of it is within 160 blocks, one is put 36 to 56 blocks off,
+  out of sight, and they come on its signs, with which way (`boss.NS.NAME.signs`,
+  `Server::raise_quarry`). Lost, or having won, it is come on again after `every` seconds.
+- A lair is told of by those who know: a wandering or a town's line may give `Lair(boss, reach)`
+  (docs/wandering.md), which names the way and how far. A town's elder does.
+- `fallen` (effect, bloom). When it dies by a player's hand everyone within 32 blocks is told
+  (`boss.NS.NAME.fallen`) and takes the effect (**Triumph**: heals twice as fast, learns a tenth
+  more), and a plant may come up on the bare ground about it.
+- One that has mended 24 health in a fight has those near told that it does, and why
+  (`boss.NS.NAME.mends`), once a fight.
+
 ## Charges
 
 Any attack may be a charge (`charge: (speed, distance, stun)` on the attack,
@@ -86,8 +100,8 @@ reach already (the brain's strike needs the target that close in height).
 
 ## Old Tusk
 
-Nomad age. Level 10, health 60, defence 6, weak to stab. Roams Forest, Mixed Forest, Old
-Growth Forest and Sagebrush Steppe by day, alone among the boar herds (rarity Rare, as the
+Nomad age. Level 10, health 90, defence 6, weak to stab. Roams any leafy wood (`tag:broadleaf`) and
+the Sagebrush Steppe by day, alone among the boar herds (rarity Rare, as the
 spawn factors place it). Passive: he grazes and ignores players until struck, then fights to
 the end. His fight plays the forest's boss tracks, but only once he is in a fight (winding
 up, charging or hurt: `Creatures::stirred`), never while he grazes near.
@@ -95,15 +109,19 @@ up, charging or hurt: `Creatures::stirred`), never while he grazes near.
 | Move | Phase | Damage | Reach | Wind-up | How to answer |
 | --- | --- | --- | --- | --- | --- |
 | Gore | both | 1-3 stab | 1.2 | 0.55 s, a nod | block |
-| Charge | 1 | 2-5 crush, heavy | from 3 to 12 | 1.0 s, a crouch | step aside or dodge; brace a spear; stand before a tree, a wall, a pit or a cliff |
-| Frenzy | 2 | 2-5 crush, heavy | from 3 to 14 | 0.75 s, a crouch | as the charge, quicker (11 a second, 20 blocks) |
+| Charge | 1 | 4-8 crush, heavy | to 12, by turns with the gore | 1.0 s, a crouch | step aside or dodge; brace a spear; stand before a tree, a wall, a pit or a cliff |
+| Frenzy | 2 | 4-8 crush, heavy | to 14, by turns with the gore | 0.75 s, a crouch | as the charge, quicker (11 a second, 20 blocks) |
 
 Below half he is maddened for 1.5 s, and his charges come quicker. Each charge dazes him 3 s
 (2.5 in the frenzy) when it meets a braced point or a wall: the moment for free blows.
 
-At the Nomad age's levels (Attack 5 to 10, a flint spear or stone sword at most 3 a blow)
-he takes about thirty blows; a braced spear deals 4 a charge and buys three seconds, and a
-ten-block cliff takes 42 of his 60. A truffle in hand tempts him, to lead him where you
+Until Dec 30 his charge wanted three blocks of room, so a player who stayed on him never saw
+it: nineteen gores, 33 seconds. Now it comes by turns with the gore. On the clock
+(`first_age_fights_balanced`, `FIGHT_ONLY=old_tusk`, six each; Attack 5, Defence 4, 24 health,
+a flint spear): never answering loses 6 of 6 in 24 s; dodging three charges in four wins 5 of 6
+in 49 s with 69% of their health; bracing the spear against them wins 6 of 6 in 48 s with 83%.
+A braced spear deals 4 a charge and buys three seconds, and a ten-block cliff takes most of his
+health. A truffle in hand tempts him, to lead him where you
 want him (his `favourite`).
 
 Loot: a great tusk (with a stick, a tusk club: Attack 5, a mace, max hit 5), 3-5 raw pork,
@@ -119,7 +137,7 @@ its tell shown, with his fight music on; every exit sweeps him away.
 
 ## The Rootmother
 
-Level 22, health 120, defence 14, weak to slash.
+Level 22, health 180, defence 14, weak to slash.
 
 | Move | Phase | Damage | Reach | Wind-up | How to answer |
 | --- | --- | --- | --- | --- | --- |
@@ -135,19 +153,23 @@ and lands with a thud, and draws a ring on the ground as far as it reaches, fill
 the wind-up runs out (it goes through a guard, so the ring says how far to dodge); the
 volley rattles. Every boss blow must have a tell: the client refuses to start without one.
 
-Below half health she rears for 2 s into phase two. She mends 2 health every 2 s, 4 s
-after a blow, unless fire burns within 4 blocks or the sun is on her. The answer the quest
-hints at: light a campfire or bring torches into the hollow.
+Below half health she rears for 2 s into phase two. She mends 2 health a second, blows or no
+blows, unless fire burns within 4 blocks or the sun is on her. The answer the quest hints at,
+and she says so once she has mended 24: light a campfire or bring torches into the hollow.
+(Until Dec 30 she mended only 4 s after a blow, which nobody fighting her ever gave her: fire
+made no difference.)
 
-At the Farm age's levels (Attack 12, Defence 10, a copper sword at most 5 a blow) she
-takes about 40 blows; with a fire lit the fight is about two minutes, and without one her
-mending outpaces a careless player. The sling and bow reach her, but keeping away draws
+On the clock (as Old Tusk's; Attack 12, Defence 10, 30 health, a copper sword, hide armour, under
+a roof): never answering loses every time in half a minute; guarding alone wins 1 in 6 and gets
+away; dodging three grasps in four wins 5 of 6 in 46 s with 60% of their health by a fire, and
+2 of 3 in 78 s with 40% without one. A player's own pace is nearer half the bot's. The sling and bow reach her, but keeping away draws
 the volley in phase two.
 
 Loot: 3 heartroot (eaten: heals 1, and Heartwood for 10 minutes, a fifth more maximum
 health and a quarter faster healing), 6-12 gold, 2-4 bone, a third of the time potatoes and
 cabbage seeds, and a 1 in 16 chance each of a copper helmet or copper shield: gear the age
-already makes, never a skip ahead. Hunter XP 120.
+already makes, never a skip ahead. Hunter XP 120. As she falls glow lichen comes up across her
+floor, and the hollow lights itself.
 
 Quest: The Rootmother (Farm, combat), after Seasoned Fighter and Copper Arms: Attack 12 and
 Defence 10, then her death. Its text names the four biomes her hollows lie under

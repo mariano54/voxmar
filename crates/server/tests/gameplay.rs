@@ -10785,6 +10785,10 @@ fn first_age_fights_balanced() {
                 for wall in ["~-40 ~ ~-40 ~40 ~2 ~-40", "~-40 ~ ~40 ~40 ~2 ~40", "~-40 ~ ~-40 ~-40 ~2 ~40", "~40 ~ ~-40 ~40 ~2 ~40"] {
                     client.ok(&format!("/fill {wall} stone"));
                 }
+                if name == "rootmother" {
+                    // Her hollow's roof, of glass: the sun on her would do for a fire.
+                    client.ok("/fill ~-40 ~7 ~-40 ~40 ~7 ~40 glass");
+                }
                 let item = client.content.blocks.id(&format!("base:{weapon}")).unwrap();
                 client.ok("/clear");
                 client.ok(&format!("/give {weapon} 1"));
