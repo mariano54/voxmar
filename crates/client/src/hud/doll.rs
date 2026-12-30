@@ -87,9 +87,9 @@ fn on_show(ui: &UiState) -> bool {
     (ui.inventory_open || ui.character_open) && !ui.recipes_open
 }
 
-/// Makes the figure again when what is worn changes, off the frame's thread: the old one
-/// stands until the new one is dressed.
-fn dress(ui: Res<UiState>, player: Res<LocalPlayer>, launch: Res<Launch>, look: Res<PlayerLook>, icons: Res<HudImages>, images: Res<Assets<Image>>, mut state: ResMut<Dressed>) {
+/// Makes the figure again when what is worn changes, off the frame's thread and before any
+/// screen asks for it: the old one stands until the new one is dressed.
+fn dress(player: Res<LocalPlayer>, launch: Res<Launch>, look: Res<PlayerLook>, icons: Res<HudImages>, images: Res<Assets<Image>>, mut state: ResMut<Dressed>) {
     if let Some(task) = &mut state.making
         && let Some(figure) = block_on(future::poll_once(task))
     {
@@ -98,7 +98,7 @@ fn dress(ui: Res<UiState>, player: Res<LocalPlayer>, launch: Res<Launch>, look: 
         state.drawn_at = 0.0;
     }
     let worn: [Option<BlockId>; Slot::ALL.len()] = std::array::from_fn(|i| player.inventory.worn.get(i).copied().flatten().map(|stack| stack.item));
-    if !on_show(&ui) || state.worn == Some(worn) {
+    if !player.joined || state.worn == Some(worn) {
         return;
     }
     let colour = |slot: Slot| art(&icons, &images, worn[slot.index()]?).map(|(pixels, _)| icon_colour(pixels));
