@@ -14,7 +14,9 @@ struct Out {
 @vertex
 fn vertex(@location(0) place: vec3<f32>, @location(1) at: vec2<f32>, @location(2) kind: vec2<f32>, @location(3) colour: vec4<f32>) -> Out {
     var out: Out;
-    out.clip = view.clip_from_world * vec4(place, 1.0);
+    // Drawn nearer the eye by a share of the way, no larger for it, so the body it is struck
+    // on does not hide it.
+    out.clip = view.clip_from_world * vec4(mix(place, view.world_position, 0.45), 1.0);
     out.at = at;
     out.kind = kind;
     out.colour = colour;

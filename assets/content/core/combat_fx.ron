@@ -88,6 +88,9 @@
         sway: 0.22, sway_rate: 1.6, ease: 0.15,
         sparks: (count: 7, speed: 0.9, life: 0.8, size: 0.06, color: Some((255, 238, 150))),
     ),
+    // The glint over a creature as it winds up its blow, and its colour for a heavy one, which
+    // no guard stops: dodge.
+    glint: (life: 0.22, size: 0.42, colour: (2.4, 2.2, 1.7), heavy: (3.2, 0.5, 0.3)),
     // The camera and the hand. A blow that hurts the player tips the view `hurt_roll` toward
     // the side it came from and back over `hurt_seconds`, and reddens the edges of the screen
     // (`vignette`, up to `vignette_alpha`, fading over `vignette_seconds`). A blocked blow jolts

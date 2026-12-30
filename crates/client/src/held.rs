@@ -105,9 +105,7 @@ impl Catalog {
         }
         let mut items = FxHashMap::default();
         for item in registry.ids() {
-            let def = registry.def(item);
-            let name = def.name.rsplit(':').next().unwrap_or(&def.name);
-            if let Some(drawn) = handling.drawn_as(|word| word == name || word == def.name || def.has_tag(word))
+            if let Some(drawn) = handling.drawn_as(|word| named(registry, item, word))
                 && let Some(&as_) = found.get(&(drawn.model.clone(), drawn.palette.clone()))
             {
                 items.insert(item, as_);
@@ -115,6 +113,12 @@ impl Catalog {
         }
         Self { hand, items }
     }
+}
+
+/// Whether `word` is an item's name (with its package or without) or a tag of its.
+fn named(registry: &BlockRegistry, item: BlockId, word: &str) -> bool {
+    let def = registry.def(item);
+    word == def.name || Some(word) == def.name.rsplit(':').next() || def.has_tag(word)
 }
 
 /// Seconds each frame moves the hand on whatever the frame took: the gate's, so a slow
@@ -330,11 +334,19 @@ fn show(
     let own = launch.content.tools.held_light(item.unwrap_or(BlockId(0))).min(15);
     let light = motion.light([measured[0], measured[1].max(own)], dt, handling.body.light_rate);
 
+    // Their own skin and shirt, or the gloves and the coat they wear.
+    let clad = [Slot::Hands, Slot::Body].map(|slot| player.inventory.worn[slot.index()].map(|s| s.item));
     let palette = match &seen.colours {
-        Some((name, palette)) if *name == launch.name => *palette,
+        Some((name, was, palette)) if *name == launch.name && *was == clad => *palette,
         _ => {
-            let palette = bank.palette(handling.palette("hand", &own_colours(&look, &launch.name)));
-            seen.colours = Some((launch.name.clone(), palette));
+            let mut colours = own_colours(&look, &launch.name);
+            for (item, parts) in clad.iter().zip([["skin", "nail"], ["sleeve", "cuff"]]) {
+                if let Some((ramp, trim)) = item.and_then(|item| handling.clad_in(|word| named(&world.registry, item, word))) {
+                    colours.extend([(parts[0], ramp.clone()), (parts[1], trim.clone())]);
+                }
+            }
+            let palette = bank.palette(handling.palette("hand", &colours));
+            seen.colours = Some((launch.name.clone(), clad, palette));
             palette
         }
     };
@@ -380,8 +392,8 @@ struct Seen {
     awaited: Option<u32>,
     flourish: bool,
     cancels: u32,
-    /// The player's name and their hands' colours.
-    colours: Option<(String, PaletteId)>,
+    /// The player's name, what they wear on their hands and body, and their hands' colours.
+    colours: Option<(String, [Option<BlockId>; 2], PaletteId)>,
 }
 
 #[cfg(test)]

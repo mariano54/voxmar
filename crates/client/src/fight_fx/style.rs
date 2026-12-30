@@ -54,6 +54,18 @@ pub struct HitLook {
     pub mark: MarkStyle,
 }
 
+/// The glint over a creature as it winds up its blow: how long it shows, how big (blocks,
+/// over a creature a block tall), and its colour (linear, past 1 glowing), its own for a
+/// blow no guard stops.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GlintLook {
+    pub life: f32,
+    pub size: f32,
+    pub colour: (f32, f32, f32),
+    pub heavy: (f32, f32, f32),
+}
+
 /// The mark a blow leaves where it lands (`render::marks`): how long it shows, how big
 /// beside its creature's height (and at the least and most, blocks), its colour (linear,
 /// past 1 glowing), and a flourish's, counter's or killing blow's own, so many times bigger.
@@ -322,6 +334,7 @@ struct FxFile {
     strikes: BTreeMap<String, StrikeLook>,
     stagger: Option<StaggerLook>,
     camera: Option<CameraLook>,
+    glint: Option<GlintLook>,
     sounds: BTreeMap<String, SoundDef>,
     tells: BTreeMap<String, TellLook>,
     shots: BTreeMap<String, ShotLook>,
@@ -336,6 +349,7 @@ pub struct FightLook {
     pub strikes: BTreeMap<String, StrikeLook>,
     pub stagger: StaggerLook,
     pub camera: CameraLook,
+    pub glint: GlintLook,
     pub sounds: BTreeMap<String, SoundDef>,
     /// Wind-ups told by sound and marker, by the creature's name and its move's
     /// (`rootmother.grasp`), or its name alone for its plain attack.
@@ -405,6 +419,7 @@ impl FightLook {
             all.death = given.death.or(all.death);
             all.stagger = given.stagger.or(all.stagger);
             all.camera = given.camera.or(all.camera);
+            all.glint = given.glint.or(all.glint);
             all.blows.extend(given.blows);
             all.strikes.extend(given.strikes);
             all.sounds.extend(given.sounds);
@@ -418,6 +433,7 @@ impl FightLook {
             strikes: all.strikes,
             stagger: all.stagger.ok_or(format!("no package's {FILE} gives the stagger"))?,
             camera: all.camera.ok_or(format!("no package's {FILE} gives the camera"))?,
+            glint: all.glint.ok_or(format!("no package's {FILE} gives the glint"))?,
             sounds: all.sounds,
             tells: all.tells,
             shots: all.shots,
@@ -481,6 +497,9 @@ impl FightLook {
                 "{FILE}: hit.weigh has a mass above 0, heavy 0.1 to 1, light 1 to 4, glancing 0.1 to 1 and telling 1 to 3 (mass {}, heavy {}, light {}, glancing {}, telling {})",
                 weigh.mass, weigh.heavy, weigh.light, weigh.glancing, weigh.telling
             ));
+        }
+        if !(0.05..=1.0).contains(&self.glint.life) || !(0.0..=2.0).contains(&self.glint.size) {
+            return Err(format!("{FILE}: the glint shows 0.05 to 1 s and is at most 2 blocks across"));
         }
         let mark = hit.mark;
         if !(0.02..=1.0).contains(&mark.life) || !(0.0..=4.0).contains(&mark.size) || !(0.05..=mark.most).contains(&mark.least) || mark.most > 6.0 || !(0.5..=3.0).contains(&mark.big) {

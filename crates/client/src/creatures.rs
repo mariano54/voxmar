@@ -208,6 +208,8 @@ pub struct Told {
     pub style: voxmar_engine::combat::Style,
     /// First seen already winding up, some of it gone already.
     pub late: bool,
+    /// No guard stops it: only a dodge.
+    pub heavy: bool,
 }
 
 /// How the watched creature (`Creatures::watch`) was drawn moving, for the gate: how far
@@ -2086,7 +2088,7 @@ fn wind_up(shown: &mut Shown, view: &voxmar_protocol::CreatureView, registry: &c
     };
     if let Some(attack) = attack {
         let windup = attack.windup.unwrap_or(creature_windup);
-        told.push(Told { id: view.id, key, windup, reach: species.reach * view.scale + attack.reach, style: attack.style, late });
+        told.push(Told { id: view.id, key, windup, reach: species.reach * view.scale + attack.reach, style: attack.style, late, heavy: attack.heavy });
     }
 }
 

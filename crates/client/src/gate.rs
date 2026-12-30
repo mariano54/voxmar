@@ -14302,12 +14302,13 @@ fn judge_swing(world: &mut World, gate: &mut Gate, answered: bool) {
     let watch = std::mem::replace(&mut gate.swing_watch, judged);
     let quarry = watch.quarry;
     let sent = world.resource::<crate::fight::Fighting>().strikes;
-    let (windup, held) = {
+    let (windup, buffer, held) = {
         let (launch, player) = (world.resource::<Launch>(), world.resource::<LocalPlayer>());
         let combat = &launch.content.combat;
         let held = player.inventory.get(player.selected).map(|s| s.item);
         let level = |skill| launch.content.skills.level(player.skills.xp(skill));
-        (combat.timing(&combat.wielded(held, level)).windup, held)
+        let timing = combat.timing(&combat.wielded(held, level));
+        (timing.windup, timing.buffer, held)
     };
     // A hand and its arm holding something, and both hands and arms holding nothing.
     let models = if held.is_some() { 3 } else { 4 };
@@ -14321,8 +14322,9 @@ fn judge_swing(world: &mut World, gate: &mut Gate, answered: bool) {
             watch.reach.0,
             watch.reach.1
         )),
-        Some((_, connect, _)) if (connect - windup).abs() > 1e-4 => Err(format!("the swing was timed to connect {connect:.3} s in, not at the wind-up of {windup:.3} s")),
-        Some((at, _, _)) if (at - windup).abs() > SWING_FRAME + 1e-3 => Err(format!("the swing peaked {at:.3} s in, where the server judges its blow at {windup:.3} s")),
+        // Later by what was left to the beat, for a click held for it.
+        Some((_, connect, _)) if !(-1e-4..=buffer + 1e-4).contains(&(connect - windup)) => Err(format!("the swing was timed to connect {connect:.3} s in, not at the wind-up of {windup:.3} s nor within the {buffer:.2} s a click is held for the beat")),
+        Some((at, connect, _)) if (at - connect).abs() > SWING_FRAME + 1e-3 => Err(format!("the swing peaked {at:.3} s in, where the server judges its blow at {connect:.3} s")),
         Some((_, _, weight)) if weight < 0.9 => Err(format!("the swing went only {weight:.2} of the way out")),
         Some(_) if !watch.ended => Err(format!("the swing never came back to rest in {SWING_WAIT} server s ({} frames)", watch.frames.len())),
         Some(_) if !answered => Err(format!("the server answered no blow for the swing in {SWING_WAIT} s")),

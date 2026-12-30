@@ -30,6 +30,7 @@ writing `assets/models/held/NAME.glb`. The same scripts write the same bytes.
 - A skin holds no colours: red is the **ramp** (metal, wood, skin, ...), green the **shade** (0 to
   7). A **palette** in `held.ron` says which run of colours each ramp takes. So one sword is iron,
   bronze or copper, and a hand is its player's own skin and shirt (`player_look.ron`'s, by name).
+- Gloves and a coat worn colour the hand and the sleeve (`clad`).
 - `hand.py`: the right hand, gripping the Y axis at its origin; the left is it mirrored. Its poses
   (`grip`, `fist`, `loose`, `hold`, `pinch`) are morph targets over the same corners, as a bow's
   draw, a sling's swing and shears' closing are.

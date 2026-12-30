@@ -471,6 +471,14 @@
         (of: ["bronze_shield"], model: "shield_metal", palette: "bronze"),
         (of: ["iron_shield"], model: "shield_metal", palette: "iron"),
     ],
+    // What armour on the hands (their skin and nails) and on the body (sleeves and cuffs) is
+    // coloured by.
+    clad: [
+        (of: ["hide"], ramp: "hide", trim: "leather"),
+        (of: ["metal:copper"], ramp: "copper", trim: "copper_dark"),
+        (of: ["metal:bronze"], ramp: "bronze", trim: "bronze_dark"),
+        (of: ["metal:iron"], ramp: "iron", trim: "iron_dark"),
+    ],
     // Which ramp each part of a skin takes; `plain` fills in what another leaves out.
     palettes: {
         "plain": { "metal": "iron", "trim": "iron_dark", "wood": "oak", "wrap": "leather", "skin": "tan", "sleeve": "linen",

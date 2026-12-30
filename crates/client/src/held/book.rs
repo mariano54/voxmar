@@ -259,6 +259,16 @@ pub struct Drawn {
     pub palette: String,
 }
 
+/// What armour worn on the hands or the body does to them: the first whose every word is a
+/// tag of the piece or its name. A glove's ramps are the skin's, a coat's the sleeve's.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Clad {
+    pub of: Vec<String>,
+    pub ramp: String,
+    pub trim: String,
+}
+
 /// A run of colours from dark to light, and how much it shines (0 to 1), or whether it
 /// glows by itself.
 #[derive(Deserialize, Clone, Debug, PartialEq)]
@@ -380,6 +390,7 @@ pub struct Book {
     pub bare: Option<Kind>,
     pub shield: Option<Shield>,
     pub drawn: Vec<Drawn>,
+    pub clad: Vec<Clad>,
     pub ramps: BTreeMap<String, Ramp>,
     /// Which ramp each of a skin's own is coloured by, for each palette; what one leaves
     /// out is `plain`'s.
@@ -431,6 +442,10 @@ impl Book {
             self.drawn.retain(|d| d.of != drawn.of);
             self.drawn.insert(0, drawn);
         }
+        for clad in later.clad.into_iter().rev() {
+            self.clad.retain(|c| c.of != clad.of);
+            self.clad.insert(0, clad);
+        }
         self.ramps.extend(later.ramps);
         self.palettes.extend(later.palettes);
     }
@@ -469,6 +484,7 @@ impl Book {
             bare: self.bare,
             shield: need!(self.shield, "shield"),
             drawn: self.drawn,
+            clad: self.clad,
             ramps: self.ramps,
             palettes: self.palettes,
         };
@@ -488,6 +504,7 @@ pub struct Handling {
     pub bare: Option<Kind>,
     pub shield: Shield,
     pub drawn: Vec<Drawn>,
+    pub clad: Vec<Clad>,
     pub ramps: BTreeMap<String, Ramp>,
     pub palettes: BTreeMap<String, BTreeMap<String, String>>,
 }
@@ -503,6 +520,13 @@ impl Handling {
     /// is its name or a tag of its.
     pub fn drawn_as(&self, is: impl Fn(&str) -> bool) -> Option<&Drawn> {
         self.drawn.iter().find(|d| d.of.iter().all(|word| is(word)))
+    }
+
+    /// The ramps a piece of armour clads a hand or a sleeve in, and its trim: `is` says
+    /// whether a word is its name or a tag of its.
+    pub fn clad_in(&self, is: impl Fn(&str) -> bool) -> Option<(&Ramp, &Ramp)> {
+        let clad = self.clad.iter().find(|c| c.of.iter().all(|word| is(word)))?;
+        self.ramps.get(&clad.ramp).zip(self.ramps.get(&clad.trim))
     }
 
     /// `kind`'s moves, its own over the book's.
@@ -634,6 +658,11 @@ impl Handling {
                 if !RAMP_NAMES.contains(&ramp.as_str()) || !self.ramps.contains_key(colours) {
                     note(format!("the palette `{name}` colours `{ramp}` by `{colours}`: one of them is not known"));
                 }
+            }
+        }
+        for clad in &self.clad {
+            if clad.of.is_empty() || [&clad.ramp, &clad.trim].iter().any(|r| !self.ramps.contains_key(*r)) {
+                note(format!("armour clad in `{}` and `{}` is of nothing, or one of them is not known", clad.ramp, clad.trim));
             }
         }
         for drawn in &self.drawn {

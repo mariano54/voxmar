@@ -494,7 +494,7 @@ fn tell(
     mut heard: ResMut<Heard>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    player: Res<LocalPlayer>,
+    (player, launch, mut marks): (Res<LocalPlayer>, Res<Launch>, ResMut<Marks>),
 ) {
     let now = time.elapsed_secs();
     let told = std::mem::take(&mut creatures.told);
@@ -502,6 +502,20 @@ fn tell(
     for told in told {
         let Some(tell) = look.tell_for(&told.key, told.style) else { continue };
         let Some((_, at, _)) = creatures.body(told.id) else { continue };
+        // A glint over it as it coils, another colour for a blow no guard stops.
+        if let Some((species, at, scale)) = creatures.body(told.id) {
+            let glint = look.glint;
+            let height = launch.content.creatures.get(species).def.body.size.1 * scale;
+            marks.0.push(Mark {
+                at: at + Vec3::Y * height * 1.05,
+                angle: std::f32::consts::FRAC_PI_4,
+                size: glint.size * height.clamp(0.6, 2.5).sqrt(),
+                cut: Cut::Star,
+                colour: Vec3::from(if told.heavy { glint.heavy } else { glint.colour }),
+                born: now,
+                life: glint.life,
+            });
+        }
         // Heard as well as a blow near at hand, fainter further off.
         let gain = (TOLD_NEAR / at.distance(player.position).max(TOLD_NEAR)).sqrt();
         *heard.asked.entry(tell.sound.clone()).or_default() += 1;
