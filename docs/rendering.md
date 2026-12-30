@@ -216,6 +216,9 @@ about 3.6–4.2 ms a frame in Low Power Mode. No thread is busy for all of it (t
 thread about 40%): the frame waits on hand-offs between the main and render threads and
 the task pool more than on any one system.
 
+`VOXMAR_SHADERS=crates/client/src` draws with the shaders of a checkout in place of the built-in
+ones (`render/shader_files.rs`), so a shader can be edited and captured again without a build.
+
 ### Render scale
 
 Most of what is left scales with pixels (shading the terrain, light shafts, SMAA, the
@@ -378,16 +381,27 @@ square with the blocks). Mariano asked for more things in 3D (2026-10-06).
 
 Grass blocks open to the air also grow blades, in the spirit of the Grassier Grass mod.
 The mesher records one 4-byte seed per such block (`ChunkMesh::blades`: position in the
-chunk and the light above it), and all seeds share one storage buffer. Chunks within 34
+chunk and the light above it), and all seeds share one storage buffer. Chunks within 56
 blocks of the camera draw up to 16 blades per seed with no vertex buffer: `grass.wgsl`
 pulls each vertex's seed by its index and places, sizes, colours and bends the blade from
 hashes of the block and blade. An index buffer repeating one blade's three triangles over
 its five points lets the GPU shade each point once. Blades thin out and shrink into the
-ground between 16 and 34 blocks, and each chunk draws only as many blades per block as
+ground between 14 and 56 blocks, those left broader for it, and each chunk draws only as many blades per block as
 survive at its nearest point, so distant grass costs little: at view distance 32 the
 blades went from about 2.5 ms of GPU vertex time to a fraction of that. They are darker
 at the root and lighter at the tip, receive shadows but cast none, and part around the
 player's feet.
+
+**Near the eye plants stoop** (`room_at_eye` in voxel.wgsl). A grass standing half a block from
+the camera is two cards a metre wide right in front of it, and where players spawn, in tall
+grass, flat green slabs covered half the screen. A plant now keeps only as much of its height
+as leaves its top below the line of sight where it stands (0.85 blocks under the eye), and
+rises back within a block and a half; its cards narrow with it. The mesher tells every vertex
+how many cells of the plant stand above it (word 1 bits 19..20), so a stack stoops as one. It
+follows the eye through the wind uniform rather than each view, so shadows stoop alike, and it
+moves smoothly with the eye, so nothing pops. Grass blades shrink within a block of the eye and
+leaf cards within two. The outline of a targeted plant is about as big as the plant instead of
+the whole cell, and is not drawn right at the eye, where it was a cage of black lines.
 
 ## Block shapes
 
@@ -469,6 +483,17 @@ texture and colour, then their light; their bushy geometry was the smaller part.
   They cast no shadow: a card's shadow is the crown's own blurred by a few texels, and in
   a dense forest the cards in the shadow cascades were most of their cost.
 
+- **Clumps.** A crown was lit as the flat sides of its blocks, and its texture, the same on
+  every block, showed as herringbone across it. Every half block of a leaf face now takes
+  another part of the texture, mirrored or not (`laid_leaves`), and a leaf's light comes from
+  a normal turned by smooth noise a few blocks across (`leaf_clump`), so crowns bulge and
+  fold, bright on the shoulders of their clumps and dim in the hollows between, at every
+  distance: a far crown of merged blocks is no longer a flat-shaded cube. Each few trees have
+  their own hue. Light wraps round leaves and blades (`foliage_facing`) and what comes through
+  them is a warmer green (`THROUGH_LEAF`). The mesher marks leaf faces and cards (`LEAF`, word 1
+  bit 14) rather than going by their tint, so autumn and blossom crowns sway and glow as green
+  ones do.
+
 Measured in a dense forest from a hill and inside it (release, 1920×1080 at 75%):
 cards casting shadows cost 1.2–1.5 ms over none; casting none, they were within the
 noise of main in every interleaved round.
@@ -507,7 +532,13 @@ The ambient particle sets (pollen, fireflies, spores, drifting snow, mist, motes
 `precipitation.rs`: a fixed field of particles wrapping around a box that follows the
 camera costs no CPU at all and has no spawn rate to manage, which suits a steady haze of
 particles everywhere better than spawning. Particles tied to events or places (splashes,
-falling leaves from a particular tree, sparks) belong here.
+sparks) belong here.
+
+Leaves come loose from the trees around the same way (`shed_leaf` in precipitation.wgsl): the
+map of what stands highest in each column, which rain already falls by, also says where that is
+leaves and their colour, and a few of 500 slots, more in a wind and none in rain, each take a
+place under such a column, rock down on the wind, lie a moment and start again elsewhere. The
+pack's `particles` scales them.
 
 Breaking a block (`client/src/breaking.rs`) uses it as Minecraft does:
 
@@ -714,6 +745,11 @@ The water shader then composes the surface over the scene itself (alpha 1):
   where little sky light reaches, are calmer still. A shader pack can make water
   **pixelated**, one normal per texel of the block textures, the glittering squares of
   Complementary's Reimagined style (Verdant does).
+- **Shore foam.** The mesher counts how near the land each corner of the surface is (word 1
+  bits 18..19: touching something solid at the water's level, or one, two or three blocks from
+  it), and `shore_foam` draws a ragged lace along the land in the block textures' texels, creeping
+  in and out, with now and then a thin front of a wave running up to it. The sea gets all of
+  it, a pond a faint rim.
 - **Glints and foam.** A sharp sun highlight with a broader sheen, shadowed by the sun's
   shadow maps and hidden where the low cloud covers the sun seen from that bit of water;
   foam in drifting patches where waves break, where the bed comes within a
@@ -895,19 +931,22 @@ instead of being smeared. It draws:
 
 - *The low cloud*, a layer in the world (Mariano's playtest of 8e6c104: clouds were a
   picture on the sky, and on a mountain they should pass you). Its base lies 135 blocks
-  above sea level in fair weather and comes down to 85 in rain, onto the hills; it is 32
-  blocks deep as a flat layer and up to 150 as heaped cumulus. Its clouds don't all sit
+  above sea level in fair weather and comes down to 85 in rain, onto the hills; it is 46
+  blocks deep as a flat layer and up to 170 as heaped cumulus. Its clouds don't all sit
   at that height (Mariano: "clouds only at 1 y level, looks weird, especially on a
   mountain"): in drifts some 700 blocks across they float higher or lower by up to 0.6 of
   the layer's depth (`cloud_lift`), a few blocks for a flat layer and dozens for heaped
   cloud, so they meet the hills at different heights. The same 2D noise as before
   sets where cloud is, and within the layer heaped cloud rises in domes over flat bases,
-  its thickest cores tallest; within 800 blocks 3D puffs about 20 blocks across bite into
-  its edges and tops. 16 steps cross the layer, up to 32 where it is seen at a slant so no
+  its thickest cores tallest; out to 3200 blocks 3D noise folded about its middle, in three
+  sizes, swells and eats its edges and tops into heads of cauliflower (as smooth puffs near
+  the eye alone, clouds were smears with hard grey undersides). Heaps are small, a hundred
+  or two blocks across, with blue between them in fair weather. 16 steps cross the layer, up to 32 where it is seen at a slant so no
   step is much longer than 12 blocks, closer together near the eye from inside it; inside,
   you see about 20 blocks. Each step looks twice towards the sun for the cloud in the way
   (12 and 48 blocks off), so sunlit faces and tops are bright, the far side and the bases
-  grey, and puffs shade each other; light scattered many times inside softens that, edges
+  a soft blue grey (cloud takes more sky light than shaded ground does, light off the land, and
+  sun coming down through its thinner parts), and puffs shade each other; light scattered many times inside softens that, edges
   towards the sun glow silver, storms darken the bases and lightning lights the layer. The
   haze between the eye and the cloud is the same aerial perspective as the land's, and
   cloud thins into the sky beyond 3000 blocks. Steps start at white noise per ray (the
@@ -1046,6 +1085,45 @@ whichever pack draws the host (`TextureRef::under`, `Rgba::over` in textures.rs)
 rock around the ore always matches the rock around the block, Minecraft's stone or ours,
 and any ore can lie in any rock with one ore texture: an ore's texture is the ore alone,
 on clear texels (our recipes draw cobalt, tin, silver and aetherite that way).
+
+## The day's light
+
+The day's colours are data (`day_light.ron`, `render/day_light.rs`): for a few heights of the
+sun, its own light, the sky's light, the zenith, the horizon and the glow about the sun,
+blended by the sun's height, with a morning's cooler than an evening's. The sun stays strong
+until it touches the horizon and turns from gold to red on the way while the shade turns blue
+and violet; before, it faded to grey from a third of the way up, so an evening was a dim noon.
+The low sun also lights the sky itself (`dusk_glow` in atmosphere.wgsl: an ember band along the
+horizon on its side, a rose veil over it), the haze, the water that mirrors them, and the
+clouds from beneath for a while after it has set (`Atmosphere::afterglow`). The sun lingers at
+the horizon (`calendar::LINGER`): it moves at about half its mean pace there and half as fast
+again at noon, so golden light lasts about two and a half minutes of the day's twenty;
+sunrise, noon, sunset and midnight are where they were, for the server too.
+
+On clear, still, damp mornings a thin mist lies over the sea and the lowlands under sea level
+plus five blocks (`dawn_mist` in render/mod.rs), in the ground fog's own machinery.
+
+**Block light** goes from a bright warm pool by a flame through orange to a dull ember at the
+edge of the dark (`block_light` in lighting.wgsl, and the same in `SceneLight`). Blocks that
+give light of another colour say so (`light_color` in blocks.ron): the mesher lists every
+chunk's lamps, `render/lamps.rs` splats the nearest into a coarse box of colours around the
+camera (48×32×48 cells of 3 blocks), and block light takes its hue there. The light engine still
+spreads one level, so walls stop coloured light as they stop any.
+
+**Contact shade.** The volumetric march, which already reads the depth of every half-resolution
+ray and accumulates over frames, also darkens the light where things stand close together
+(`contact` in volumetric.wgsl, after Scalable Ambient Obscurance): under creatures, tufts,
+furniture and plants, which the terrain's voxel occlusion knows nothing of. It rides in the
+transmittance the pass lays over the image, so it costs eight depth loads a ray and no pass.
+The pack's `contact_shade` scales it; Shadows Off and Low turn it off.
+
+**Measured** on the Linux desktop (RX 6900 XT, Vulkan, 1920×1080, default settings, medians of
+two interleaved runs in a quiet window, against the code before the November performance pass
+and all of the above): a forest from above went from 3.91 to 3.76 ms of GPU time at view
+distance 16 and 3.93 to 3.81 at 32, a coast at dusk from 3.58 to 3.20 and 3.82 to 3.24, and the
+main thread from about 3.8 to 2.5 ms a frame. The performance pass alone had taken the GPU to about
+2.9 ms; the look spends most of that again, in the terrain's pixels. Shimmer (`--flicker`,
+`--flicker-still`) over the forest is unchanged: 0.40% against 0.42%, and 0.009% against 0.010%.
 
 ## Night, dawn and dusk
 

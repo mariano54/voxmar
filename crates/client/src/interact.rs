@@ -3,10 +3,14 @@
 //! Edits are proposed to the server as actions and predicted locally for responsiveness;
 //! if the server disagrees it replies with the authoritative state, which overwrites ours.
 
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::NoFrustumCulling;
 use bevy::input::mouse::AccumulatedMouseScroll;
+use bevy::light::NotShadowCaster;
+use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 use voxmar_engine::action::{ActionContext, ActionId, ActionTarget, Effect, Rejection, Requirement, placed_block, placement_cell, supported_by};
-use voxmar_engine::block::{BlockId, BlockInfo, BlockRegistry};
+use voxmar_engine::block::{BlockId, BlockInfo, BlockRegistry, RenderKind, Support};
 use voxmar_engine::content::Content;
 use voxmar_engine::crop::CropRegistry;
 use voxmar_engine::skill::SkillId;
@@ -30,6 +34,8 @@ impl Plugin for InteractPlugin {
         app.init_resource::<Target>()
             .init_resource::<crate::fight::Fighting>()
             .init_resource::<crate::creatures::Tending>()
+            .add_systems(Startup, spawn_target_outline)
+            .add_systems(OnExit(crate::menu::Screen::InGame), hide_target_outline)
             .add_systems(
                 Update,
                 (select_slot.after(player::zoom), find_target, crate::creatures::forget_tending_on_rejoin, crate::creatures::aim, pick_block, break_and_place, crate::fight::guard, crate::fight::quick_prayers, draw_target)
@@ -809,19 +815,75 @@ fn predict_break(world: &mut ClientWorld, player: &LocalPlayer, content: &Conten
     }
 }
 
-fn draw_target(target: Res<Target>, mut gizmos: Gizmos) {
-    match target.hit {
-        Some(hit) => {
-            let center = hit.block.as_vec3() + 0.5;
-            gizmos.cube(Transform::from_translation(center).with_scale(Vec3::splat(1.004)), Color::srgba(0.0, 0.0, 0.0, 0.8));
+#[derive(Component)]
+struct TargetOutline;
+
+/// One persistent 12-edge wireframe cube drawn for the targeted block (scale zero when none,
+/// so its pipeline is warm from frame zero with zero per-frame GPU buffer allocations).
+fn spawn_target_outline(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let h = 0.5;
+    let corners = [
+        [-h, -h, -h], [h, -h, -h], [h, h, -h], [-h, h, -h],
+        [-h, -h,  h], [h, -h,  h], [h, h,  h], [-h, h,  h],
+    ];
+    let edges = [
+        (0, 1), (1, 2), (2, 3), (3, 0),
+        (4, 5), (5, 6), (6, 7), (7, 4),
+        (0, 4), (1, 5), (2, 6), (3, 7),
+    ];
+    let positions: Vec<[f32; 3]> = edges.into_iter().flat_map(|(a, b)| [corners[a], corners[b]]).collect();
+    let mesh = meshes.add(
+        Mesh::new(PrimitiveTopology::LineList, RenderAssetUsages::RENDER_WORLD)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions),
+    );
+    let material = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.0, 0.0, 0.0, 0.8),
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        ..default()
+    });
+    commands.spawn((
+        TargetOutline,
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        Transform::from_scale(Vec3::ZERO),
+        NoFrustumCulling,
+        NotShadowCaster,
+    ));
+}
+
+fn hide_target_outline(mut outline: Query<&mut Transform, With<TargetOutline>>) {
+    if let Ok(mut transform) = outline.single_mut() {
+        let hidden = Transform::from_scale(Vec3::ZERO);
+        if *transform != hidden {
+            *transform = hidden;
         }
-        // An invisible outline keeps the outline's pipelines in use from the first frame. On
-        // Metal, Bevy compiles a pipeline on the render thread the first time something
-        // needs it, and the first block the player looked at held that frame for 60 ms. It
-        // is drawn as the outline is, a cube: a plain line warms only one of the two
-        // pipelines the cube needs, and a world whose first block looked at came only after
-        // loading compiled the other mid-play.
-        None => gizmos.cube(Transform::from_scale(Vec3::ZERO), Color::NONE),
+    }
+}
+
+/// How near the eye a plant's outline would hang about the view as a cage of lines: it is not
+/// drawn there.
+const OUTLINE_CLEAR: f32 = 1.3;
+
+/// The box drawn around the targeted `block` at `cell`, its centre and size: a plant's about
+/// as big as the plant, anything else's the whole cell. None for a plant right at the `eye`.
+fn outline_of(info: &BlockInfo, cell: IVec3, eye: Vec3) -> Option<(Vec3, Vec3)> {
+    let base = cell.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+    if info.render != RenderKind::Plant {
+        return Some((base + Vec3::Y * 0.5, Vec3::splat(1.004)));
+    }
+    let size = Vec3::new(0.7, (0.8 * info.plant_height).clamp(0.3, 1.0), 0.7);
+    let centre = base + Vec3::Y * if info.support == Support::Above { 1.0 - size.y / 2.0 } else { size.y / 2.0 };
+    (centre.distance(eye) > OUTLINE_CLEAR).then_some((centre, size))
+}
+
+fn draw_target(target: Res<Target>, world: Res<ClientWorld>, camera: Query<&GlobalTransform, With<Camera3d>>, mut outline: Query<&mut Transform, With<TargetOutline>>) {
+    let Ok(mut transform) = outline.single_mut() else { return };
+    let eye = camera.single().map_or(Vec3::ZERO, |camera| camera.translation());
+    let aimed = target.hit.and_then(|hit| outline_of(world.registry.info(world.block(hit.block)?), hit.block, eye));
+    let next = aimed.map_or(Transform::from_scale(Vec3::ZERO), |(centre, size)| Transform::from_translation(centre).with_scale(size));
+    if *transform != next {
+        *transform = next;
     }
 }
 

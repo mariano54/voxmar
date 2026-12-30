@@ -34,7 +34,7 @@ struct Params {
     motes: vec4<f32>,
     // rgb: the dust's colour
     dust_color: vec4<f32>,
-    // xyz: the wind, in blocks per second
+    // xyz: the wind, in blocks per second, w: the share of `SHED` leaves in the air
     wind: vec4<f32>,
     // Four sets of ambient particles (pollen, fireflies, …), three entries each: xyz how
     // far they have drifted, w how many; rgb their colour, w 1 if they glow; x their size
@@ -43,7 +43,7 @@ struct Params {
     ambient: array<vec4<f32>, 12>,
     // Each column around the camera: the top of the highest block rain lands on, plus one
     // (bits 0..10), the same beneath any leaves (bits 10..20), and whether the top is water
-    // (bit 20) or leaves (bit 21).
+    // (bit 20) or leaves (bit 21), then those leaves' colour.
     heights: array<vec4<u32>, 1024>,
 };
 
@@ -55,6 +55,8 @@ const MAP: i32 = 64;
 const DROPS: u32 = 74000u;
 // The last drops splash on the ground instead, within this many blocks of the camera.
 const SPLASHES: u32 = 3000u;
+// After them all, leaves falling from the trees around.
+const SHED: u32 = 500u;
 // Before them, specks of dust, then motes, then four sets of ambient particles ride the
 // air; before those, drips from leaves and the distant layer of rain; the rest fall.
 const DUST: u32 = 9200u;
@@ -89,7 +91,7 @@ struct VertexOutput {
     @location(2) @interpolate(flat) color: vec4<f32>,
     // 0: raindrop, 1: snowflake, 2: splash, 3: hailstone (falling, bouncing or lying), 4:
     // sleet, 5: drizzle, 6: dust,
-    // 7: mote, 8: ripple, 9: drip
+    // 7: mote, 8: ripple, 9: drip, 10: leaf
     @location(3) @interpolate(flat) kind: u32,
     // How far a splash or ripple has spread, 0..1; for snowflakes, their turn.
     @location(4) @interpolate(flat) spread: f32,
@@ -321,6 +323,74 @@ fn drip(n: u32, corner: vec2<f32>) -> VertexOutput {
     return out;
 }
 
+// A leaf (or a petal) come loose from the leaves over a column nearby: it rocks from side to
+// side on its way down, carried off by the wind, turning over as it goes, lies a moment where
+// it lands and is gone; then another falls elsewhere.
+const LEAF_REACH: f32 = 20.0;
+
+fn shed_leaf(n: u32, corner: vec2<f32>) -> VertexOutput {
+    var out: VertexOutput;
+    out.clip = HIDDEN;
+    var h = pcg(n * 2891336453u + 611u);
+    if unit(h) >= params.wind.w {
+        return out;
+    }
+    h = pcg(h);
+    let period = 9.0 + 9.0 * unit(h);
+    h = pcg(h);
+    let age = params.camera.w / period + unit(h);
+    h = pcg(n ^ pcg(u32(floor(age)) * 6151u));
+    // Where it comes loose, on a grid fixed in the world so it stays put as the eye moves.
+    let spot = vec2(unit(h), unit(pcg(h ^ 0x3cu))) * LEAF_REACH * 2.0;
+    var offset = vec3(0.0);
+    offset.x = spot.x - params.camera.x + LEAF_REACH * 2.0 * round((params.camera.x - spot.x) / (LEAF_REACH * 2.0));
+    offset.z = spot.y - params.camera.z + LEAF_REACH * 2.0 * round((params.camera.z - spot.y) / (LEAF_REACH * 2.0));
+    let column = column_at(offset);
+    if (column & LEAVES) == 0u {
+        return out;
+    }
+    h = pcg(pcg(h));
+    let own = unit(h);
+    let start = f32(column & 1023u) - params.map.w - 1.5;
+    let t = fract(age) * period;
+    let speed = 0.75 + 0.5 * own;
+    let phase = own * TAU;
+    let rock = t * (1.6 + 0.8 * own) + phase;
+    offset += vec3(params.wind.x, 0.0, params.wind.z) * 0.3 * t;
+    offset += vec3(cos(phase * 3.0), 0.0, sin(phase * 3.0)) * sin(rock) * 0.45;
+    offset.y = start - speed * t + 0.12 * cos(rock * 2.0);
+    // Where it lands: on the ground under any leaves.
+    let under = column_at(offset);
+    let floor_here = f32(select(under & 1023u, (under >> 10u) & 1023u, (under & LEAVES) != 0u)) - params.map.w;
+    let landed = offset.y < floor_here + 0.04;
+    offset.y = max(offset.y, floor_here + 0.04);
+    let distance = length(offset);
+    let rest = max(floor_here + 0.04 - (start - speed * t), 0.0) / speed;
+    if rest > 2.5 || distance < 0.6 {
+        return out;
+    }
+    // Two axes of the leaf, turning over as it rocks; flat on the ground once down.
+    let spin = phase + select(t * 0.9, 0.0, landed);
+    let tilt = select(sin(rock) * 1.1, 0.0, landed);
+    let along = vec3(cos(spin), 0.0, sin(spin));
+    let side = vec3(-along.z, 0.0, along.x) * cos(tilt) + vec3(0.0, sin(tilt), 0.0);
+    let pixel = distance * 2.0 / (view.clip_from_view[1][1] * view.viewport.w);
+    let size = 0.06 + 0.035 * unit(pcg(h));
+    let drawn = max(size, pixel * 0.8);
+    out.clip = project(offset + (along * corner.x + side * corner.y * 0.75) * drawn);
+    let c = column >> 22u;
+    let srgb = vec3(f32(c & 7u) / 7.0, f32((c >> 3u) & 15u) / 15.0, f32((c >> 7u) & 7u) / 7.0);
+    // Fallen leaves are drier than those on the tree: yellower, each its own.
+    let colour = mix(srgb * srgb, srgb * srgb * vec3(1.9, 1.15, 0.5), own * 0.8);
+    out.color = vec4(colour * max(params.light.rgb * (1.7 + 0.6 * tilt), NIGHT_GLOW), 0.0);
+    out.color.a = smoothstep(0.0, 0.5, t) * (1.0 - smoothstep(1.5, 2.5, rest)) * (1.0 - smoothstep(0.75, 1.0, length(offset.xz) / LEAF_REACH))
+        * smoothstep(0.6, 1.4, distance) * min(size / drawn * 1.3, 1.0);
+    out.uv = corner;
+    out.above = 1.0;
+    out.kind = 10u;
+    return out;
+}
+
 // The distant layer of rain or snow: sparse, faint streaks or specks in a box three times
 // as wide as the near one, beyond it, so the rain or snow carries on into the haze.
 fn far_rain(n: u32, corner: vec2<f32>) -> VertexOutput {
@@ -538,6 +608,9 @@ fn vertex(@location(0) id: u32) -> VertexOutput {
     out.clip = HIDDEN;
     let drop = id >> 2u;
     let corner = vec2(f32(id & 1u), f32((id >> 1u) & 1u)) * 2.0 - 1.0;
+    if drop >= DROPS {
+        return shed_leaf(drop - DROPS, corner);
+    }
     if drop >= DROPS - SPLASHES {
         return splash(drop, corner);
     }
@@ -735,6 +808,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         // A soft puff.
         let r = 1.0 - smoothstep(0.0, 1.0, length(in.uv));
         shape = r * r;
+    } else if in.kind == 10u {
+        // A leaf in eight texels by six, pointed at both ends, its midrib lighter.
+        let texel = (floor(in.uv * vec2(4.0, 3.0)) + 0.5) / vec2(4.0, 3.0);
+        if abs(texel.y) > 1.0 - texel.x * texel.x * 0.85 || abs(texel.x) > 0.9 && abs(texel.y) > 0.3 {
+            discard;
+        }
+        return vec4(in.color.rgb * select(0.88, 1.2, abs(texel.y) < 0.2), in.color.a);
     } else if in.kind == 7u {
         // A bright core in a soft glow.
         let r = length(in.uv);
