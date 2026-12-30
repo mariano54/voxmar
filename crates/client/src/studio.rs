@@ -269,7 +269,10 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
                 view.tell = voxmar_protocol::REARING;
             }
         }
-        "hill" => view.position = middle + Vec3::new(0.0, 1.0, -0.4),
+        "hill" => {
+            show.at = middle + Vec3::new(0.0, 1.0, -0.4);
+            view.position = show.at;
+        }
         "none" => {
             creatures.receive(vec![], vec![CreatureGone { id, died: false }]);
             return;

@@ -132,7 +132,7 @@ its head to its quarry (`creatures::drift`). A hit-stop holds all of it.
   (`creatures::stand_off`), or a bite would come from behind the camera. It is hidden only
   when the eye is truly inside its skin (`rig::contains`).
 - **Slopes.** A body on four feet or more pitches and rolls with the ground under its fore
-  and hind feet and its sides (`creatures::lie_on`, at most 0.34 rad), and each foot then
+  and hind feet and its sides (`creatures::lie_on`, at most 0.52 rad), and each foot then
   goes up or down to the ground beneath it (`Animator::find_ground`).
 - **Far off.** Its bones move every frame within 18 blocks and less often beyond, by how large
   a step shows (`creatures::animated_every`); one out of sight every eighth. Its

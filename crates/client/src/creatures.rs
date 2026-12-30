@@ -967,7 +967,7 @@ fn lie_on(heights: (f32, f32), fore: f32, hind: f32) -> (f32, f32) {
 }
 
 /// The most a body tilts to lie on a slope, radians: its legs make up the rest.
-const MOST_TILT: f32 = 0.34;
+const MOST_TILT: f32 = 0.52;
 
 /// Blocks between a modelled body's front and the eye, at least.
 const EYE_CLEAR: f32 = 0.16;
