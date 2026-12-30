@@ -28,7 +28,7 @@
         "dark_oak_leaves": ["#52565c", "#6c7074", "#858888", "#9d9f99", "#b6b4a9", "#cecab6"],
         "cherry_bark": ["#33232c", "#442f39", "#573d47", "#6a4c55", "#7f5f66", "#98787b"],
         "cherry_wood": ["#a3706c", "#b7837b", "#c9968b", "#d8a99b", "#e4baaa", "#efccbb"],
-        "cherry_leaves": ["#a8557f", "#c26c92", "#d987a6", "#eba4ba", "#f6c0cc", "#fddde0"],
+        "cherry_leaves": ["#b86a8e", "#ca7e9c", "#db94ac", "#e8abbc", "#f2c2cc", "#fadadc"],
         "cherry_sapling": ["#a24f76", "#bd6690", "#d681a9", "#e99dbf", "#f5b9d3"],
         "mangrove_bark": ["#3b2926", "#4e352f", "#634439", "#785445", "#8c6654", "#a17b66"],
         "mangrove_wood": ["#66302c", "#7b3d35", "#8f4b3f", "#a15a4a", "#b16a56", "#c07c66"],

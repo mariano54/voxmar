@@ -74,11 +74,11 @@
             Scatter(legend: {'h': "main:5", 'l': "main:4", 'm': "main:3", 'n': "main:2", 'd': "main:1"}, sprites: [[".hl.", "lmmn", "mnnd", ".dd."], ["lh.", "mln", "nnd"], [".l.", "lmn", "nd."], ["ml", "nd"]], count: 26, spacing: 2.6),
         ]),
         // A forest floor: fallen needles and scraps of leaf lying every way over dark mould.
-        "block/podzol_top": (seed: 213, palettes: {"main": "podzol", "needle": ["#8a5a30", "#a97440", "#c39158"]}, layers: [
+        "block/podzol_top": (seed: 213, palettes: {"main": "podzol", "needle": ["#7a5636", "#916a43", "#a88052"]}, layers: [
             Paint(palette: "main", base: 0.42, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.45)], clean: true),
             Scatter(legend: {'n': "needle:1", 'l': "needle:2", 'm': "needle:0", 'd': "-1", 'k': "main:0"}, sprites: [["..n", ".nd", "m.."], ["lnm", ".dd"], ["nml", "dd."], ["ln", ".m"], ["kk"], ["m", "n"], ["nnm.", ".ddd"]], count: 15, spacing: 3.0),
         ]),
-        "block/podzol_side": (base: "block/dirt", palettes: {"top": "podzol", "needle": ["#8a5a30", "#a97440"]}, layers: [
+        "block/podzol_side": (base: "block/dirt", palettes: {"top": "podzol", "needle": ["#7a5636", "#916a43"]}, layers: [
             Paint(palette: "top", base: 0.5, shade: [Noise(cells: (8, 8), amount: 0.4), Gradient(from: 0.25, to: -1.2)], mask: [Fringe(depth: (3, 5), smooth: 0.5)], above: 0.5, shadow: -1),
             Grid(legend: {'n': "needle:1", 'm': "needle:0"}, rows: [".nm....n....mn..", "....nm..m.n...nm"]),
         ]),

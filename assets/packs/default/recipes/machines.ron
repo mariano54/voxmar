@@ -762,15 +762,15 @@
             "dddddddddddddddd",
         ])]),
         "block/chest_side": (palettes: {"wood": "oak_wood", "dark": "dark_oak_wood"}, layers: [
-            Grid(legend: {'x': "dark:0", 'n': "dark:1", '0': "wood:0", '1': "wood:1", '2': "wood:2", '3': "wood:3", '4': "wood:4", '5': "wood:5"}, rows: [
+            Grid(legend: {'x': "dark:0", 'n': "dark:1", '0': "wood:0", '1': "wood:1", '2': "wood:2", '3': "wood:3", '4': "wood:4", '5': "wood:5", 'S': "#dfe4e6", 's': "#a4abb4", 't': "#6a717c", 'K': "#23252e"}, rows: [
                 "xxxxxxxxxxxxxxxx",
-                "x55544444444443x",
+                "x55544stt444443x",
                 "x54333333333332x",
-                "x43444434444323x",
-                "x42333333333213x",
-                "xnnnnnnnnnnnnnnx",
+                "x43444SSt444323x",
+                "x42333SstK33213x",
+                "xnnnnnsKtKnnnnnx",
                 "x55544444444443x",
-                "x43333233333332x",
+                "x43333KKK333332x",
                 "x42222222222221x",
                 "x54444444344443x",
                 "x43333333333332x",

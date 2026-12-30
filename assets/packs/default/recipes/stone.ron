@@ -107,7 +107,7 @@
     textures: {
         "block/stone": (seed: 61, palettes: {"main": "stone"}, layers: [
             Paint(palette: "main", base: 0.52, shade: [Noise(cells: (4, 8), octaves: 2, gain: 0.6, amount: 0.32)], clean: true),
-            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["llll.", ".dddd"], [".lll", "ddd."], ["hll", ".dd"], ["ddd"], ["ll", "dd"], ["kd"], ["d"]], count: 16, spacing: 3.2),
+            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["llll.", ".dddd"], [".lll", "ddd."], ["lll", ".dd"], ["hl", "dd"], ["ddd"], ["ll", "dd"], ["kd"], ["d"]], count: 15, spacing: 3.2),
         ]),
         "block/cobblestone": (seed: 120, base: "block/cobbled_andesite", palettes: {"main": "stone"}),
         "block/mossy_stone_bricks": (base: "block/stone_bricks", palettes: {"moss": "moss_overlay"}, layers: [
