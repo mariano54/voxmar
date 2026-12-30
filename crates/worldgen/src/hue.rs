@@ -73,23 +73,127 @@ pub(crate) fn from_oklab([l, a, b]: [f32; 3]) -> [f32; 3] {
     })
 }
 
+/// How `soften_grass` changes a colour: the share of its saturation it keeps, how far it
+/// turns at most (radians, in Oklab) and the hue it turns to (yellow; 1.9 is pure), and how
+/// much lighter it comes out.
+const CHROMA: f32 = 0.72;
+const WARM: f32 = 0.16;
+const TOWARD: f32 = 1.75;
+const LIGHT: f32 = 0.025;
+
 /// The grass as the eye should meet it: every grass colour, the climate's and a biome's
 /// own, a little less saturated, turned a few degrees towards yellow and a touch lighter,
 /// so a meadow reads soft and warm rather than a saturated green. Being the same change
 /// everywhere, it keeps every difference between places: forests stay deeper, dry land
 /// straw, jungles lusher.
 pub(crate) fn soften_grass(rgb: [f32; 3]) -> [f32; 3] {
-    const CHROMA: f32 = 0.72;
-    const WARM: f32 = 0.16; // radians towards yellow (Oklab hue about 1.9 rad)
-    const LIGHT: f32 = 0.025;
     let [l, a, b] = oklab(rgb);
     let chroma = a.same_hypot(b) * CHROMA;
     let hue = b.same_atan2(a);
     // Turn towards yellow, but never past it: straw stays straw.
-    let target = 1.75_f32;
-    let hue = hue + (target - hue).clamp(-WARM, WARM);
+    let hue = hue + (TOWARD - hue).clamp(-WARM, WARM);
     let (sin, cos) = hue.same_sin_cos();
     from_oklab([l + LIGHT, chroma * cos, chroma * sin])
+}
+
+/// The grass a block shows, in whole steps of colour: the colours of the biomes about it,
+/// softened (`soften_grass`), by their weights. A cell's whole climate cost less than the
+/// powers and roots of that softening, and all but its first few digits are rounded away: so
+/// it is first worked out nearly (`softened_nearly`), and exactly only where that comes too
+/// near the edge between two steps to tell which side it is. The same step either way
+/// (`quick_grass_is_the_grass`).
+pub(crate) fn grass_of(corners: &[(f32, [f32; 3])]) -> [u8; 3] {
+    let sum = |soften: &dyn Fn([f32; 3]) -> Option<[f32; 3]>| {
+        let mut total = [0.0f32; 3];
+        // Inside a biome all are one colour, softened once.
+        let mut last: Option<([f32; 3], [f32; 3])> = None;
+        for &(weight, colour) in corners {
+            let soft = match last {
+                Some((same, soft)) if same == colour => soft,
+                _ => soften(colour)?,
+            };
+            last = Some((colour, soft));
+            for k in 0..3 {
+                total[k] += weight * soft[k];
+            }
+        }
+        Some(total)
+    };
+    let told = |c: &[f32; 3]| c.iter().all(|&v| ((v - 0.5) - (v - 0.5).round()).abs() > NEARLY);
+    let total = sum(&softened_nearly).filter(told).unwrap_or_else(|| sum(&|c| Some(soften_grass(c))).expect("always exact"));
+    total.map(|v| v.round().clamp(0.0, 255.0) as u8)
+}
+
+/// How far from `soften_grass` `softened_nearly` may be, in steps of colour, with room to
+/// spare: it is held to half of this by its test.
+const NEARLY: f32 = 0.004;
+
+/// As `soften_grass`, to within half of `NEARLY`, by tables and a turn worked out from the
+/// colour's place in Oklab rather than its angle; none for the few colours it is not that
+/// near for (almost black, or on the side of the wheel where the turn changes way).
+fn softened_nearly(rgb: [f32; 3]) -> Option<[f32; 3]> {
+    use std::sync::LazyLock;
+    const STEPS: usize = 1024;
+    // sRGB (0 ..= 255) to linear, and the square root of linear to sRGB (0 ..= 255).
+    static LINEAR: LazyLock<[f32; STEPS + 2]> = LazyLock::new(|| {
+        std::array::from_fn(|i| {
+            let c = i as f32 / STEPS as f32;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).same_powf(2.4) }
+        })
+    });
+    static SHOWN: LazyLock<[f32; STEPS + 2]> = LazyLock::new(|| std::array::from_fn(|i| 255.0 * (1.055 * (i as f32 / STEPS as f32).same_powf(2.0 / 2.4) - 0.055)));
+    let look = |table: &[f32; STEPS + 2], at: f32| {
+        let at = at * STEPS as f32;
+        let i = at as usize;
+        table[i] + (table[i + 1] - table[i]) * (at - i as f32)
+    };
+    if rgb.iter().any(|&c| !(8.0..=255.0).contains(&c)) {
+        return None;
+    }
+    // A cube root to f32's own rounding: a guess from the number's bits, twice bettered.
+    let root = |x: f32| {
+        let mut y = f32::from_bits(x.to_bits() / 3 + 0x2a51_19f2);
+        for _ in 0..2 {
+            let cube = y * y * y;
+            y *= (cube + 2.0 * x) / (2.0 * cube + x);
+        }
+        y
+    };
+    let [r, g, b] = rgb.map(|c| look(&LINEAR, c / 255.0));
+    let l = root(0.412_221_5 * r + 0.536_332_5 * g + 0.051_445_99 * b);
+    let m = root(0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b);
+    let s = root(0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b);
+    let light = 0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s;
+    let (a, b) = (1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s, 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s);
+    // Where the angle runs from a half turn back to minus one, the way it turns changes.
+    if a < 0.0 && b.abs() < 1e-3 {
+        return None;
+    }
+    // The cosine and sine of the hue it turns to (`TOWARD`), and of how far it may (`WARM`).
+    const TO: (f32, f32) = (-0.178_246_06, 0.983_985_95);
+    const TURN: (f32, f32) = (0.987_227_26, 0.159_318_2);
+    let chroma = (a * a + b * b).sqrt();
+    let (across, along) = (TO.0 * b - TO.1 * a, TO.0 * a + TO.1 * b);
+    let (a, b) = if along > 0.0 && across.abs() <= TURN.1 * chroma {
+        (chroma * TO.0, chroma * TO.1)
+    } else if b < 0.0 || across < 0.0 {
+        (a * TURN.0 - b * TURN.1, a * TURN.1 + b * TURN.0)
+    } else {
+        (a * TURN.0 + b * TURN.1, b * TURN.0 - a * TURN.1)
+    };
+    let (light, a, b) = (light + LIGHT, a * CHROMA, b * CHROMA);
+    let l = light + 0.396_337_78 * a + 0.215_803_76 * b;
+    let m = light - 0.105_561_346 * a - 0.063_854_17 * b;
+    let s = light - 0.089_484_18 * a - 1.291_485_5 * b;
+    let (l, m, s) = (l * l * l, m * m * m, s * s * s);
+    let shown = [
+        4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s,
+        -1.268_438 * l + 2.609_757_4 * m - 0.341_319_38 * s,
+        -0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s,
+    ]
+    .map(|c| look(&SHOWN, c.clamp(0.0, 1.0).sqrt()));
+    // Near black a hair of light is a whole step.
+    shown.iter().all(|&c| c > 12.0).then_some(shown)
 }
 
 /// How well colour `a` sits with `b`, 1 for the same hue and saturation, falling off as a
@@ -173,6 +277,38 @@ mod tests {
         assert!(forest[1] < soft[1]);
         let straw = soften_grass([190.0, 172.0, 90.0]);
         assert!(straw[0] / straw[1] > soft[0] / soft[1]);
+    }
+
+    /// The quick way to a grass colour is within half of `NEARLY` of the exact one for every
+    /// colour it answers, and `grass_of` gives the step the exact sum rounds to: over a million
+    /// and a half colours spread through them all, alone and in mixes of four.
+    #[test]
+    fn quick_grass_is_the_grass() {
+        let (mut most, mut answered, mut all, mut exactly) = (0.0f32, 0u32, 0u32, 0u32);
+        let steps = |n: u32, salt: u32| (0..n).map(move |i| ((i.wrapping_mul(2_654_435_761).wrapping_add(salt)) >> 8) as f32 / (1u32 << 24) as f32 * 262.0 - 3.0);
+        let mut last = [[90.0, 140.0, 60.0]; 4];
+        for ((r, g), b) in steps(1_500_000, 7).zip(steps(1_500_000, 0x1234_5678).map(|v| v * 0.999)).zip(steps(1_500_000, 0x9abc_def0)) {
+            // Taken apart from one another by their places in the run.
+            let colour = [r, (g * 7.0 + b * 3.0).rem_euclid(262.0) - 3.0, (b * 11.0 + r * 5.0).rem_euclid(262.0) - 3.0];
+            let exact = soften_grass(colour);
+            all += 1;
+            if let Some(quick) = softened_nearly(colour) {
+                answered += 1;
+                let off = quick.iter().zip(exact).map(|(q, e)| (q - e).abs()).fold(0.0, f32::max);
+                assert!(off < NEARLY / 2.0, "{colour:?}: {quick:?} for {exact:?}");
+                most = most.max(off);
+            }
+            last.rotate_left(1);
+            last[3] = colour;
+            let weights = [0.4, 0.3, 0.2, 0.1];
+            let corners: Vec<(f32, [f32; 3])> = weights.into_iter().zip(last).collect();
+            let sum: [f32; 3] = std::array::from_fn(|k| corners.iter().fold(0.0, |sum, (w, c)| sum + w * soften_grass(*c)[k]));
+            assert_eq!(grass_of(&corners), sum.map(|v| v.round().clamp(0.0, 255.0) as u8), "{corners:?}");
+            exactly += u32::from(grass_of(&[(1.0, colour)]) == exact.map(|v| v.round().clamp(0.0, 255.0) as u8));
+        }
+        assert_eq!(exactly, all, "a colour alone");
+        assert!(answered > all / 2, "{answered} of {all} answered");
+        println!("off by {most} at most, {answered} of {all} answered");
     }
 
     #[test]
