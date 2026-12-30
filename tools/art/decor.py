@@ -166,7 +166,7 @@ def paint(palette, base, shade, extra=""):
 
 def book():
     t = {}
-    weave = "Stripes(period: 2.0, width: 0.5, amount: 0.14), Stripes(period: 2.0, width: 0.5, amount: 0.14, vertical: true), Noise(cells: (4, 4), amount: 0.12), Grain(0.1)"
+    weave = "Stripes(period: 2.0, width: 0.5, amount: 0.14), Stripes(period: 2.0, width: 0.5, amount: 0.14, vertical: true), Noise(cells: (4, 4), amount: 0.12), Grain(0.04)"
     wood_pal = {"wood": "furn_wood", "ink": "furn_ink"}
     cloth_pal = {"cloth": "furn_cloth", "ink": "furn_ink"}
 
@@ -175,21 +175,24 @@ def book():
         t[name] = f'        "block/{name}": (palettes: {{{pal}}}, layers: [\n' + "".join(f"            {layer},\n" for layer in layers) + "        ]),\n"
 
     tex("furniture_wood", wood_pal, [paint(W, 0.58, "Boards(height: 4, seam: -0.5, joint: -0.4, value: 0.2, bevel: 0.12), Noise(cells: (4, 16), octaves: 2, amount: 0.25)")])
-    tex("furniture_grain", wood_pal, [paint(W, 0.58, "Noise(cells: (8, 2), octaves: 2, amount: 0.32), Stripes(period: 4.0, width: 0.25, amount: -0.2, vertical: true, phase: 1.0), Grain(0.12)")])
+    tex("furniture_grain", wood_pal, [paint(W, 0.58, "Noise(cells: (8, 2), octaves: 2, amount: 0.32), Stripes(period: 4.0, width: 0.25, amount: -0.2, vertical: true, phase: 1.0), Grain(0.04)")])
     # The lattice windows' own grain, drawn as the timber's: a lit room's light glows
     # through a lattice (`lit_through`), and glowing is a drawing's, so it must not be the
     # drawing every post and chair leg shares.
-    tex("lattice_grain", wood_pal, [paint(W, 0.58, "Noise(cells: (8, 2), octaves: 2, amount: 0.32), Stripes(period: 4.0, width: 0.25, amount: -0.2, vertical: true, phase: 1.0), Grain(0.12)")])
-    tex("furniture_panel", wood_pal, [paint(W, 0.58, "Noise(cells: (8, 2), amount: 0.25), Grain(0.1)"), panel()])
-    tex("furniture_drawers", wood_pal, [paint(W, 0.58, "Noise(cells: (8, 2), amount: 0.25), Grain(0.1)"), drawers()])
-    tex("furniture_books", {"wood": "furn_wood", "cloth": "furn_cloth"}, [paint(W, 0.3, "Grain(0.1)"), books()])
-    tex("furniture_cask", wood_pal, [paint(W, 0.58, "Stripes(period: 3.0, width: 0.2, amount: -0.45, phase: 1.0), Noise(cells: (2, 8), amount: 0.22), Grain(0.1)"), cask()])
+    tex("lattice_grain", wood_pal, [paint(W, 0.58, "Noise(cells: (8, 2), octaves: 2, amount: 0.32), Stripes(period: 4.0, width: 0.25, amount: -0.2, vertical: true, phase: 1.0), Grain(0.04)")])
+    tex("furniture_panel", wood_pal, [paint(W, 0.58, "Noise(cells: (8, 2), amount: 0.25), Grain(0.04)"), panel()])
+    tex("furniture_drawers", wood_pal, [paint(W, 0.58, "Noise(cells: (8, 2), amount: 0.25), Grain(0.04)"), drawers()])
+    tex("furniture_books", {"wood": "furn_wood", "cloth": "furn_cloth"}, [paint(W, 0.3, "Grain(0.04)"), books()])
+    tex("furniture_cask", wood_pal, [paint(W, 0.58, "Stripes(period: 3.0, width: 0.2, amount: -0.45, phase: 1.0), Noise(cells: (2, 8), amount: 0.22), Grain(0.04)"), cask()])
     tex("furniture_crate", wood_pal, [paint(W, 0.58, "Boards(height: 4, seam: -0.5, joint: -0.3, value: 0.2, bevel: 0.1), Noise(cells: (4, 8), amount: 0.2)"), crate()])
     tex("furniture_linen", cloth_pal, [paint(C, 0.62, weave + ", Stripes(period: 16.0, width: 0.125, amount: -0.4, phase: 9.0)")])
-    tex("furniture_pot", wood_pal, [paint(W, 0.6, "Noise(cells: (3, 3), amount: 0.2), Stripes(period: 8.0, width: 0.125, amount: -0.35, phase: 2.0), Gradient(from: 0.15, to: -0.2, across: true), Grain(0.1)")])
+    tex("furniture_pot", wood_pal, [paint(W, 0.6, "Noise(cells: (3, 3), amount: 0.2), Stripes(period: 8.0, width: 0.125, amount: -0.35, phase: 2.0), Gradient(from: 0.15, to: -0.2, across: true), Grain(0.04)")])
     tex("cloth_grey", cloth_pal, [paint(C, 0.58, weave)])
     tex("rug_grey", cloth_pal, [paint(C, 0.5, weave), rug()])
     tex("banner_grey", cloth_pal, [paint(C, 0.55, weave), banner()])
+    # A woven hanging: a border, and a tree of life down the middle.
+    tex("hanging_grey", cloth_pal, [paint(C, 0.5, "Stripes(period: 2.0, width: 0.5, amount: 0.12, vertical: true), Noise(cells: (4, 4), amount: 0.1), Grain(0.04)"),
+        'Grid(legend: {\'d\': "cloth:0", \'m\': "cloth:2", \'l\': "cloth:5"}, rows: ["dmdmdmdmdmdmdmdm", "m..............d", "d.......l......m", "m......lll.....d", "d.....lllll....m", "m.......d......d", "d...l...d...l..m", "m..lll..d..lll.d", "d...l.l.d.l.l..m", "m......ldl.....d", "d.......d......m", "m.......d......d", "d.....ddddd....m", "m..............d", "d..............m", "mdmdmdmdmdmdmdmd"])'])
     tex("curtain_grey", cloth_pal, [paint(C, 0.6, "Stripes(period: 4.0, width: 0.5, amount: 0.3, vertical: true, warp: 0.6), Stripes(period: 4.0, width: 0.125, amount: -0.25, vertical: true, phase: 3.0), Gradient(from: 0.05, to: -0.1), Grain(0.08)")])
     tex("lantern_grey", cloth_pal, [paint(C, 0.8, "Stripes(period: 3.0, width: 0.34, amount: -0.28, phase: 1.0), Stripes(period: 8.0, width: 0.125, amount: -0.25, vertical: true), Noise(cells: (3, 3), amount: 0.12)")])
     tex("cushion_grey", cloth_pal, [paint(C, 0.58, weave + ", Border(width: 1, amount: -0.3)"), grid_button()])
@@ -200,19 +203,19 @@ def book():
     tex("candle_grey", cloth_pal, [paint(C, 0.78, "Stripes(period: 5.0, width: 0.2, amount: -0.15, vertical: true, phase: 1.0), Noise(cells: (2, 4), amount: 0.12)")])
     tex("metal_grey", metal_pal, [paint("metal", 0.6, "Noise(cells: (4, 4), amount: 0.2), Stripes(period: 8.0, width: 0.125, amount: -0.3, phase: 1.0), Grain(0.08)"), pane()])
     tex("brazier_coals", {"coal": "furn_coal"}, [paint("coal", 0.55, "Noise(cells: (4, 4), octaves: 2, amount: 0.5), Speckle(chance: 0.2, amount: 0.4), Grain(0.2)")])
-    tex("brazier_iron", {"iron": "furn_iron"}, [paint("iron", 0.5, "Noise(cells: (4, 4), amount: 0.25), Stripes(period: 8.0, width: 0.125, amount: -0.3, phase: 5.0), Grain(0.1)")])
+    tex("brazier_iron", {"iron": "furn_iron"}, [paint("iron", 0.5, "Noise(cells: (4, 4), amount: 0.25), Stripes(period: 8.0, width: 0.125, amount: -0.3, phase: 5.0), Grain(0.04)")])
     tex("cauldron_iron", {"iron": "furn_iron"}, [paint("iron", 0.45, "Noise(cells: (4, 4), amount: 0.25), Stripes(period: 8.0, width: 0.125, amount: -0.3, phase: 7.0), Speckle(chance: 0.04, amount: 0.5)")])
     tex("cauldron_stew", {"stew": "furn_stew"}, [paint("stew", 0.5, "Noise(cells: (4, 4), octaves: 2, amount: 0.5), Speckle(chance: 0.12, amount: 0.5)")])
     tex("stove_bricks", {"brick": "furn_brick"}, [paint("brick", 0.55, "Bricks(size: (8, 4), mortar: -0.45, value: 0.25, bevel: 0.12), Noise(cells: (4, 4), amount: 0.15)")])
-    tex("stove_plate", {"iron": "furn_iron"}, [paint("iron", 0.4, "Noise(cells: (4, 4), amount: 0.2), Grain(0.1)"), "Paint(palette: \"iron\", base: 0.15, mask: [Circle(radius: 4.0, soft: 0.5)], above: 0.5)"])
+    tex("stove_plate", {"iron": "furn_iron"}, [paint("iron", 0.4, "Noise(cells: (4, 4), amount: 0.2), Grain(0.04)"), "Paint(palette: \"iron\", base: 0.15, mask: [Circle(radius: 4.0, soft: 0.5)], above: 0.5)"])
     tex("loom_warp", {"thread": "furn_thread"}, [paint("thread", 0.55, "Stripes(period: 2.0, width: 0.5, amount: 0.4, vertical: true), Noise(cells: (2, 8), amount: 0.2)")])
     tex("wind_flags", {}, [wind_flags()])
-    tex("shingles_grey", wood_pal, [paint(W, 0.6, "Noise(cells: (4, 4), amount: 0.2), Stripes(period: 2.0, width: 0.5, amount: -0.08, vertical: true), Grain(0.12)"), shingles()])
+    tex("shingles_grey", wood_pal, [paint(W, 0.6, "Noise(cells: (4, 4), amount: 0.2), Stripes(period: 2.0, width: 0.5, amount: -0.08, vertical: true), Grain(0.04)"), shingles()])
     # A window box's own colours, drawn as they show: it is one block in every wood's
     # stead, its trough a weathered brown and its flowers bright, with no tint over them.
     tex("window_box_wood", {"planter": "furn_planter"}, [paint("planter", 0.55, "Boards(height: 3, seam: -0.45, joint: -0.3, value: 0.2, bevel: 0.1), Noise(cells: (4, 8), amount: 0.2)")])
     tex("window_box_blooms", {"bloom": "furn_bloom"}, [paint("bloom", 0.2, "Noise(cells: (4, 4), octaves: 2, amount: 0.25), Speckle(chance: 0.15, amount: 0.2)"), blooms()])
-    tex("basket_grey", wood_pal, [paint(W, 0.58, "Boards(height: 2, seam: -0.4, joint: -0.3, value: 0.22, bevel: 0.1), Grain(0.12)")])
+    tex("basket_grey", wood_pal, [paint(W, 0.58, "Boards(height: 2, seam: -0.4, joint: -0.3, value: 0.22, bevel: 0.1), Grain(0.04)")])
     return t
 
 
@@ -275,8 +278,8 @@ def main():
 // wood's or a dye's colour, so every shade is light.
 (
     palettes: {
-        "furn_wood": ["#8c8c8c", "#a2a2a2", "#b6b6b6", "#c9c9c9", "#dadada", "#eaeaea"],
-        "furn_cloth": ["#aaaaaa", "#bcbcbc", "#cdcdcd", "#dcdcdc", "#ebebeb", "#f8f8f8"],
+        "furn_wood": ["#84828c", "#9c9aa0", "#b3b1b0", "#c8c6c1", "#dcd9d0", "#eeeadc"],
+        "furn_cloth": ["#a4a4b0", "#b9b9c1", "#ccccd0", "#dddddb", "#edece6", "#fbf9ee"],
         "furn_ink": ["#505050", "#686868", "#808080"],
         "furn_metal": ["#7c7c84", "#9494a0", "#acacb8", "#c4c4d0", "#dcdce6", "#f2f2fa"],
         "furn_iron": ["#26262a", "#34343a", "#44444c", "#585862", "#707080"],
