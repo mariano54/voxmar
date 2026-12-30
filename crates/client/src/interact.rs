@@ -10,7 +10,7 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 use voxmar_engine::action::{ActionContext, ActionId, ActionTarget, Effect, Rejection, Requirement, placed_block, placement_cell, supported_by};
-use voxmar_engine::block::{BlockId, BlockInfo, BlockRegistry};
+use voxmar_engine::block::{BlockId, BlockInfo, BlockRegistry, RenderKind, Support};
 use voxmar_engine::content::Content;
 use voxmar_engine::crop::CropRegistry;
 use voxmar_engine::skill::SkillId;
@@ -857,12 +857,27 @@ fn hide_target_outline(mut outline: Query<&mut Transform, With<TargetOutline>>) 
     }
 }
 
-fn draw_target(target: Res<Target>, mut outline: Query<&mut Transform, With<TargetOutline>>) {
+/// How near the eye a plant's outline would hang about the view as a cage of lines: it is not
+/// drawn there.
+const OUTLINE_CLEAR: f32 = 1.3;
+
+/// The box drawn around the targeted `block` at `cell`, its centre and size: a plant's about
+/// as big as the plant, anything else's the whole cell. None for a plant right at the `eye`.
+fn outline_of(info: &BlockInfo, cell: IVec3, eye: Vec3) -> Option<(Vec3, Vec3)> {
+    let base = cell.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+    if info.render != RenderKind::Plant {
+        return Some((base + Vec3::Y * 0.5, Vec3::splat(1.004)));
+    }
+    let size = Vec3::new(0.7, (0.8 * info.plant_height).clamp(0.3, 1.0), 0.7);
+    let centre = base + Vec3::Y * if info.support == Support::Above { 1.0 - size.y / 2.0 } else { size.y / 2.0 };
+    (centre.distance(eye) > OUTLINE_CLEAR).then_some((centre, size))
+}
+
+fn draw_target(target: Res<Target>, world: Res<ClientWorld>, camera: Query<&GlobalTransform, With<Camera3d>>, mut outline: Query<&mut Transform, With<TargetOutline>>) {
     let Ok(mut transform) = outline.single_mut() else { return };
-    let next = match target.hit {
-        Some(hit) => Transform::from_translation(hit.block.as_vec3() + 0.5).with_scale(Vec3::splat(1.004)),
-        None => Transform::from_scale(Vec3::ZERO),
-    };
+    let eye = camera.single().map_or(Vec3::ZERO, |camera| camera.translation());
+    let aimed = target.hit.and_then(|hit| outline_of(world.registry.info(world.block(hit.block)?), hit.block, eye));
+    let next = aimed.map_or(Transform::from_scale(Vec3::ZERO), |(centre, size)| Transform::from_translation(centre).with_scale(size));
     if *transform != next {
         *transform = next;
     }

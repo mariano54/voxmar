@@ -747,6 +747,8 @@ struct WindUniform {
     flow: Vec4,
     /// xyz: the player's feet, w: whether there is a player.
     player: Vec4,
+    /// xyz: the eye, which plants keep out of the way of.
+    eye: Vec4,
     gustiness: f32,
     /// The flutter's phase, radians.
     flutter: f32,
@@ -1115,10 +1117,11 @@ impl TerrainGpu {
     }
 
     /// Writes this frame's wind.
-    fn write_wind(&mut self, device: &RenderDevice, queue: &RenderQueue, breeze: Breeze) {
+    fn write_wind(&mut self, device: &RenderDevice, queue: &RenderQueue, breeze: Breeze, eye: Option<Vec3>) {
         let wind = WindUniform {
             flow: breeze.velocity.extend(breeze.offset.x).extend(breeze.offset.y),
             player: breeze.player.map_or(Vec4::ZERO, |feet| feet.extend(1.0)),
+            eye: eye.unwrap_or(self.camera).extend(0.0),
             gustiness: breeze.gustiness,
             flutter: breeze.flutter,
         };
@@ -1135,7 +1138,7 @@ impl TerrainGpu {
             return;
         }
         self.last_wind = Some(wind);
-        let mut bytes = [0u8; 48];
+        let mut bytes = [0u8; 64];
         debug_assert_eq!(bytes.len() as u64, WindUniform::min_size().get());
         let mut uniform = encase::UniformBuffer::new(bytes.as_mut_slice());
         uniform.write(&wind).expect("the wind fits a uniform");
@@ -1318,7 +1321,7 @@ fn receive(
     if let Some(profile) = &mut profile { profile.counts.pending_after = gpu.pending.len() as u64; }
     for pool in &mut gpu.streams { pool.write_owners(&queue); }
     gpu.write_origins(&device, &queue);
-    gpu.write_wind(&device, &queue, breeze.as_deref().copied().unwrap_or_default());
+    gpu.write_wind(&device, &queue, breeze.as_deref().copied().unwrap_or_default(), camera);
     if let Some(position) = camera {
         gpu.camera = position;
         gpu.write_coverage(&device, &queue, position, water.map_or([Vec4::ZERO; 2], |w| w.sky()));

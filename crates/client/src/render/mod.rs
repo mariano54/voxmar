@@ -45,11 +45,13 @@ pub mod atmosphere;
 pub mod bolts;
 pub mod cloud_map;
 pub mod cracks;
+pub mod day_light;
 pub mod exposure;
 pub mod frame_timing;
 pub mod gpu_clock;
 pub mod in_flight;
 pub mod items;
+pub mod lamps;
 pub mod lod;
 pub mod night;
 pub mod night_light;
@@ -57,6 +59,7 @@ pub mod pack;
 pub mod particles;
 pub mod post;
 pub mod scale;
+pub mod shader_files;
 #[cfg(test)]
 mod shader_check;
 pub mod precipitation;
@@ -102,13 +105,14 @@ impl Plugin for RenderPlugin {
             cracks::CrackPlugin,
             volumetric::VolumetricPlugin,
             cloud_map::CloudMapPlugin,
-            bolts::BoltPlugin,
+            (bolts::BoltPlugin, lamps::LampPlugin),
         ))
             .add_plugins((ExtractResourcePlugin::<SkyState>::default(), warm::WarmPlugin, resolve::ResolvePlugin, frame_timing::FrameTimingPlugin, gpu_clock::GpuClockPlugin, exposure::ExposurePlugin))
             .insert_resource(DirectionalLightShadowMap { size: ShadowQuality::default().map_size() })
             .init_resource::<DayCycle>()
             .init_resource::<SkyState>()
             .init_resource::<SceneLight>()
+            .init_resource::<day_light::DayLight>()
             .init_resource::<night_light::NightLight>()
             .init_resource::<Quality>()
             .init_resource::<pack::ActivePack>()
@@ -289,6 +293,8 @@ pub struct SkyParams {
     /// Light in the sky, 0..1: x rainbow (above 0.75 a double one), y halo (above 0.5
     /// with sun dogs), z aurora, w falling stars (1 a meteor shower).
     pub optics: Vec4,
+    /// The glow around the sun, dulled by cloud (rgb).
+    pub glow: Vec4,
 }
 
 /// Blocks per unit of the sky shader's cloud noise. The cloud layer's offset wraps every
@@ -342,7 +348,7 @@ fn write_sky_buffers(
 ) {
     if last_params.as_ref() != Some(&state.params) {
         *last_params = Some(state.params);
-        let mut bytes = [0u8; 128];
+        let mut bytes = [0u8; 144];
         debug_assert_eq!(bytes.len() as u64, SkyParams::min_size().get());
         let mut uniform = encase::UniformBuffer::new(bytes.as_mut_slice());
         uniform.write(&state.params).expect("sky params fit a uniform");
@@ -778,23 +784,20 @@ struct Environment {
     ambient: Vec3,
     zenith: Vec3,
     horizon: Vec3,
+    /// The glow around the sun, in the sky and the haze.
+    glow: Vec3,
+    /// Sunlight still reaching the clouds from under the horizon, after the land has lost it.
+    afterglow: Vec3,
 }
 
-// Noon and midnight. A sunlit top face gets about 1.0 in all, so textures keep their own
-// colours in daylight; shade is lit by the cooler sky alone. Night is a dozen or two times
-// darker than day: a faint blue full moon and sky, which torches and glowstone easily
-// outshine, and darker as the moon wanes, but never so dark that the ground turns black:
-// on a moonless night under rain it was (Mariano's playtest, 2026-10-06). The night's
-// colours are data (`night_light::NightLight`, `night_light.ron`).
-const SUN: Vec3 = Vec3::new(0.72, 0.68, 0.62);
-const LOW_SUN: Vec3 = Vec3::new(0.72, 0.45, 0.25);
-const DAY_AMBIENT: Vec3 = Vec3::new(0.40, 0.45, 0.55);
-const DAY_ZENITH: Vec3 = Vec3::new(0.22, 0.45, 0.95);
-const DAY_HORIZON: Vec3 = Vec3::new(0.62, 0.78, 0.98);
-/// Warm hues of the horizon and the skylight around sunrise and sunset, of unit luminance.
-const DUSK_HORIZON: Vec3 = Vec3::new(1.9, 0.78, 0.32);
-const DUSK_AMBIENT: Vec3 = Vec3::new(1.3, 0.95, 0.75);
-const LUMINANCE: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
+// A sunlit top face gets about 1.0 in all at noon, so textures keep their own colours in
+// daylight; shade is lit by the cooler sky alone. Night is a dozen or two times darker than
+// day: a faint blue full moon and sky, which torches and glowstone easily outshine, and
+// darker as the moon wanes, but never so dark that the ground turns black: on a moonless
+// night under rain it was (Mariano's playtest, 2026-10-06). The colours of both are data
+// (`day_light::DayLight`, `day_light.ron`, and `night_light::NightLight`, `night_light.ron`).
+/// The sun's height between which the last of the dusk turns to night.
+const NIGHTFALL: (f32, f32) = (-0.27, -0.12);
 /// How fast hail builds up on open ground at full hail (cover per second), and how fast it
 /// melts away after: white within a few seconds of a heavy fall, gone a minute or two later.
 const HAIL_SETTLING: f32 = 0.25;
@@ -810,12 +813,12 @@ fn sun_path(day_fraction: f32) -> Vec3 {
     Vec3::new(x as f32, y as f32, z as f32).normalize()
 }
 
-/// The sun's light moves across the sky in steps of this fraction of a day (a tenth of a
-/// degree of its arc, about a third of a second at the normal pace). Between steps the
+/// The sun's light moves across the sky in steps of this fraction of a day (about a tenth of
+/// a degree of its arc at noon, less when it stands low, about a third of a second at the normal pace). Between steps the
 /// shadow maps are drawn from exactly the same direction, so nothing in them changes and
 /// shadows stand still; each step moves a shadow cast from eight blocks up by under a
 /// texel of the nearest shadow map, which the soft filter hides.
-const LIGHT_STEP: f32 = 0.1 / 360.0;
+const LIGHT_STEP: f32 = 0.07 / 360.0;
 
 /// The time of day the sun's light is drawn at: `day_fraction` to the nearest step.
 fn light_time(day_fraction: f32) -> f32 {
@@ -823,12 +826,14 @@ fn light_time(day_fraction: f32) -> f32 {
 }
 
 impl Environment {
-    /// The light `days` days after the world began, its nights as `night` gives.
-    fn at(days: f64, night: &night_light::NightLight) -> Self {
+    /// The light `days` days after the world began, its days as `day` gives and its nights as
+    /// `night` does.
+    fn at(days: f64, day: &day_light::DayLight, night: &night_light::NightLight) -> Self {
         let day_fraction = days.fract() as f32;
         let to_sun = sun_path(day_fraction);
         let daylight = smoothstep(-0.2, 0.15, to_sun.y);
-        let dusk = (1.0 - (to_sun.y.abs() * 4.0).min(1.0)) * smoothstep(-0.25, 0.0, to_sun.y);
+        let dusk = day.dusk(to_sun.y);
+        let hour = day.at(to_sun.y, if day_fraction < 1.0 / 3.0 || day_fraction > 5.0 / 6.0 { 1.0 } else { 0.0 });
         let (to_moon, lit) = night::moon(days, sun_path);
 
         // One shadow-casting light: the sun by day, the moon by night, as much of it as is
@@ -837,7 +842,7 @@ impl Environment {
         // the sky change smoothly.
         let (light_direction, light_color) = if to_sun.y > 0.0 {
             let stepped = sun_path(light_time(day_fraction));
-            (stepped, LOW_SUN.lerp(SUN, smoothstep(0.0, 0.35, to_sun.y)) * smoothstep(0.0, 0.2, to_sun.y))
+            (stepped, hour.sun * smoothstep(0.0, 0.04, to_sun.y))
         } else {
             let stepped = night::moon(days.floor() + light_time(day_fraction) as f64, sun_path).0;
             let up = smoothstep(0.0, 0.2, to_moon.y) * smoothstep(0.0, 0.15, -to_sun.y);
@@ -846,10 +851,12 @@ impl Environment {
         // A moonlit night's sky is brighter than a moonless one's.
         let moonlit = night.moonless + (1.0 - night.moonless) * lit * smoothstep(-0.1, 0.3, to_moon.y);
 
-        let zenith = fade(night.zenith * moonlit, DAY_ZENITH, daylight);
-        let horizon = tint(fade(night.horizon * moonlit, DAY_HORIZON, daylight), DUSK_HORIZON, dusk * 0.9);
-        let ambient = tint(fade(night.ambient * moonlit, DAY_AMBIENT, daylight), DUSK_AMBIENT, dusk * 0.5);
-        Self { to_sun, to_moon: to_moon.extend(lit), daylight, dusk, light_direction, light_color, ambient, zenith, horizon }
+        let dawned = smoothstep(NIGHTFALL.0, NIGHTFALL.1, to_sun.y);
+        let zenith = fade(night.zenith * moonlit, hour.zenith, dawned);
+        let horizon = fade(night.horizon * moonlit, hour.horizon, dawned);
+        let ambient = fade(night.ambient * moonlit, hour.ambient, dawned);
+        let afterglow = hour.glow * smoothstep(-0.18, -0.02, to_sun.y) * (1.0 - smoothstep(0.05, 0.36, to_sun.y));
+        Self { to_sun, to_moon: to_moon.extend(lit), daylight, dusk, light_direction, light_color, ambient, zenith, horizon, glow: hour.glow, afterglow }
     }
 
     /// The same light under cloud: a full layer hides the sun or moon, and the sky and
@@ -864,6 +871,7 @@ impl Environment {
         self.light_color *= (1.0 - 0.9 * overcast) * gloom;
         // Under cloud no side of the sky is lit more than another.
         self.dusk *= 1.0 - overcast;
+        self.afterglow *= 1.0 - overcast;
         self.zenith = grey(self.zenith, 1.0) * gloom;
         self.horizon = grey(self.horizon, 0.9) * gloom;
         // Cloud spreads the hidden sunlight over the whole sky, brightening the shade. At
@@ -901,7 +909,8 @@ impl Default for SceneLight {
 /// way, against a top face's.
 const DIRECT_SHARE: f32 = 0.75;
 /// lighting.wgsl's torchlight colour and brightness, and the light no place goes below.
-const BLOCK_LIGHT: Vec3 = Vec3::new(1.0, 0.72, 0.42);
+const BLOCK_LIGHT: Vec3 = Vec3::new(1.0, 0.74, 0.44);
+const BLOCK_LIGHT_FAR: Vec3 = Vec3::new(1.0, 0.5, 0.2);
 const BLOCK_LIGHT_GAIN: f32 = 1.4;
 const LIGHT_FLOOR: Vec3 = Vec3::new(0.010, 0.010, 0.014);
 
@@ -910,7 +919,7 @@ impl SceneLight {
     pub fn at(&self, sky: u8, block: u8) -> LinearRgba {
         let sky = self.sky * (sky.min(15) as f32 / 15.0).powf(self.falloff);
         let level = block.min(15) as f32 / 15.0;
-        let torch = BLOCK_LIGHT * (level / (2.5 - 1.5 * level)) * BLOCK_LIGHT_GAIN;
+        let torch = BLOCK_LIGHT_FAR.lerp(BLOCK_LIGHT, smoothstep(0.2, 0.95, level)) * (level / (2.5 - 1.5 * level)) * BLOCK_LIGHT_GAIN;
         let light = sky + torch + LIGHT_FLOOR;
         LinearRgba::rgb(light.x, light.y, light.z)
     }
@@ -921,14 +930,6 @@ impl SceneLight {
 fn fade(night: Vec3, day: Vec3, daylight: f32) -> Vec3 {
     night * (day / night).powf(daylight)
 }
-
-/// Shifts `color` towards `hue` by `amount`, keeping its brightness.
-fn tint(color: Vec3, hue: Vec3, amount: f32) -> Vec3 {
-    color.lerp(hue * color.dot(LUMINANCE), amount)
-}
-
-/// Colour of the glow around the sun in sky.wgsl, which the haze shares.
-const SUN_GLOW: Vec3 = Vec3::new(1.0, 0.8, 0.55);
 
 /// How far in front of the eye a light held in the hand shines from, in blocks.
 const HELD_LIGHT_AHEAD: f32 = 0.4;
@@ -960,7 +961,7 @@ pub(crate) fn update_environment(
     (generator, mut water_column, mut hail_lying): (Option<Res<lod::WorldGenerator>>, Local<Option<(IVec2, Vec3)>>, Local<f32>),
     (player, mut sky_of, mut scene_light): (Option<Res<crate::player::LocalPlayer>>, Local<Option<u64>>, ResMut<SceneLight>),
     (sky_open, launch): (Res<exposure::SkyOpen>, Option<Res<crate::session::Launch>>),
-    night: Res<night_light::NightLight>,
+    (day, night, lamps): (Res<day_light::DayLight>, Res<night_light::NightLight>, Res<lamps::Lamps>),
 ) {
     if sky_handle.is_none() {
         return;
@@ -972,7 +973,7 @@ pub(crate) fn update_environment(
     let days = cycle.ticks / TICKS_PER_DAY as f64;
     let shown = &weather.current;
     let flash = weather.flash();
-    let mut env = Environment::at(days, &night).under(shown, flash);
+    let mut env = Environment::at(days, &day, &night).under(shown, flash);
     env.light_color *= pack.sun * pack.sun_tint;
     env.ambient *= pack.ambient * pack.shade_tint;
     scene_light.set_if_neq(SceneLight { sky: env.ambient + env.light_color * env.light_direction.y.max(0.0) * DIRECT_SHARE, falloff: pack.sky_falloff });
@@ -1007,11 +1008,8 @@ pub(crate) fn update_environment(
     if cycle.underwater && camera.translation.y > cycle.water_surface {
         cycle.underwater = false;
     }
-    let glow = if cycle.underwater || env.to_sun.y <= 0.0 {
-        Vec3::ZERO
-    } else {
-        SUN_GLOW * (env.daylight * 2.0).min(1.0) * (1.0 - 0.7 * overcast)
-    };
+    let sky_glow = env.glow * (env.daylight * 2.0).min(1.0) * (1.0 - 0.7 * overcast);
+    let glow = if cycle.underwater || env.to_sun.y <= 0.0 { Vec3::ZERO } else { sky_glow };
     let across = Vec2::new(env.to_sun.x, env.to_sun.z).normalize_or_zero();
     let dusk = if cycle.underwater { 0.0 } else { env.dusk };
     let light = atmosphere::Light {
@@ -1021,6 +1019,7 @@ pub(crate) fn update_environment(
         glow,
         elevation: env.light_direction.y,
         dusk: across.extend(dusk),
+        afterglow: env.afterglow,
     };
     let air = atmosphere::Air { haze: Some(air.haze), density: air.haze_density };
     let seconds = (cycle.ticks / voxmar_protocol::TICKS_PER_SECOND as f64) as f32 % 100_000.0;
@@ -1034,7 +1033,8 @@ pub(crate) fn update_environment(
     // Mist belongs to the open air: dug down, in a cave or a room, it is gone.
     let mist_share = pack.mist_share(sky_open.shown);
     let view = atmosphere::View { distance: cycle.view_distance, eye_height: camera.translation.y, underwater, mist_share };
-    let mut air = atmosphere::Atmosphere::new(&light, shown, &air, &pack, *quality, view);
+    let lifting = dawn_mist(shown, days.fract() as f32);
+    let mut air = atmosphere::Atmosphere::new(&light, &lifting, &air, &pack, *quality, view);
     if !cycle.underwater {
         // The brightest flash inside the cloud lights the cloud around it.
         let in_cloud = weather.cloud_flashes().max_by(|a, b| a.1.total_cmp(&b.1));
@@ -1055,6 +1055,7 @@ pub(crate) fn update_environment(
     air.held = held_light(player.as_deref(), launch.as_deref()).map_or(Vec4::ZERO, |level| {
         (camera.translation + camera.forward() * HELD_LIGHT_AHEAD).extend(level as f32 / 15.0)
     });
+    air.lamps = lamps.place();
     atmosphere.set_if_neq(air);
 
     let horizon_color = Color::linear_rgb(horizon.x, horizon.y, horizon.z);
@@ -1079,10 +1080,11 @@ pub(crate) fn update_environment(
         horizon: horizon.extend(1.0),
         sun: env.to_sun.extend(env.daylight),
         clouds: Vec4::new(seconds, shown.cover, shown.convection, shown.cirrus),
-        stars: Vec4::new(days.fract() as f32, (days % night::SKY_DAYS) as f32, voxmar_engine::calendar::year_fraction(days), 0.0),
+        stars: Vec4::new(voxmar_engine::calendar::sun_turn(days.fract()) as f32, (days % night::SKY_DAYS) as f32, voxmar_engine::calendar::year_fraction(days), 0.0),
         moon: env.to_moon,
         weather: layer.extend(shown.precipitation).extend(flash),
         optics: Vec4::new(shown.rainbow, shown.halo, shown.aurora, shown.falling_stars),
+        glow: sky_glow.extend(0.0),
     };
     if sky_state.params != next_params {
         sky_state.params = next_params;
@@ -1095,6 +1097,23 @@ pub(crate) fn update_environment(
         sky_state.layout_version = sky_state.layout_version.wrapping_add(1);
     }
 }
+
+/// The mist that lifts off low, damp ground and water as a clear, still night ends, thin and
+/// gone within the morning, over whatever fog the weather has (whose own dawn mists are
+/// thicker, and rarer).
+fn dawn_mist(shown: &Weather, day_fraction: f32) -> Weather {
+    let hour = if day_fraction > 0.5 { day_fraction - 1.0 } else { day_fraction };
+    let morning = smoothstep(-0.06, 0.0, hour) * (1.0 - smoothstep(0.03, 0.11, hour));
+    let still = (1.0 - smoothstep(2.0, 7.0, shown.wind.length())) * (1.0 - smoothstep(0.05, 0.3, shown.precipitation));
+    let damp = smoothstep(0.35, 0.7, shown.humidity) * (1.0 - smoothstep(0.5, 0.9, shown.cover));
+    let mist = DAWN_MIST * morning * still * damp;
+    if mist <= shown.ground_fog { shown.clone() } else { Weather { ground_fog: mist, fog_top: shown.fog_top.max(DAWN_MIST_TOP), ..shown.clone() } }
+}
+
+/// How thick dawn's mist gets (`Weather::ground_fog`), and the height it lies under, a few
+/// blocks over the sea and the lowlands' lakes and rivers.
+const DAWN_MIST: f32 = 0.3;
+const DAWN_MIST_TOP: f32 = voxmar_worldgen::SEA_LEVEL as f32 + 5.0;
 
 /// The biome's colour of the water at `eye`, linear RGB, as the terrain's water takes it,
 /// looked up again only when the eye moves to another column (`last`).

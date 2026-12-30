@@ -83,12 +83,14 @@ fn vertex(@builtin(vertex_index) index: u32, @builtin(instance_index) instance: 
     let a = hash(vec3<u32>(block) + vec3(blade * 7919u, 0u, 0u));
     let b = hash(vec3<u32>(block) + vec3(0u, blade * 104729u + 31u, 0u));
     let root = vec3<f32>(block) + vec3(a.x, 1.0, a.y);
-    let distance = length(root - view.world_position);
+    let away = length(root - view.world_position);
     // Far away, fewer blades, and those shrinking: drop the highest-numbered first.
-    let fade = 1.0 - smoothstep(FADE.x, FADE.y, distance);
+    let fade = 1.0 - smoothstep(FADE.x, FADE.y, away);
     let keep = f32(blade) + 0.5 < kept(fade);
 
-    let height = mix(0.22, 0.62, a.z * a.z) * select(0.0, fade, keep);
+    // None right at the eye, where one would hang across the view.
+    let clear = smoothstep(0.35, 1.1, distance(root + vec3(0.0, 0.3, 0.0), view.world_position));
+    let height = mix(0.22, 0.62, a.z * a.z) * select(0.0, fade, keep) * clear;
     let width = mix(0.05, 0.09, a.w);
     let facing = b.x * 6.2832;
     let across = vec2(cos(facing), sin(facing));

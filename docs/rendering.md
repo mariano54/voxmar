@@ -389,6 +389,17 @@ blades went from about 2.5 ms of GPU vertex time to a fraction of that. They are
 at the root and lighter at the tip, receive shadows but cast none, and part around the
 player's feet.
 
+**Near the eye plants stoop** (`room_at_eye` in voxel.wgsl). A grass standing half a block from
+the camera is two cards a metre wide right in front of it, and where players spawn, in tall
+grass, flat green slabs covered half the screen. A plant now keeps only as much of its height
+as leaves its top below the line of sight where it stands (0.85 blocks under the eye), and
+rises back within a block and a half; its cards narrow with it. The mesher tells every vertex
+how many cells of the plant stand above it (word 1 bits 19..20), so a stack stoops as one. It
+follows the eye through the wind uniform rather than each view, so shadows stoop alike, and it
+moves smoothly with the eye, so nothing pops. Grass blades shrink within a block of the eye and
+leaf cards within two. The outline of a targeted plant is about as big as the plant instead of
+the whole cell, and is not drawn right at the eye, where it was a cage of black lines.
+
 ## Block shapes
 
 Blocks that are not whole cubes (a slab, stairs, a barrel, a crate, a sack) are drawn as
@@ -468,6 +479,17 @@ texture and colour, then their light; their bushy geometry was the smaller part.
   nothing. Cards shrink into their block from 40 blocks and are drawn to 64.
   They cast no shadow: a card's shadow is the crown's own blurred by a few texels, and in
   a dense forest the cards in the shadow cascades were most of their cost.
+
+- **Clumps.** A crown was lit as the flat sides of its blocks, and its texture, the same on
+  every block, showed as herringbone across it. Every half block of a leaf face now takes
+  another part of the texture, mirrored or not (`laid_leaves`), and a leaf's light comes from
+  a normal turned by smooth noise a few blocks across (`leaf_clump`), so crowns bulge and
+  fold, bright on the shoulders of their clumps and dim in the hollows between, at every
+  distance: a far crown of merged blocks is no longer a flat-shaded cube. Each few trees have
+  their own hue. Light wraps round leaves and blades (`foliage_facing`) and what comes through
+  them is a warmer green (`THROUGH_LEAF`). The mesher marks leaf faces and cards (`LEAF`, word 1
+  bit 14) rather than going by their tint, so autumn and blossom crowns sway and glow as green
+  ones do.
 
 Measured in a dense forest from a hill and inside it (release, 1920×1080 at 75%):
 cards casting shadows cost 1.2–1.5 ms over none; casting none, they were within the
@@ -714,6 +736,11 @@ The water shader then composes the surface over the scene itself (alpha 1):
   where little sky light reaches, are calmer still. A shader pack can make water
   **pixelated**, one normal per texel of the block textures, the glittering squares of
   Complementary's Reimagined style (Verdant does).
+- **Shore foam.** The mesher counts how near the land each corner of the surface is (word 1
+  bits 18..19: touching something solid at the water's level, or one, two or three blocks from
+  it), and `shore_foam` draws a ragged lace along the land in the block textures' texels, creeping
+  in and out, with now and then a thin front of a wave running up to it. The sea gets all of
+  it, a pond a faint rim.
 - **Glints and foam.** A sharp sun highlight with a broader sheen, shadowed by the sun's
   shadow maps and hidden where the low cloud covers the sun seen from that bit of water;
   foam in drifting patches where waves break, where the bed comes within a
@@ -1028,6 +1055,37 @@ whichever pack draws the host (`TextureRef::under`, `Rgba::over` in textures.rs)
 rock around the ore always matches the rock around the block, Minecraft's stone or ours,
 and any ore can lie in any rock with one ore texture: an ore's texture is the ore alone,
 on clear texels (our recipes draw cobalt, tin, silver and aetherite that way).
+
+## The day's light
+
+The day's colours are data (`day_light.ron`, `render/day_light.rs`): for a few heights of the
+sun, its own light, the sky's light, the zenith, the horizon and the glow about the sun,
+blended by the sun's height, with a morning's cooler than an evening's. The sun stays strong
+until it touches the horizon and turns from gold to red on the way while the shade turns blue
+and violet; before, it faded to grey from a third of the way up, so an evening was a dim noon.
+The low sun also lights the sky itself (`dusk_glow` in atmosphere.wgsl: an ember band along the
+horizon on its side, a rose veil over it), the haze, the water that mirrors them, and the
+clouds from beneath for a while after it has set (`Atmosphere::afterglow`). The sun lingers at
+the horizon (`calendar::LINGER`): it moves at about half its mean pace there and half as fast
+again at noon, so golden light lasts about two and a half minutes of the day's twenty;
+sunrise, noon, sunset and midnight are where they were, for the server too.
+
+On clear, still, damp mornings a thin mist lies over the sea and the lowlands under sea level
+plus five blocks (`dawn_mist` in render/mod.rs), in the ground fog's own machinery.
+
+**Block light** goes from a bright warm pool by a flame through orange to a dull ember at the
+edge of the dark (`block_light` in lighting.wgsl, and the same in `SceneLight`). Blocks that
+give light of another colour say so (`light_color` in blocks.ron): the mesher lists every
+chunk's lamps, `render/lamps.rs` splats the nearest into a coarse box of colours around the
+camera (48×32×48 cells of 3 blocks), and block light takes its hue there. The light engine still
+spreads one level, so walls stop coloured light as they stop any.
+
+**Contact shade.** The volumetric march, which already reads the depth of every half-resolution
+ray and accumulates over frames, also darkens the light where things stand close together
+(`contact` in volumetric.wgsl, after Scalable Ambient Obscurance): under creatures, tufts,
+furniture and plants, which the terrain's voxel occlusion knows nothing of. It rides in the
+transmittance the pass lays over the image, so it costs eight depth loads a ray and no pass.
+The pack's `contact_shade` scales it; Shadows Off and Low turn it off.
 
 ## Night, dawn and dusk
 

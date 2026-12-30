@@ -7,12 +7,20 @@
 #define_import_path voxmar::lighting
 
 #import bevy_pbr::mesh_view_bindings::{view, lights, globals}
-#import voxmar::atmosphere::{Atmosphere, Aerial, aerial, cloud_across, cloud_light, cloud_seen, dusk_tint, far_color, water_glow}
+#import voxmar::atmosphere::{Atmosphere, Aerial, aerial, cloud_across, cloud_light, cloud_seen, dusk_glow, dusk_tint, far_color, water_glow}
 #import voxmar::clouds::value_noise
+#ifdef CLOUD_MAP
+#import voxmar::atmosphere::cloud_map_sampler
+#endif
 #import voxmar::shadows::soft_shadow
 
 // Bound with every terrain material (terrain.rs, binding 6 of group 2).
 @group(2) @binding(6) var<uniform> atmosphere: Atmosphere;
+#ifdef CLOUD_MAP
+// The colours of the light of the lamps around (render/lamps.rs), and the clamping sampler the
+// cloud maps bind.
+@group(2) @binding(18) var lamp_colours: texture_3d<f32>;
+#endif
 
 // Per face index: the six cube faces, then a plant's two diagonal quads, which are lit
 // as if facing up so both sides and every blade of a tuft read alike.
@@ -24,7 +32,8 @@ const NORMALS = array<vec3<f32>, 8>(
 );
 // Minecraft-style directional shading for ambient light.
 const FACE_SHADE = array<f32, 8>(0.62, 0.62, 1.0, 0.5, 0.8, 0.8, 0.85, 0.85);
-const BLOCK_LIGHT_COLOR = vec3(1.0, 0.72, 0.42);
+const BLOCK_LIGHT_COLOR = vec3(1.0, 0.74, 0.44);
+const BLOCK_LIGHT_FAR = vec3(1.0, 0.5, 0.2);
 // Share of the sunlight on open ground that it scatters back up, on average over grass,
 // sand, rock and leaves.
 const GROUND_ALBEDO: f32 = 0.3;
@@ -33,6 +42,38 @@ const GROUND_ALBEDO: f32 = 0.3;
 fn light_curve(level: f32) -> f32 {
     return level / (2.5 - 1.5 * level);
 }
+
+// The light a block light level gives: a bright, warm pool by a flame that deepens through
+// orange to a dull ember at the edge of the dark (render/mod.rs `block_light` is the same).
+fn block_light(level: f32) -> vec3<f32> {
+    return mix(BLOCK_LIGHT_FAR, BLOCK_LIGHT_COLOR, smoothstep(0.2, 0.95, level)) * light_curve(level) * 1.4;
+}
+
+// `block_light` at `world`, in the colour of the lamps that light it where they are no flames:
+// the teal of a glowcap grove, a crystal's violet.
+fn lamp_light(level: f32, world: vec3<f32>) -> vec3<f32> {
+    var light = block_light(level);
+#ifdef CLOUD_MAP
+    if atmosphere.lamps.w > 0.0 {
+        let at = (world - atmosphere.lamps.xyz) / (atmosphere.lamps.w * vec3<f32>(textureDimensions(lamp_colours)));
+        if all(at > vec3(0.0)) && all(at < vec3(1.0)) {
+            let hue = textureSampleLevel(lamp_colours, cloud_map_sampler, at, 0.0);
+            // Premultiplied by how much of the light there is coloured.
+            light = light * (1.0 - hue.a) + hue.rgb * light_curve(level) * 1.4;
+        }
+    }
+#endif
+    return light;
+}
+
+// How squarely the light falls on leaves and blades turned `cosine` to it: they wrap it round,
+// thin and lying every way as they are, so the side away from it is dim, not black.
+fn foliage_facing(cosine: f32) -> f32 {
+    return 0.32 + select(0.32, 0.68, cosine > 0.0) * cosine;
+}
+
+// The colour sunlight takes passing through a leaf: a warmer, more vivid green.
+const THROUGH_LEAF = vec3(1.15, 1.2, 0.45);
 
 fn sun_direction() -> vec3<f32> {
     return lights.directional_lights[0].direction_to_light;
@@ -94,7 +135,7 @@ fn shade_normal(
     let to_sun = sun_direction();
     var facing = dot(normal, to_sun);
     if foliage {
-        facing = 0.35 + 0.65 * abs(facing);
+        facing = foliage_facing(facing);
     }
     // Sunlight only reaches places open to the sky (never into caves, whatever the shadow
     // maps missed); the shadow maps add the exact shapes, and passing clouds their shade.
@@ -121,7 +162,7 @@ fn shade_normal(
     let ambient = lights.ambient_color.rgb * dusk_tint(atmosphere, normal * 0.5) * sky_factor * ambient_shade * occlusion;
     var torch = vec3(0.0);
     if block > 0.0 || atmosphere.held.w > 0.0 {
-        torch = BLOCK_LIGHT_COLOR * light_curve(max(block, held_light(world, normal))) * 1.4 * mix(ambient_shade, 1.0, 0.5) * ao;
+        torch = lamp_light(max(block, held_light(world, normal)), world) * mix(ambient_shade, 1.0, 0.5) * ao;
     }
     let floor = vec3(0.010, 0.010, 0.014) * ao;
     // Sunlight bounced off the sunlit ground around: a wall sees half ground, an underside
@@ -151,7 +192,7 @@ fn shade_normal(
             let to_eye = normalize(view.world_position - world);
             let cos_t = max(dot(-to_eye, to_sun), 0.0);
             let t2 = cos_t * cos_t;
-            light += sun_col * glow * atmosphere.surface.z * (0.15 + t2 * t2);
+            light += sun_col * THROUGH_LEAF * glow * atmosphere.surface.z * (0.15 + t2 * t2);
         }
     }
     return albedo * light;
@@ -215,7 +256,7 @@ fn shade_surface(
 ) -> vec3<f32> {
     var facing = dot(normal, s.to_sun);
     if foliage {
-        facing = 0.35 + 0.65 * abs(facing);
+        facing = foliage_facing(facing);
     }
     var sunlit = 0.0;
     if facing > 0.0 && s.open > 0.0 {
@@ -234,7 +275,7 @@ fn shade_surface(
             let sh = select(1.0, sun_shadow(world + s.to_sun * 1.25, s.to_sun, false), s.in_shadows);
             glow = max(glow, 0.6 * s.open * sh * s.cloud);
         }
-        light += s.sun_col * glow * s.foliage_back;
+        light += s.sun_col * THROUGH_LEAF * glow * s.foliage_back;
     }
     return light;
 }
@@ -381,7 +422,7 @@ fn sun_unclouded(world: vec3<f32>) -> f32 {
 // The horizon's colour `horizon` looking along `direction`, warmer towards the low sun
 // and cooler away from it (`dusk_tint`).
 fn horizon_along(horizon: vec3<f32>, direction: vec3<f32>) -> vec3<f32> {
-    return horizon * dusk_tint(atmosphere, direction);
+    return horizon * dusk_tint(atmosphere, direction) + dusk_glow(atmosphere, direction);
 }
 
 // Under water, what the water scatters towards the eye along a ray heading `direction`

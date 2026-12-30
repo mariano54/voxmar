@@ -93,9 +93,9 @@ const MIST_STEPS: u32 = 14u;
 // Cloud: light taken out per block at full density (about 20 blocks of visibility inside
 // it, so its edges are crisp), the longest stretch of it marched (seen edge-on near the horizon; beyond, it is
 // solid or fades into haze anyway), and where its billows fade out with distance.
-const CLOUD_EXTINCTION: f32 = 0.15;
+const CLOUD_EXTINCTION: f32 = 0.2;
 const CLOUD_SPAN: f32 = 1500.0;
-const CLOUD_BILLOWS = vec2(400.0, 800.0);
+const CLOUD_BILLOWS = vec2(1400.0, 3200.0);
 // The longest step through cloud worth taking, in blocks, until the steps run out.
 const CLOUD_STEP: f32 = 12.0;
 // Lightning inside the low cloud: how far its glow reaches (e-folding, blocks) and its
@@ -106,7 +106,10 @@ const FLASH_LIGHT = vec3(1.2, 1.3, 1.6);
 // light it takes out relative to the view (light passing through cloud is mostly
 // scattered onwards, not lost).
 const SUN_LOOKS = vec2(12.0, 48.0);
-const SUN_SHADE: f32 = 0.5;
+const SUN_SHADE: f32 = 0.42;
+// How much more sky light cloud takes than shaded ground does, and sunlight off the land.
+const CLOUD_AMBIENT: f32 = 1.55;
+const CLOUD_BOUNCE: f32 = 0.16;
 
 // What a stretch of air adds to the view, and how much of what lies behind it shows.
 struct Air {
@@ -274,7 +277,12 @@ fn cloud_layer(a: Atmosphere, eye: vec3<f32>, direction: vec3<f32>, distance: f3
     // where the cloud passes by; from outside, they are even.
     let quadratic = start <= 0.0;
     let sun_lit_base = sunlight * phase;
-    let sky_base = sky * (1.0 - 0.5 * storm);
+    // Cloud is lit by the whole sky and by the bright land under it, not by the thin light
+    // that reaches the ground's shade: its undersides are a soft blue grey, never black.
+    let sky_base = (sky * CLOUD_AMBIENT + sun * CLOUD_BOUNCE * max(to_sun.y, 0.0)) * (1.0 - 0.55 * storm);
+    // The sun just gone still reaches the cloud from under the horizon, on its side most.
+    let toward = 0.5 + 0.5 * dot(direction.xz / max(length(direction.xz), 1e-3), a.dusk.xy);
+    let from_under = a.afterglow.rgb * (0.12 + 0.55 * toward * toward);
     var color = vec3(0.0);
     var through = 1.0;
     var weighted = 0.0;
@@ -301,10 +309,10 @@ fn cloud_layer(a: Atmosphere, eye: vec3<f32>, direction: vec3<f32>, distance: f3
                 + cloud_density(a, p + to_sun * SUN_LOOKS.y, eye, 0.0) * (SUN_LOOKS.y - SUN_LOOKS.x);
             // Light scattered many times inside reaches deep into it, more softly.
             let depth = shade * CLOUD_EXTINCTION * SUN_SHADE;
-            let sunlit = (0.7 * exp(-depth) + 0.3 * exp(-0.25 * depth)) * (1.0 - 0.6 * storm * (1.0 - h));
+            let sunlit = (0.62 * exp(-depth) + 0.38 * exp(-0.2 * depth)) * (1.0 - 0.6 * storm * (1.0 - h));
             let lit = sun_lit_base * sunlit;
             // Sky light, less of it low down, where the cloud above hides the sky.
-            let ambient = sky_base * mix(0.65, 1.0, h);
+            let ambient = sky_base * mix(0.72, 1.1, h) + from_under * mix(1.0, 0.35, h) * (1.0 - 0.5 * density);
             // Lightning inside the cloud lights it from within, a few hundred blocks round.
             var inner = vec3(0.0);
             if a.cloud_flash.w > 0.0 {
@@ -328,6 +336,57 @@ fn cloud_layer(a: Atmosphere, eye: vec3<f32>, direction: vec3<f32>, distance: f3
     out.through = through;
     out.source = weighted / (1.0 - through);
     return out;
+}
+
+// How much light the ground and walls close around a point take from it (1 none): the shade
+// that gathers under and beside whatever stands on something, a creature, a tuft, a barrel,
+// which the terrain's own corner shading knows nothing of. From the depth on screen, after
+// McGuire's Scalable Ambient Obscurance (2012): points on a spiral around it, and how far each
+// stands out over its surface within `CONTACT_REACH` blocks. It rides in the air's
+// transmittance, so it is smoothed and laid over the image as the air is, at no pass of its
+// own.
+const CONTACT_REACH: f32 = 0.9;
+const CONTACT_TAPS: u32 = 8u;
+const CONTACT_FADE = vec2(40.0, 72.0);
+const CONTACT_MOST: f32 = 0.62;
+
+fn point_at(pixel: vec2<i32>) -> vec3<f32> {
+    let at = clamp(pixel, vec2(0), vec2<i32>(view.viewport.zw) - 1);
+    let depth = textureLoad(depth_texture, at, 0);
+    let uv = (vec2<f32>(at) + 0.5) / view.viewport.zw;
+    let ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    // The view's own space: Bevy's infinite reverse z.
+    let far = view.clip_from_view[3][2] / max(depth, 1e-7);
+    return vec3(ndc.x / view.clip_from_view[0][0], ndc.y / view.clip_from_view[1][1], -1.0) * far;
+}
+
+fn contact(pixel: vec2<i32>, view_depth: f32, strength: f32, turn: f32) -> f32 {
+    let fade = 1.0 - smoothstep(CONTACT_FADE.x, CONTACT_FADE.y, view_depth);
+    if strength <= 0.0 || fade <= 0.0 || view_depth < 0.6 {
+        return 1.0;
+    }
+    let here = point_at(pixel);
+    // The surface's normal, from the nearer neighbour each way, so an edge does not bend it.
+    let right = point_at(pixel + vec2(1, 0)) - here;
+    let left = here - point_at(pixel - vec2(1, 0));
+    let down = point_at(pixel + vec2(0, 1)) - here;
+    let up = here - point_at(pixel - vec2(0, 1));
+    let across = select(left, right, abs(right.z) < abs(left.z));
+    let along = select(up, down, abs(down.z) < abs(up.z));
+    let normal = normalize(cross(along, across));
+    let reach = clamp(CONTACT_REACH * view.clip_from_view[1][1] * 0.5 * view.viewport.w / view_depth, 4.0, 90.0);
+    var closed = 0.0;
+    for (var k = 0u; k < CONTACT_TAPS; k++) {
+        let out = (f32(k) + 0.5) / f32(CONTACT_TAPS);
+        let angle = (f32(k) * 2.39996 + turn * 6.2831853);
+        let there = point_at(pixel + vec2<i32>(vec2(cos(angle), sin(angle)) * reach * out)) - here;
+        let square = dot(there, there);
+        let near = max(CONTACT_REACH * CONTACT_REACH - square, 0.0);
+        closed += near * near * near * max((dot(there, normal) - 0.03 - 0.002 * view_depth) / (square + 0.02), 0.0);
+    }
+    let r2 = CONTACT_REACH * CONTACT_REACH;
+    let shade = 1.0 - exp(-closed * 2.2 / (r2 * r2 * r2 * f32(CONTACT_TAPS)) * CONTACT_REACH);
+    return 1.0 - min(shade * strength, 1.0) * CONTACT_MOST * fade;
 }
 
 struct Marched {
@@ -363,7 +422,8 @@ fn march(in: FullscreenVertexOutput) -> Marched {
     // Rays through cloud are found again next frame where the cloud was; the rest where
     // they ended (the sky's, far away, only by the turn of the view).
     let source = select(min(ray.distance, SKY), cloud.source, cloud.through < 0.97);
-    return Marched(vec4(light, near.through * cloud.through), vec2(ray.view_depth, source));
+    let shade = contact(vec2<i32>(in.position.xy) * 2, ray.view_depth, a.fog_shape.w, interleaved_gradient_noise(in.position.xy + 31.0, frame % 64u));
+    return Marched(vec4(light, near.through * cloud.through * shade), vec2(ray.view_depth, source));
 }
 
 #else

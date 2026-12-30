@@ -67,6 +67,9 @@ pub struct ShaderPack {
     /// How strongly corners and the bases of walls darken the sky light (an exponent of
     /// the voxel ambient occlusion).
     pub ambient_occlusion: f32,
+    /// How strongly the ground darkens under and beside whatever stands on it (creatures,
+    /// plants, blocks), read from the depth on screen; 0 turns it off.
+    pub contact_shade: f32,
     /// How brightly sunlit leaves and plants glow, most when seen against the sun.
     pub subsurface: f32,
     /// How dark the shadows of passing clouds are on the land (0 none, 1 no direct sun).
@@ -146,6 +149,7 @@ impl Default for ShaderPack {
             shadow_softness: 0.015,
             sky_falloff: 2.2,
             ambient_occlusion: 1.0,
+            contact_shade: 0.0,
             subsurface: 0.0,
             cloud_shadows: 0.6,
             glow: 1.0,
