@@ -833,4 +833,24 @@ mod tests {
             assert_eq!(mote.color, [r, g, b, 255]);
         }
     }
+
+    /// What a player asked for shows before what merely happened: a reward taken, a quest, a
+    /// level, then what was discovered; and a find, unlike a new land, is the glittering one.
+    #[test]
+    fn moments_wait_in_order_of_weight() {
+        let looks = base();
+        let found = |page: Page| Moment::Found { page, name: "base:x".into(), title: "X".into() };
+        let mut stage = Stage::default();
+        for moment in [found(Page::Biomes), Moment::Level(SkillId(1), 2), Moment::Quest("base:a".into()), Moment::Reward("base:a".into())] {
+            stage.ask(moment);
+        }
+        let order: Vec<Moment> = stage.waiting.iter().cloned().collect();
+        assert_eq!(order, [Moment::Reward("base:a".into()), Moment::Quest("base:a".into()), Moment::Level(SkillId(1), 2), found(Page::Biomes)]);
+        assert_eq!((looks.look(&found(Page::Discoveries)), looks.look(&found(Page::Biomes))), (&looks.find, &looks.discovery));
+        assert!(looks.discoveries.contains(&Page::Places) && !looks.discoveries.contains(&Page::Plants));
+        // Only what was waiting to be claimed counts as claimed.
+        let state = |done, claimed| vec![QuestState { name: "base:a".into(), done, claimed, tasks: Vec::new() }];
+        assert_eq!(claimed(&state(true, false), &state(true, true)), ["base:a"]);
+        assert!(claimed(&state(false, false), &state(true, true)).is_empty() && claimed(&[], &state(true, true)).is_empty());
+    }
 }

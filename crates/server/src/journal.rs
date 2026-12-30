@@ -174,4 +174,32 @@ mod tests {
         assert_eq!(xp(&server), once, "a sample over no seam taught prospecting");
         assert!(server.players[&1].tallies.keys().filter(|k| k.starts_with("prospected:")).count() == 1);
     }
+
+    /// Walking into a town puts it in the journal once, by its place in the world, and
+    /// teaches a little; the land a player wakes in teaches nothing, a second one does.
+    #[test]
+    fn a_town_walked_into_and_a_second_land_are_found_once_and_teach() {
+        use voxmar_engine::journal::Page;
+        let mut server = crate::test_server();
+        let (_client, connection) = voxmar_protocol::local_pair();
+        let mut player = crate::player::Player::new(1, connection, server.spawn, 2, server.tick, server.survival.max_health, &server.config.limits);
+        player.joined = true;
+        server.players.insert(1, player);
+        let hunter = server.content.skills.id("core:hunter").unwrap();
+        let xp = |server: &crate::Server| server.players[&1].skills.xp(hunter);
+        let start = xp(&server);
+        server.discover(1, Page::Biomes, "base:plains", 0);
+        assert_eq!(xp(&server), start, "waking somewhere taught something");
+        server.discover(1, Page::Biomes, "base:forest", 0);
+        server.discover(1, Page::Biomes, "base:forest", 0);
+        let land = xp(&server) - start;
+        assert_eq!(land, (server.content.journal.pays(Page::Biomes).unwrap().1 * 10.0) as u32, "a new land, once");
+        let town = server.overworld.nearest_settlement(voxmar_engine::glam::IVec2::ZERO, 3000, |_| true).expect("a town within 3 km");
+        server.players.get_mut(&1).unwrap().position = town.centre.as_vec3() + voxmar_engine::glam::Vec3::Y;
+        server.tick = 20 * voxmar_protocol::TICKS_PER_SECOND as u64;
+        server.look_around();
+        server.look_around();
+        let journal = &server.players[&1].journal;
+        assert_eq!((journal.found(Page::Places), journal.get(Page::Places, &format!("settlement:{}", town.id)).is_some()), (1, true));
+    }
 }

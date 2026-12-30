@@ -20,7 +20,7 @@ pub struct HandInPlugin;
 impl Plugin for HandInPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PostStartup, spawn)
-            .add_systems(Update, (hand_in, show).chain().run_if(in_state(Screen::InGame)))
+            .add_systems(Update, (hand_in, show).chain().after(crate::interact::InteractSystems).run_if(in_state(Screen::InGame)))
             .add_systems(OnExit(Screen::InGame), |mut line: Query<&mut Visibility, With<Waiting>>| {
                 for mut shown in &mut line {
                     shown.set_if_neq(Visibility::Hidden);

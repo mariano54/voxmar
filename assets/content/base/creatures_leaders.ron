@@ -43,10 +43,10 @@
             // then it gores up close and, given room, paws the ground and charges: Old
             // Tusk's own trick, slower and shorter, for a first lesson in it. Step aside, or
             // stand before a tree.
-            name: "bristleback", title: "Bristleback", level: 8, health: 22, rarity: Rare, flees_below: 0.0, weak: Some(Stab),
+            name: "bristleback", title: "Bristleback", level: 8, health: 28, rarity: Rare, flees_below: 0.0, weak: Some(Stab),
             attack: (windup: 0.55, recovery: 0.6, damage: (1, 3), reach: 1.0, every: 1.6, lunge: 1.0, style: Stab, pace: Walk),
             moves: [
-                (name: "charge", least: 3.0, attack: (windup: 1.1, recovery: 1.0, damage: (2, 4), reach: 10.0, every: 4.0, lunge: 0.0, style: Crush, heavy: true, pace: Walk, charge: (speed: 8.0, distance: 13.0, stun: 3.0)), tell: (crouch: 1.0, nod: 0.4)),
+                (name: "charge", least: 3.0, attack: (windup: 1.1, recovery: 1.0, damage: (3, 6), reach: 10.0, every: 4.0, lunge: 0.0, style: Crush, heavy: true, pace: Walk, charge: (speed: 8.0, distance: 13.0, stun: 3.0)), tell: (crouch: 1.0, nod: 0.4)),
                 (name: "gore", attack: (windup: 0.55, recovery: 0.6, damage: (1, 3), reach: 1.0, every: 1.6, lunge: 1.0, style: Stab, pace: Walk), tell: (nod: 0.8)),
             ],
             defence: 7,
@@ -71,11 +71,11 @@
             // At the head of a nest. Quick bites up close (guard them); kept away from, it
             // rears and spits, weak and slow to come: close in. Now and then it rears right
             // over you and comes down: step back.
-            name: "brood_crawler", title: "Brood crawler", kind: Monster, level: 11, health: 20, rarity: Rare, weak: Some(Crush),
-            attack: (windup: 0.45, recovery: 0.5, damage: (1, 3), reach: 1.1, every: 1.3, style: Stab, lunge: 1.2),
+            name: "brood_crawler", title: "Brood crawler", kind: Monster, level: 11, health: 27, rarity: Rare, weak: Some(Crush),
+            attack: (windup: 0.45, recovery: 0.5, damage: (2, 3), reach: 1.1, every: 1.3, style: Stab, lunge: 1.2),
             moves: [
-                (name: "slam", attack: (windup: 1.1, recovery: 1.3, damage: (3, 6), reach: 1.6, every: 3.2, lunge: 0.4, style: Crush, heavy: true, pace: Walk), tell: (rear: 1.0)),
-                (name: "bite", attack: (windup: 0.45, recovery: 0.5, damage: (1, 3), reach: 1.1, every: 1.3, style: Stab, lunge: 1.2), tell: (nod: 0.6)),
+                (name: "slam", attack: (windup: 1.1, recovery: 1.3, damage: (4, 7), reach: 1.6, every: 3.2, lunge: 0.4, style: Crush, heavy: true, pace: Walk), tell: (rear: 1.0)),
+                (name: "bite", attack: (windup: 0.45, recovery: 0.5, damage: (2, 3), reach: 1.1, every: 1.3, style: Stab, lunge: 1.2), tell: (nod: 0.6)),
                 (name: "spit", least: 3.5, attack: (windup: 0.9, recovery: 0.9, damage: (1, 2), reach: 9.0, every: 3.0, lunge: 0.0, style: Ranged, pace: Walk), tell: (rear: 0.5, crouch: 0.3)),
             ],
             defence: 5,
@@ -96,11 +96,11 @@
         (
             // A tall one among the shamblers, still in the rags of a watch it kept. Slow: a
             // backhand to guard, and both arms raised overhead for a blow to walk away from.
-            name: "hollow_warden", title: "Hollow warden", kind: Monster, supernatural: true, level: 10, health: 24, rarity: Rare, weak: Some(Slash),
-            attack: (windup: 0.6, recovery: 0.6, damage: (1, 4), reach: 1.2, every: 1.6, style: Crush, pace: Walk),
+            name: "hollow_warden", title: "Hollow warden", kind: Monster, supernatural: true, level: 10, health: 32, rarity: Rare, weak: Some(Slash),
+            attack: (windup: 0.6, recovery: 0.6, damage: (2, 4), reach: 1.2, every: 1.6, style: Crush, pace: Walk),
             moves: [
-                (name: "overhead", attack: (windup: 1.2, recovery: 1.5, damage: (4, 7), reach: 1.6, every: 3.4, lunge: 0.6, style: Crush, heavy: true, pace: Walk), tell: (rear: 1.0)),
-                (name: "backhand", attack: (windup: 0.6, recovery: 0.6, damage: (1, 4), reach: 1.2, every: 1.6, style: Crush, pace: Walk), tell: (nod: 0.6)),
+                (name: "overhead", attack: (windup: 1.2, recovery: 1.5, damage: (5, 9), reach: 1.6, every: 3.4, lunge: 0.6, style: Crush, heavy: true, pace: Walk), tell: (rear: 1.0)),
+                (name: "backhand", attack: (windup: 0.6, recovery: 0.6, damage: (2, 4), reach: 1.2, every: 1.6, style: Crush, pace: Walk), tell: (nod: 0.6)),
             ],
             defence: 5,
             body: (

@@ -70,8 +70,8 @@ an axe of stone or better cut into a trunk brings down the tree over the cut: up
 with Steady hands, 40 with Practised, 80 with Copper (`fells` in effects.ron). The chop takes a
 quarter of a log's time more for each log that comes with it, so a six-log oak falls in about
 1.1 s where cutting it log by log took 4.5 s and a ladder. The logs go one a tick from the
-bottom, each dropping, wearing the axe and counting as if cut; then the leaves no other log
-holds up (within 4 blocks) come down 16 a tick, one in four shaken for a stick. Only trees: the
+bottom, each dropping, wearing the axe and counting as if cut; then the crown that was theirs
+(nearer a fallen log than any still standing) comes down 16 leaves a tick, one in four shaken for a stick. Only trees: the
 same wood, joined, with leaves the world grew on it. A log wall, a stump, a snag, a flint axe
 and a tree past the player's most are cut a block at a time. Client and server work it out
 alike, so the cracks keep the server's time.

@@ -22,8 +22,10 @@ const EACH: f32 = 0.25;
 const SPREAD: i32 = 6;
 /// Leaves that must touch the logs for them to be a tree.
 const LEAVES: usize = 4;
-/// How far leaves are held up from a log; further from every log, they come down with it.
+/// How far a log holds leaves up; further from every log, they come down.
 const HOLD: i32 = 4;
+/// How far under the cut a stump is followed.
+const MOST_STUMP: i32 = 8;
 /// Leaves that come down with one tree, at most.
 const MOST_LEAVES: usize = 400;
 
@@ -71,10 +73,22 @@ pub fn felled(ctx: &impl ActionContext, cut: IVec3) -> Vec<IVec3> {
     logs
 }
 
-/// The leaves that no log is left near enough to hold once `gone` (a tree's logs) are away:
-/// those joined to them within `HOLD`, lowest first.
+/// The leaves that come down once `gone` (a tree's logs, the one cut first) are away: those
+/// joined to them that were theirs, nearer a fallen log than any left standing, or that no
+/// log stands within `HOLD` of. Lowest first. The stump under the cut holds none up.
 pub fn unheld_leaves(ctx: &impl ActionContext, gone: &[IVec3]) -> Vec<IVec3> {
     let fallen: FxHashSet<IVec3> = gone.iter().copied().collect();
+    let is_log = |p: IVec3| ctx.block(p).is_some_and(|b| ctx.blocks().def(b).has_tag("log"));
+    let mut stump: FxHashSet<IVec3> = FxHashSet::default();
+    let mut under: Vec<IVec3> = gone.first().copied().into_iter().collect();
+    while let Some(at) = under.pop() {
+        for by in around().filter(|by| by.y <= 0) {
+            let to = at + by;
+            if !fallen.contains(&to) && gone[0].y - to.y <= MOST_STUMP && is_log(to) && stump.insert(to) {
+                under.push(to);
+            }
+        }
+    }
     let mut leaves: Vec<IVec3> = Vec::new();
     let mut seen: FxHashSet<IVec3> = fallen.clone();
     let mut edge: Vec<IVec3> = gone.to_vec();
@@ -96,12 +110,18 @@ pub fn unheld_leaves(ctx: &impl ActionContext, gone: &[IVec3]) -> Vec<IVec3> {
             break;
         }
     }
-    let log = |p: IVec3| !fallen.contains(&p) && ctx.block(p).is_some_and(|b| ctx.blocks().def(b).has_tag("log"));
     // The logs still standing about, once for all the leaves.
     let (Some(lo), Some(hi)) = (leaves.iter().copied().reduce(IVec3::min), leaves.iter().copied().reduce(IVec3::max)) else { return leaves };
     let (lo, hi) = (lo - HOLD, hi + HOLD);
-    let standing: Vec<IVec3> = (lo.y..=hi.y).flat_map(|y| (lo.z..=hi.z).flat_map(move |z| (lo.x..=hi.x).map(move |x| IVec3::new(x, y, z)))).filter(|&p| log(p)).collect();
-    leaves.retain(|&leaf| !standing.iter().any(|&log| (log - leaf).abs().max_element() <= HOLD));
+    let standing: Vec<IVec3> = (lo.y..=hi.y)
+        .flat_map(|y| (lo.z..=hi.z).flat_map(move |z| (lo.x..=hi.x).map(move |x| IVec3::new(x, y, z))))
+        .filter(|&p| !fallen.contains(&p) && !stump.contains(&p) && is_log(p))
+        .collect();
+    let away = |from: &[IVec3], leaf: IVec3| from.iter().map(|&log| (log - leaf).length_squared()).min().unwrap_or(i32::MAX);
+    leaves.retain(|&leaf| {
+        let held = away(&standing, leaf);
+        held > HOLD * HOLD || away(gone, leaf) < held
+    });
     leaves.sort_unstable_by_key(|p| (p.y, p.x, p.z));
     leaves
 }
@@ -202,12 +222,10 @@ mod tests {
         let mut wood = grove(&content);
         let logs = felled(&wood, IVec3::new(0, 1, 0));
         assert_eq!(logs, (2..6).map(|y| IVec3::new(0, y, 0)).collect::<Vec<_>>());
-        let gone: Vec<IVec3> = logs.iter().copied().chain([IVec3::new(0, 1, 0)]).collect();
+        let gone: Vec<IVec3> = [IVec3::new(0, 1, 0)].into_iter().chain(logs.iter().copied()).collect();
         let leaves = unheld_leaves(&wood, &gone);
-        // The stump two blocks under the crown's lowest leaves still holds those near it.
-        assert!(!leaves.is_empty() && leaves.iter().all(|p| p.x < 5 && p.y >= 5), "{leaves:?}");
-        let base: Vec<IVec3> = (0..6).map(|y| IVec3::new(0, y, 0)).collect();
-        assert_eq!(unheld_leaves(&wood, &base).len(), 4 * 25 - 2, "the whole crown of a tree cut at its foot");
+        assert_eq!(leaves.len(), 4 * 25 - 2, "the whole crown, the stump left under it holding none: {leaves:?}");
+        assert!(leaves.iter().all(|p| p.x < 5), "the next tree's crown came too");
         // It takes longer than a log and far less than the logs one by one.
         let mine = content.actions.get(content.actions.id("core:mine").unwrap()).unwrap();
         let time = |wood: &Wood| mine.seconds(wood, ActionTarget::Block { block: IVec3::ZERO, face: Face::PosX });
