@@ -3,7 +3,7 @@
 //! (nothing from Minecraft is shipped or needed), and our own default pack, which draws
 //! everything the game uses. Whatever no pack provides gets a simple generated placeholder.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use voxmar_texgen::{Image, Library, Manifest};
 
 use crate::settings::TextureOrder;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Rgba {
     pub width: u32,
     pub height: u32,
@@ -94,6 +94,12 @@ impl Rgba {
             })
             .collect();
         Rgba { width: self.width, height: self.height, pixels }
+    }
+
+    /// The square of `side` texels with its corner at (`x`, `y`).
+    fn part(&self, x: u32, y: u32, side: u32) -> Rgba {
+        let pixels = (y..y + side).flat_map(|row| &self.pixels[((row * self.width + x) * 4) as usize..][..side as usize * 4]).copied().collect();
+        Rgba { width: side, height: side, pixels }
     }
 
     fn square(&self, size: u32) -> Rgba {
@@ -181,6 +187,7 @@ impl Files {
 /// A pack's list of other drawings of its textures: a map from a texture's path to the
 /// paths of its alternates, `{"block/stone": ["block/stone_2", "block/stone_3"]}`.
 const VARIANTS_FILE: &str = "variants.ron";
+const SHEETS_FILE: &str = "sheets.ron";
 
 /// One texture pack: a folder, zip or jar with images at `textures/<path>.png` (our
 /// layout) or `assets/minecraft/textures/<path>.png` (Minecraft's, so its client jar and
@@ -200,6 +207,8 @@ struct Pack {
     resolution: u32,
     /// Other drawings of its textures, from `variants.ron` (see [`Source::block_variants`]).
     variants: HashMap<String, Vec<String>>,
+    /// Its drawings larger than a block, from `sheets.ron` (see [`Source::block_sheets`]).
+    sheets: HashMap<String, Sheet>,
     /// How things are held in the hand, from `held.ron` (see `held`), over those of the packs
     /// it builds on.
     held: Option<crate::held::Book>,
@@ -208,6 +217,30 @@ struct Pack {
     /// Whether the game ships it (our default pack and Voxmar HD), which a test holds to
     /// opaque faces with no clear texel at all (see [`see_through_warnings`]).
     shipped: bool,
+}
+
+/// A drawing several blocks across and down, in a pack's `sheets.ron` under the texture
+/// whose blocks show it.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Sheet {
+    texture: String,
+    /// How many blocks across and down it is.
+    blocks: u32,
+}
+
+/// Reads one of a pack's tables by texture name from each folder it is built of, a pack's own
+/// entries over those of the packs it builds on.
+fn table<T: serde::de::DeserializeOwned>(name: &str, files: &mut [Files], file: &str) -> HashMap<String, T> {
+    let mut table = HashMap::new();
+    for layer in files.iter_mut().rev() {
+        let Some(bytes) = layer.read(file) else { continue };
+        match std::str::from_utf8(&bytes).map_err(|e| e.to_string()).and_then(|s| ron::from_str::<HashMap<String, T>>(s).map_err(|e| e.to_string())) {
+            Ok(more) => table.extend(more),
+            Err(e) => bevy::log::warn!("texture pack {name}: {file}: {e}; leaving it out"),
+        }
+    }
+    table
 }
 
 impl Pack {
@@ -223,16 +256,9 @@ impl Pack {
             bevy::log::warn!("texture pack {name}: {e}; leaving that book out");
         }
         files.reverse();
-        // A pack's own variants win over those of the packs it builds on.
-        let mut variants = HashMap::new();
-        for layer in files.iter_mut().rev() {
-            let Some(bytes) = layer.read(VARIANTS_FILE) else { continue };
-            match std::str::from_utf8(&bytes).map_err(|e| e.to_string()).and_then(|s| ron::from_str::<HashMap<String, Vec<String>>>(s).map_err(|e| e.to_string())) {
-                Ok(more) => variants.extend(more),
-                Err(e) => bevy::log::warn!("texture pack {name}: {VARIANTS_FILE}: {e}; leaving it out"),
-            }
-        }
-        // So do its own poses of the hand over those of the packs it builds on.
+        let variants = table(&name, &mut files, VARIANTS_FILE);
+        let sheets = table(&name, &mut files, SHEETS_FILE);
+        // A pack's own poses of the hand win over those of the packs it builds on.
         let mut held: Option<crate::held::Book> = None;
         for layer in files.iter_mut().rev() {
             let Some(bytes) = layer.read(crate::held::FILE) else { continue };
@@ -242,7 +268,7 @@ impl Pack {
             }
         }
         let resolution = manifest.as_ref().map_or(0, |m| m.resolution);
-        Ok(Self { name: manifest.map_or(name, |m| m.name), files, recipes, resolution, variants, held, served: 0, shipped: false })
+        Ok(Self { name: manifest.map_or(name, |m| m.name), files, recipes, resolution, variants, sheets, held, served: 0, shipped: false })
     }
 
     /// Whether the pack has `<path>.png`, as an image or a recipe.
@@ -265,8 +291,13 @@ impl Pack {
     }
 
     fn read(&mut self, path: &str) -> Option<Rgba> {
+        self.read_across(path, 1)
+    }
+
+    /// [`Self::read`] for an image `blocks` blocks across.
+    fn read_across(&mut self, path: &str, blocks: u32) -> Option<Rgba> {
         // Blocks and items only: interface sprites are laid out texel for texel.
-        let resolution = if path.starts_with("block/") || path.starts_with("item/") { self.resolution } else { 0 };
+        let resolution = if path.starts_with("block/") || path.starts_with("item/") { self.resolution * blocks } else { 0 };
         let image = ["textures", "assets/minecraft/textures"]
             .iter()
             .find_map(|root| self.files.iter_mut().find_map(|files| files.read(&format!("{root}/{path}.png"))))
@@ -477,6 +508,41 @@ impl Source {
                     }
                 }
                 alternates
+            })
+            .collect()
+    }
+
+    /// The drawings larger than a block the packs give block textures in `sheets.ron`, by the
+    /// texture's name: how many blocks across, and its blocks row by row, `size`×`size` each.
+    /// Only the pack that serves a texture can give it one, so they match.
+    pub fn block_sheets(&mut self, refs: &[TextureRef], size: u32) -> HashMap<String, (u32, Vec<Rgba>)> {
+        let names: HashSet<&String> = refs.iter().filter(|r| r.under.is_none()).map(|r| &r.name).collect();
+        let mut sheets = HashMap::new();
+        for name in names {
+            let path = format!("block/{name}");
+            let Some(pack) = self.packs.iter_mut().find(|pack| pack.contains(&path)) else { continue };
+            let Some(Sheet { texture, blocks }) = pack.sheets.get(&path).cloned() else { continue };
+            let blocks = blocks.clamp(2, 8);
+            match pack.read_across(&texture, blocks) {
+                Some(image) if image.width == image.height && image.width % blocks == 0 => {
+                    let side = image.width / blocks;
+                    let pieces = (0..blocks * blocks).map(|i| image.part(i % blocks * side, i / blocks * side, side).square(size)).collect();
+                    sheets.insert(name.clone(), (blocks, pieces));
+                }
+                Some(_) => bevy::log::warn!("texture pack {}: {texture}, the sheet of {path}, is not {blocks} blocks square", pack.name),
+                None => bevy::log::warn!("texture pack {}: {texture}, the sheet of {path}, not found", pack.name),
+            }
+        }
+        sheets
+    }
+
+    /// The ore alone of each reference drawn over a rock, `size`×`size`, for a rock that
+    /// shows a sheet: the ore then goes over the rock's own piece of it.
+    pub fn ores(&mut self, refs: &[TextureRef], size: u32) -> Vec<Option<Rgba>> {
+        refs.iter()
+            .map(|r| {
+                r.under.as_ref()?;
+                self.read(&format!("block/{}", r.name)).map(|ore| ore.square(size))
             })
             .collect()
     }
@@ -861,54 +927,50 @@ mod tests {
         assert!(warnings(("Voxmar HD", true)).is_empty());
     }
 
-    /// Every block texture and item icon the content uses resolves to art in the Voxmar HD
-    /// look: the pack's own 32×32 art, or the default pack's (or a mod pack's) drawn as the
-    /// game draws it. Only a name that no pack draws, which would show a placeholder in
-    /// every look, fails here; a block landed with default art alone passes and joins the
-    /// pack's queue: the names still on the fallback are written, one per line, to
-    /// `target/voxmar-hd-pending.txt`, so Voxmar HD never holds up anyone's landing.
+    /// Voxmar HD is the default pack drawn twice as fine, with drawings of its own where
+    /// that is worth it: between them they draw every texture a block or an icon names.
     #[test]
     fn voxmar_hd_resolves_every_texture() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("repository root");
-        let assets = root.join("assets");
-        let content = voxmar_server::load_content(&assets).expect("content");
-        let packs = assets.join("packs");
+        let packs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs");
+        let content = voxmar_server::load_content(&packs.join("..")).expect("content");
         let mut hd = Pack::open(&packs.join(HD_PACK)).expect("Voxmar HD opens");
         assert_eq!(hd.name, "Voxmar HD");
-        // What the default pack alone would draw at the pack's resolution: textures that
-        // come out the same are fallbacks, not yet redrawn for Voxmar HD.
-        let default = Library::load(&packs.join("default")).expect("default pack");
-        let mut addons: Vec<Pack> = std::fs::read_dir(&packs)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.is_dir() && !path.join(Manifest::FILE).exists() && path.file_name() != Some("default".as_ref()))
-            .filter_map(|path| Pack::open(&path).ok())
-            .collect();
+        let mut bundled = Source::bundled(&packs);
         let blocks = &content.blocks;
         let icons = (0..blocks.len()).filter_map(|i| blocks.def(voxmar_engine::block::BlockId(i as u16)).icon.clone()).map(|name| format!("item/{name}"));
         let mut names: Vec<String> = blocks.textures().iter().map(|r| format!("block/{}", r.name)).chain(icons).collect();
         names.sort();
         names.dedup();
-        let (mut missing, mut pending) = (Vec::new(), Vec::new());
-        for name in &names {
-            match hd.read(name) {
-                Some(texture) => {
-                    let fallback = default.render_at_least(name, hd.resolution).and_then(Result::ok);
-                    if fallback.is_some_and(|f| f.pixels == texture.pixels) {
-                        pending.push(name.clone());
-                    }
-                }
-                None if addons.iter_mut().any(|pack| pack.read(name).is_some()) => pending.push(name.clone()),
-                None => missing.push(name.clone()),
-            }
-        }
-        let list = root.join("target/voxmar-hd-pending.txt");
-        if std::fs::create_dir_all(root.join("target")).is_ok() {
-            let _ = std::fs::write(&list, pending.iter().map(|n| format!("{n}\n")).collect::<String>());
-        }
-        println!("Voxmar HD: {} of {} textures drawn for it, {} on the default fallback (listed in {})", names.len() - pending.len() - missing.len(), names.len(), pending.len(), list.display());
+        let missing: Vec<&String> = names.iter().filter(|name| hd.read(name).or_else(|| bundled.read(name)).is_none()).collect();
         assert!(missing.is_empty(), "no pack draws {} texture names, so they show placeholders in every look: {missing:?}", missing.len());
+    }
+
+    /// Every block texture, its frames, its other drawings and the pieces of its sheet are
+    /// layers of one texture array, which most graphics cards let have 2048.
+    #[test]
+    fn the_packs_fit_a_texture_array() {
+        let packs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs");
+        let content = voxmar_server::load_content(&packs.join("..")).expect("content");
+        let refs = content.blocks.textures();
+        for pack in ["default", HD_PACK] {
+            let mut source = Source { packs: vec![Pack::open(&packs.join(pack)).expect("the pack opens")] };
+            let (size, textures, animations) = source.block_textures(refs);
+            let frames: usize = animations.iter().flatten().map(|a| a.frames.len()).sum();
+            let sheets = source.block_sheets(refs, size);
+            assert!(sheets.contains_key("stone"), "{pack}: stone has a sheet");
+            assert!(sheets.values().all(|(blocks, pieces)| pieces.len() as u32 == blocks * blocks && pieces.iter().all(|p| p.width == size)));
+            let pieces: usize = sheets.values().map(|(_, pieces)| pieces.len()).sum();
+            let mut ores: Vec<Rgba> = Vec::new();
+            for ore in source.ores(refs, size).into_iter().flatten() {
+                if !ores.contains(&ore) {
+                    ores.push(ore);
+                }
+            }
+            let others: usize = refs.iter().zip(source.block_variants(refs, size)).filter(|(r, _)| !sheets.contains_key(&r.name)).map(|(_, drawings)| drawings.len()).sum();
+            // The empty hand's few pieces and room for a mod.
+            let layers = textures.len() + frames + pieces + ores.len() + others + 16;
+            println!("{pack}: {layers} layers ({} textures, {frames} frames, {pieces} sheet pieces, {} ores, {others} other drawings)", textures.len(), ores.len());
+            assert!(layers <= 2048, "{pack}: {layers} texture layers");
+        }
     }
 }

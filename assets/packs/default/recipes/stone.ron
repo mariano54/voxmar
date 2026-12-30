@@ -35,7 +35,7 @@
             // left and turning into shade below.
             "block/cobbled_{name}": (palettes: {"main": "{name}"}, layers: [
                 Paint(palette: "main", base: 0.62, shade: [
-                    Cells(count: (3, 3), jitter: 0.75, value: 0.26, edge: -0.85, bevel: 0.36, lip: 0.15, round: 0.16, warp: 1.0, straddle: true),
+                    Cells(count: (3, 3), jitter: 0.75, value: 0.2, edge: -0.62, bevel: 0.3, lip: 0.04, round: 0.18, warp: 1.0, straddle: true),
                     Noise(cells: (8, 8), amount: 0.12),
                 ], clean: true),
             ]),
@@ -105,10 +105,12 @@
         (template: "stone", name: "travertine"),
     ],
     textures: {
-        // The rock seen most, so the quietest: torchlight makes much of little.
-        "block/stone": (seed: 61, palettes: {"main": ["#707177", "#7a7b7f", "#838487", "#8b8b8d", "#939291", "#9b9997"]}, layers: [
-            Paint(palette: "main", base: 0.52, shade: [Noise(cells: (4, 8), octaves: 2, gain: 0.6, amount: 0.32)], clean: true),
-            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["llll.", ".dddd"], [".lll", "ddd."], ["lll", ".dd"], ["ddd"], ["ll", "dd"], ["kd"], ["d"]], count: 12, spacing: 3.2),
+        // The rock seen most, so the quietest: broad worn faces a shade apart, a hairline crack.
+        // Torchlight makes much of little, so nothing small and light.
+        "block/stone": (seed: 61, palettes: {"main": ["#73747a", "#7c7d81", "#848588", "#8c8c8e", "#949392", "#9c9a97"]}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (3, 3), octaves: 1, amount: 0.22)], clean: true),
+            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["..dddddd.", ".dddddddd", "dddddddd.", ".ddddd..."], [".lllll..", "llllllll", ".lllllll", "...lll.."], ["..dddd", ".ddddd", "ddddd.", ".ddd.."], ["...llll", ".llllll", "lllll..", ".ll...."], ["ddd..", "dddd.", ".dddd", "..dd."], [".lll.", "lllll", ".llll"]], count: 7, spacing: 4.6),
+            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["d....", ".dd..", "...dd", "....d"], ["..d", ".d.", "dd."], ["dd...", "..ddd"]], count: 2, spacing: 6.0, margin: 2),
         ]),
         "block/cobblestone": (seed: 120, base: "block/cobbled_andesite", palettes: {"main": "stone"}),
         "block/mossy_stone_bricks": (base: "block/stone_bricks", palettes: {"moss": "moss_overlay"}, layers: [

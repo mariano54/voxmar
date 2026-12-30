@@ -1029,6 +1029,12 @@ and they are lit from one side, so a texture with other drawings is neither turn
 mirrored. Our packs draw the ground, rock, wood and leaves this way; leaves' shadows use the
 first drawing's holes for all.
 
+Ground and rock take a drawing several blocks across instead (`sheets.ron`): its blocks are
+layers of the array like any other, and the shader picks a face's piece from the block's place
+along the face (`variant_layer`), each plane of blocks set off from the next so parallel walls
+differ. An ore in such a rock shows the rock's own piece with the ore drawn over it as an
+overlay, so no square shows round it. It costs what random drawings do.
+
 An ore names the block it lies in (`host: "stone"`): each of its faces is the host's
 texture with its own drawn over it by alpha, composed as the textures load, from
 whichever pack draws the host (`TextureRef::under`, `Rgba::over` in textures.rs). So the

@@ -478,11 +478,14 @@ pub struct LayerInfo {
 }
 
 /// A layer's other drawings: `count` layers from `first`, one of which, or the layer
-/// itself, each block face shows, picked by its position.
+/// itself, each block face shows, picked by its position at random; or, with `across`, the
+/// blocks of one drawing that many blocks wide, row by row, laid out over the world so the
+/// drawing runs on from block to block (never the layer itself).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Variants {
     pub first: u16,
     pub count: u8,
+    pub across: u8,
 }
 
 /// An animated layer's other frames: `frames - 1` layers from `first`, each shown for
@@ -509,7 +512,8 @@ const THROUGH: u8 = 128;
 /// shader adds the glow to the texels bright enough to be the glowing part (see
 /// voxel.wgsl). The second, read only for a layer that animates or has other drawings:
 /// red and green its second frame's (or first other drawing's) layer, blue how many frames
-/// (or drawings, itself included), alpha the twentieths of a second each frame shows.
+/// (or drawings, itself included), alpha the twentieths of a second each frame shows, or
+/// how many blocks across a drawing larger than a block is (1 for drawings picked at random).
 fn layer_table(layers: &[LayerInfo]) -> Image {
     let first = layers.iter().flat_map(|layer| {
         let (overlay, tint) = layer.overlay.map_or((0, 0), |(overlay, tint)| (overlay + 1, tint as u8));
@@ -526,6 +530,7 @@ fn layer_table(layers: &[LayerInfo]) -> Image {
     let second = layers.iter().flat_map(|layer| {
         let (first, count, ticks) = match (layer.animation, layer.variants) {
             (Some(animation), _) => (animation.first, animation.frames, animation.ticks),
+            (None, Some(sheet)) if sheet.across > 1 => (sheet.first, sheet.count, sheet.across),
             (None, Some(variants)) => (variants.first, variants.count + 1, 1),
             (None, None) => (0, 0, 1),
         };
@@ -1013,7 +1018,8 @@ mod tests {
                 variants: None,
                 through: false,
             },
-            LayerInfo { variants: Some(Variants { first: 900, count: 2 }), through: true, ..default() },
+            LayerInfo { variants: Some(Variants { first: 900, count: 2, across: 0 }), through: true, ..default() },
+            LayerInfo { variants: Some(Variants { first: 902, count: 16, across: 4 }), ..default() },
         ];
         let table = layer_table(&layers);
         let data = table.data.unwrap();
@@ -1022,9 +1028,12 @@ mod tests {
         // A window: no glow of its own, but by the light through it.
         assert_eq!(data[8..12], [0, 0, VARIED, THROUGH]);
         // The second row: where the frames or drawings are, how many, and for how long.
-        assert_eq!(data[12..16], [0, 0, 0, 1]);
-        assert_eq!(data[16..20], [188, 2, 4, 3]);
-        assert_eq!(data[20..24], [132, 3, 3, 1]);
+        assert_eq!(data[12..16], [0, 0, VARIED, 0]);
+        assert_eq!(data[16..20], [0, 0, 0, 1]);
+        assert_eq!(data[20..24], [188, 2, 4, 3]);
+        assert_eq!(data[24..28], [132, 3, 3, 1]);
+        // A drawing four blocks across has all its pieces from the first.
+        assert_eq!(data[28..32], [134, 3, 16, 4]);
         assert!((Tint::Water as u8) < VARIED, "tints must fit under the variant, animation and variety bits");
     }
 

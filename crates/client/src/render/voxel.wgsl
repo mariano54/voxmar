@@ -800,11 +800,29 @@ fn animation_frame(layer: i32) -> i32 {
 }
 
 // The drawing of a layer with others (render/mod.rs, `layer_table`) the block at `cell`
-// shows: the layer itself or one of the others, by the block's position.
-fn variant_layer(layer: i32, cell: vec3<i32>) -> i32 {
+// shows on `face`: the layer itself or one of the others, by the block's position; or its
+// piece of a drawing several blocks across, laid as the face's texture coordinates run
+// (`face_uv`), each plane of blocks set off from the next so parallel walls differ.
+fn variant_layer(layer: i32, cell: vec3<i32>, face: u32) -> i32 {
     let variants = textureLoad(block_layers, vec2(layer, 1), 0);
     let first = u32(variants.r * 255.0 + 0.5) | (u32(variants.g * 255.0 + 0.5) << 8u);
     let count = max(u32(variants.b * 255.0 + 0.5), 1u);
+    let across = i32(variants.a * 255.0 + 0.5);
+    if across > 1 {
+        let back = -1 - cell;
+        var at: vec3<i32>;
+        switch face {
+            case 0u: { at = vec3(back.z, back.y, cell.x); }
+            case 1u: { at = vec3(cell.z, back.y, cell.x); }
+            case 2u: { at = vec3(cell.x, cell.z, cell.y); }
+            case 3u: { at = vec3(cell.x, back.z, cell.y); }
+            case 4u: { at = vec3(cell.x, back.y, cell.z); }
+            default: { at = vec3(back.x, back.y, cell.z); }
+        }
+        let size = vec2(across, i32(count) / across);
+        let piece = ((at.xy + at.z * vec2(1, 2)) % size + size) % size;
+        return i32(first) + piece.x + piece.y * across;
+    }
     // Bits the turn and mirror (`laid`) do not use, so the drawing does not follow them.
     let pick = (block_hash(cell) >> 8u) % count;
     return select(i32(first + pick) - 1, layer, pick == 0u);
@@ -831,7 +849,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
     if tint_byte >= VARIED {
         let cell = vec3<i32>(floor(in.world_position - NORMALS[in.face] * 0.5));
         if (tint_byte & VARIED) != 0u {
-            layer = variant_layer(layer, cell);
+            layer = variant_layer(layer, cell, in.face);
         }
         if tint_byte >= 64u {
             look = laid(in.uv, look.dx, look.dy, in.face, cell, (tint_byte & 64u) != 0u, (tint_byte & 128u) != 0u);
