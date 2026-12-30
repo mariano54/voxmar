@@ -43,33 +43,53 @@
             Paint(palette: "main", base: 0.55, shade: [Noise(cells: (3, 4), octaves: 2, amount: 0.3), Stripes(period: 4.0, width: 0.25, amount: 0.16), Stripes(period: 4.0, width: 0.25, amount: -0.24, phase: 3.0)], clean: true),
             Grid(legend: {'t': "thread:0"}, rows: ["................", "................", "................", "..t...t....t...t", "................", "................", "................", "t....t...t....t.", "................", "................", "................", "...t...t...t....", "................", "................", "................", ".t....t....t..t."]),
         ]),
-        // Sticks woven through stakes: dark gaps between the weave's rows, the stakes paler.
-        "block/wattle": (palettes: {"main": ["#43301e", "#5a4028", "#715234", "#886442", "#9e7850"]}, layers: [
-            Paint(palette: "main", base: 0.5, shade: [Stripes(period: 4.0, width: 0.25, amount: -0.6, warp: 0.5, phase: 0.0), Stripes(period: 8.0, width: 0.125, amount: 0.3, vertical: true, phase: 3.0), Noise(cells: (8, 8), amount: 0.3)], clean: true),
+        // Withies woven in and out of upright stakes: each rod lit where it passes in front,
+        // lost in shade where it goes behind.
+        "block/wattle": (palettes: {"main": ["#3a281c", "#573d29", "#735338", "#8e6a48", "#a9835b", "#c29c71"]}, layers: [
+            Grid(legend: {'0': "main:0", '1': "main:1", '2': "main:2", '3': "main:3", '4': "main:4", '5': "main:5"}, rows: [
+                "3455443101354310",
+                "2344332101243210",
+                "1112211012111100",
+                "0133210134554431",
+                "4133210123443321",
+                "3122210011222110",
+                "1000132101000132",
+                "4554431013545544",
+                "3443321012434433",
+                "1221110111122211",
+                "0132101345100132",
+                "4132101234410132",
+                "2122100112210122",
+                "4554310101345544",
+                "3443210101234433",
+                "0111132100011111",
+            ]),
         ]),
         // Clay and straw smoothed over wattle: pale, uneven, flecked with straw.
         "block/daub": (palettes: {"main": ["#a28e68", "#b6a17b", "#c8b48e", "#d7c5a0", "#e4d4b1"]}, layers: [
             Paint(palette: "main", base: 0.6, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.4), Speckle(chance: 0.08, amount: -0.3), Speckle(chance: 0.05, amount: 0.25, seed: 1)], clean: true),
         ]),
         // Daub in a dark timber frame with a brace across it.
-        "block/half_timber": (base: "block/daub", layers: [Grid(legend: {'d': "#4a3222", 'b': "#5a3e2a"}, rows: [
-                "dddddddddddddddd",
-                "dddddddddddddddd",
-                "dd..........bbdd",
-                "dd.........bbbdd",
-                "dd........bbb.dd",
-                "dd.......bbb..dd",
-                "dd......bbb...dd",
-                "dd.....bbb....dd",
-                "dd....bbb.....dd",
-                "dd...bbb......dd",
-                "dd..bbb.......dd",
-                "dd.bbb........dd",
-                "ddbbb.........dd",
-                "ddbb..........dd",
-                "dddddddddddddddd",
-                "dddddddddddddddd",
-            ])]),
+        "block/half_timber": (base: "block/daub", palettes: {"beam": ["#3a271d", "#523828", "#694935", "#7f5b43", "#957055"]}, layers: [
+            Grid(legend: {'0': "beam:0", '1': "beam:1", '2': "beam:2", '3': "beam:3", '4': "beam:4", 'd': "-1"}, rows: [
+                "4444344444434444",
+                "3233323332333232",
+                "42000000000dd143",
+                "331d.......14333",
+                "421d......143313",
+                "432d....1433103d",
+                "321d....143310d2",
+                "431d...143310d43",
+                "421d..143310d.32",
+                "331d.143310d..43",
+                "421d143310d...32",
+                "32d143310d....42",
+                "42143310d.....33",
+                "4433310ddddddd32",
+                "4344434444344443",
+                "1111111111111110",
+            ]),
+        ]),
         // Four staves round, their seams dark, grain running up them, darker towards the
         // edges where the barrel turns away. Its iron hoops are drawn where the barrel
         // shape's hoop boxes are (shaped.ron, block/barrel_side).
