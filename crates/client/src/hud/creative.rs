@@ -1,4 +1,5 @@
-//! Creative mode's catalogue: beside the inventory, every item in the game, a page at a
+//! The window beside the inventory's: what can be made from the pack (`makeable`), and
+//! creative mode's catalogue, every item in the game, a page at a
 //! time, sorted into tabs and found by typing any part of its name in English or Japanese
 //! (kanji, kana or the reading in kana). Click one to hold one more of it, right click to
 //! hold a stack, Shift-click to put a stack into the inventory; held, it goes anywhere a
@@ -8,7 +9,7 @@
 
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
-use bevy::ui::{RelativeCursorPosition, UiGlobalTransform};
+use bevy::ui::RelativeCursorPosition;
 use bevy::window::PrimaryWindow;
 use voxmar_engine::block::{BlockDef, BlockId, RenderKind};
 use voxmar_engine::inventory::MAX_STACK;
@@ -21,16 +22,17 @@ use crate::player::{LocalPlayer, UiState};
 use crate::session::Launch;
 use crate::ui::skin::{PX, Piece};
 use crate::ui::sound::Silent;
-use crate::ui::widgets::{BODY, Focused, HoverLight, MUTED, SOFT, TEXT, TextField, UiFont, shadowed, space, spawn_text_field, text};
+use crate::ui::widgets::{
+    BODY, ButtonStyle, Focused, GOLD, HoverLight, LARGE, MUTED, SOFT, TEXT, TextField, panel, shadowed, space, spawn_plate, spawn_text_field, text,
+};
 
 pub struct CreativePlugin;
 
 impl Plugin for CreativePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Catalogue>()
-            .add_systems(PostStartup, spawn)
             .add_systems(PreUpdate, hold_keys_while_typing.after(bevy::input::InputSystems))
-            .add_systems(Update, (index, start_search, show, lay_out, read_input, draw).chain().after(crate::ui::prune::PruneWakeSystems).run_if(in_state(Screen::InGame)));
+            .add_systems(Update, (index, start_search, show, lay_out, read_input, draw).chain().after(crate::ui::presence::PresenceSystems).run_if(in_state(Screen::InGame)));
     }
 }
 
@@ -43,9 +45,11 @@ pub enum Tab {
     Plants,
     Food,
     Items,
+    /// What can be made from the pack (`makeable`), as a survival player sees.
+    Make,
 }
 
-const TABS: [Tab; 5] = [Tab::All, Tab::Blocks, Tab::Plants, Tab::Food, Tab::Items];
+const TABS: [Tab; 6] = [Tab::All, Tab::Blocks, Tab::Plants, Tab::Food, Tab::Items, Tab::Make];
 
 impl Tab {
     /// The item a tab's button shows, if the content has it.
@@ -56,6 +60,7 @@ impl Tab {
             Tab::Plants => "base:poppy",
             Tab::Food => "base:bread",
             Tab::Items => "base:stick",
+            Tab::Make => "base:crafting_table",
         }
     }
 
@@ -66,6 +71,7 @@ impl Tab {
             Tab::Plants => "creative.tab.plants",
             Tab::Food => "creative.tab.food",
             Tab::Items => "creative.tab.items",
+            Tab::Make => "make.title",
         }
     }
 
@@ -130,6 +136,12 @@ impl Catalogue {
         (!self.entries.is_empty()).then(|| self.entries.iter().any(|entry| entry.item == item))
     }
 
+    /// Whether the panel shows what can be made rather than items: a survival player until
+    /// they type, a creative one on its tab.
+    fn making(&self) -> bool {
+        self.query.trim().is_empty() && (self.recipes || self.tab == Tab::Make)
+    }
+
     fn per_page(&self) -> usize {
         (self.columns * self.rows).max(1)
     }
@@ -145,13 +157,13 @@ impl Catalogue {
             return;
         }
         let terms: Vec<String> = fold(&self.query).split_whitespace().map(str::to_owned).collect();
-        let nothing_yet = self.recipes && terms.is_empty();
+        let nothing_yet = self.making();
         self.found = self
             .entries
             .iter()
             .filter(|_| !nothing_yet)
             .filter(|entry| entry.in_book || !self.recipes)
-            .filter(|entry| self.recipes || self.tab == Tab::All || entry.tab == self.tab)
+            .filter(|entry| self.recipes || self.tab == Tab::All || entry.tab == self.tab || self.tab == Tab::Make)
             .filter(|entry| terms.iter().all(|term| entry.words.contains(term.as_str())))
             .map(|entry| entry.item)
             .collect();
@@ -201,35 +213,52 @@ struct PageButton(i32);
 #[derive(Component)]
 struct PageText;
 
-fn spawn(mut commands: Commands, font: Res<UiFont>) {
-    let font = &font.0;
-    let panel = Node {
-        position_type: PositionType::Absolute,
-        right: Val::Px(space::OUTER),
-        top: Val::Px(space::OUTER),
-        bottom: Val::Px(space::OUTER),
-        flex_direction: FlexDirection::Column,
-        row_gap: Val::Px(space::GAP),
-        padding: UiRect::all(Val::Px(space::OUTER)),
-        ..default()
-    };
+/// What stands in the panel in place of the makeable list: the items found, their pages and
+/// the help.
+#[derive(Component)]
+struct Listing;
+/// The panel's title.
+#[derive(Component)]
+struct Title;
+
+/// The window beside the inventory's: what can be made from the pack, the search, and in
+/// creative mode every item there is, by kind.
+pub(super) fn spawn(root: &mut ChildSpawnerCommands, font: &Handle<Font>) {
+    let window = panel(0.0);
     // A click on it is a click on the inventory's screen, not one outside to throw with.
     let card = super::inventory::InventoryCard;
-    commands.spawn((CataloguePanel, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Catalogue), card, super::screens::UnderBar(space::OUTER), panel, Piece::Panel.image(), RelativeCursorPosition::default(), Visibility::Hidden, GlobalZIndex(2))).with_children(|panel| {
+    root.spawn((CataloguePanel, card, window, RelativeCursorPosition::default())).with_children(|panel| {
+        spawn_plate(panel, |plate| {
+            plate.spawn((Title, crate::lang::Localized("make.title"), shadowed(font, "", LARGE, GOLD), TightLine));
+        });
+        // Out of the window's flow, so a long list scrolls instead of standing the window (and
+        // the inventory's beside it) taller.
+        let inside = Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(space::OUTER),
+            right: Val::Px(space::OUTER),
+            top: Val::Px(space::OUTER + space::HAIR),
+            bottom: Val::Px(space::OUTER),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(space::GAP),
+            ..default()
+        };
+        panel.spawn(inside).with_children(|panel| {
         spawn_text_field(panel, font, "", "creative.search", 32, 0, false, SearchField);
-        panel.spawn((Node { column_gap: Val::Px(PX), ..default() }, TabRow)).with_children(|tabs| {
+        panel.spawn((Node { column_gap: Val::Px(PX), flex_shrink: 0.0, ..default() }, TabRow)).with_children(|tabs| {
             for tab in TABS {
                 let node = Node { width: Val::Px(SLOT), height: Val::Px(SLOT), flex_shrink: 0.0, ..default() };
-                tabs.spawn((Button, Silent, HoverLight, TabButton(tab), node, Piece::Well.image())).with_children(|cell| {
+                tabs.spawn((Button, Silent, HoverLight, TabButton(tab), node, Piece::Slot.image())).with_children(|cell| {
                     let inset = (SLOT - 16.0 * PX) / 2.0;
                     let icon = Node { position_type: PositionType::Absolute, left: Val::Px(inset), top: Val::Px(inset), width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), ..default() };
                     cell.spawn((icon, ImageNode::default(), TabIcon(tab)));
                 });
             }
         });
-        panel.spawn((shadowed(font, "", BODY, TEXT), TightLine, Shown));
+        super::makeable::spawn(panel, font);
+        panel.spawn((shadowed(font, "", BODY, TEXT), TightLine, Shown, Listing));
         let area = Node { flex_grow: 1.0, min_height: Val::Px(0.0), overflow: Overflow::clip(), ..default() };
-        panel.spawn((area, GridArea, RelativeCursorPosition::default())).with_children(|area| {
+        panel.spawn((area, GridArea, Listing, RelativeCursorPosition::default())).with_children(|area| {
             let cells = Node {
                 display: Display::Grid,
                 row_gap: Val::Px(PX),
@@ -239,10 +268,10 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
             };
             area.spawn((cells, Cells));
         });
-        panel.spawn(Node { align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, ..default() }).with_children(|pager| {
+        panel.spawn((Node { align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, flex_shrink: 0.0, ..default() }, Listing)).with_children(|pager| {
             for (step, arrow) in [(-1, "◂"), (1, "▸")] {
                 let node = Node { width: Val::Px(SLOT), height: Val::Px(SLOT), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() };
-                pager.spawn((Button, HoverLight, PageButton(step), node, Piece::Well.image())).with_children(|b| {
+                pager.spawn((Button, ButtonStyle::Secondary, PageButton(step), node, Piece::Button.image())).with_children(|b| {
                     b.spawn((shadowed(font, arrow, BODY, TEXT), TightLine));
                 });
                 if step < 0 {
@@ -250,9 +279,14 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
                 }
             }
         });
-        panel.spawn((text(font, "", BODY, MUTED), crate::lang::Localized("creative.hint"), Hint));
+        panel.spawn((text(font, "", BODY, MUTED), crate::lang::Localized("creative.hint"), Hint, Listing));
+        });
     });
 }
+
+/// How tall the window stands in creative mode, where it holds every item there is: past
+/// the inventory's, which else sets it.
+const TALL: f32 = 264.0 * PX;
 
 /// Reads every item's names once the game's content is there.
 fn index(launch: Res<Launch>, viewer: Res<super::recipes::RecipeViewer>, mut catalogue: ResMut<Catalogue>) {
@@ -302,67 +336,82 @@ fn start_search(
     commands.remove_resource::<StartSearch>();
 }
 
-/// Up beside the inventory in creative mode.
+/// What the panel holds for the player's mode and what they look for: every item in creative
+/// mode, else the search of recipes; and what can be made in place of either until they ask.
+/// With a store open there is no grid to lay a recipe in, so the panel steps aside for a
+/// player who cannot take items.
+#[allow(clippy::type_complexity)]
 fn show(
     mut commands: Commands,
     ui: Res<UiState>,
     player: Res<LocalPlayer>,
     mut catalogue: ResMut<Catalogue>,
-    mut panel: Query<&mut Visibility, (With<CataloguePanel>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>,
     search: Query<Entity, (With<SearchField>, With<Focused>)>,
-    mut tabs: Query<&mut Node, With<TabRow>>,
-    mut hint: Query<&mut crate::lang::Localized, With<Hint>>,
+    mut nodes: ParamSet<(
+        Query<&mut Node, With<CataloguePanel>>,
+        Query<&mut Node, With<TabRow>>,
+        Query<&mut Node, With<Listing>>,
+        Query<&mut Node, With<super::makeable::MakeSection>>,
+    )>,
+    mut hint: Query<&mut crate::lang::Localized, (With<Hint>, Without<Title>)>,
+    mut title: Query<&mut crate::lang::Localized, (With<Title>, Without<Hint>)>,
 ) {
-    // A player who cannot take items gets the recipe search.
     let recipes = !player.allow_flight;
     if catalogue.recipes != recipes {
         catalogue.recipes = recipes;
     }
-    if let Ok(mut node) = tabs.single_mut() {
-        let wanted = if recipes { Display::None } else { Display::Flex };
-        if node.display != wanted {
-            node.display = wanted;
+    let making = catalogue.making();
+    let shown = |node: &mut Node, shown: bool| {
+        let display = if shown { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
         }
-    }
+    };
+    nodes.p0().iter_mut().for_each(|mut node| {
+        shown(&mut node, !recipes || player.inventory.store.is_none());
+        let least = if recipes { Val::ZERO } else { Val::Px(TALL) };
+        if node.min_height != least {
+            node.min_height = least;
+        }
+    });
+    nodes.p1().iter_mut().for_each(|mut node| shown(&mut node, !recipes));
+    nodes.p2().iter_mut().for_each(|mut node| shown(&mut node, !making));
+    nodes.p3().iter_mut().for_each(|mut node| shown(&mut node, making));
+    let say = |words: &mut crate::lang::Localized, key: &'static str| {
+        if words.0 != key {
+            words.0 = key;
+        }
+    };
     if let Ok(mut hint) = hint.single_mut() {
-        let key = if recipes { "creative.hint.recipes" } else { "creative.hint" };
-        if hint.0 != key {
-            hint.0 = key;
-        }
+        say(&mut hint, if recipes { "creative.hint.recipes" } else { "creative.hint" });
     }
-    let open = ui.inventory_open && !ui.recipes_open;
-    if let Ok(mut visibility) = panel.single_mut() {
-        visibility.set_if_neq(if open { Visibility::Inherited } else { Visibility::Hidden });
+    if let Ok(mut title) = title.single_mut() {
+        say(&mut title, if making { "make.title" } else if recipes { "creative.title.recipes" } else { "creative.title" });
     }
-    if !open {
+    if !ui.inventory_open || ui.recipes_open {
         for field in &search {
             commands.entity(field).remove::<Focused>();
         }
     }
 }
 
-/// Sizes the panel to the room right of the inventory, and makes as many cells as fit.
+/// Sizes the panel to the room beside the inventory's window, and makes as many cells as fit.
 #[allow(clippy::too_many_arguments)]
 fn lay_out(
     mut commands: Commands,
+    ui: Res<UiState>,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<&Camera, With<Camera3d>>,
     scale: Res<UiScale>,
     images: Res<HudImages>,
     mut catalogue: ResMut<Catalogue>,
-    inventory: Query<(&UiGlobalTransform, &ComputedNode), (With<super::inventory::InventoryCard>, Without<CataloguePanel>)>,
-    mut panel: Query<(&mut Node, &Visibility), With<CataloguePanel>>,
+    mut panel: Query<&mut Node, With<CataloguePanel>>,
     area: Query<&ComputedNode, With<GridArea>>,
     mut cells: Query<(Entity, &mut Node), (With<Cells>, Without<CataloguePanel>)>,
 ) {
-    let Ok((mut node, visibility)) = panel.single_mut() else { return };
-    if *visibility == Visibility::Hidden {
-        return;
-    }
-    let (Some(view), Ok((place, card))) = (crate::ui::view_size(&windows, &cameras), inventory.single()) else { return };
-    let view = view / scale.0;
-    let right_of_card = (place.translation.x + card.size().x / 2.0) * card.inverse_scale_factor();
-    let room = view.x - right_of_card - 2.0 * space::OUTER;
+    let Ok(mut node) = panel.single_mut() else { return };
+    let Some(view) = crate::ui::view_size(&windows, &cameras).filter(|_| ui.inventory_open) else { return };
+    let room = view.x / scale.0 - super::inventory::CARD - space::SECTION - 2.0 * space::OUTER;
     let columns = (((room - 2.0 * space::OUTER + PX) / (SLOT + PX)).floor() as usize).clamp(1, 12);
     let width = columns as f32 * (SLOT + PX) - PX + 2.0 * space::OUTER;
     if node.width != Val::Px(width) {
@@ -371,7 +420,8 @@ fn lay_out(
     let Ok(area) = area.single() else { return };
     let height = area.size().y * area.inverse_scale_factor();
     let rows = (((height + PX) / (SLOT + PX)).floor() as usize).max(1);
-    if (columns, rows) == (catalogue.columns, catalogue.rows) {
+    // Laid out only while it shows: put away, it has no height to fill.
+    if catalogue.making() || height <= 0.0 || (columns, rows) == (catalogue.columns, catalogue.rows) {
         return;
     }
     catalogue.columns = columns;
@@ -381,7 +431,7 @@ fn lay_out(
     commands.entity(grid).despawn_children().with_children(|grid| {
         for i in 0..columns * rows {
             let node = Node { width: Val::Px(SLOT), height: Val::Px(SLOT), ..default() };
-            grid.spawn((Button, Silent, HoverLight, Cell(i), RelativeCursorPosition::default(), node, Piece::Well.image(), Visibility::Hidden)).with_children(|cell| {
+            grid.spawn((Button, Silent, HoverLight, Cell(i), RelativeCursorPosition::default(), node, Piece::Slot.image(), Visibility::Hidden)).with_children(|cell| {
                 let inset = (SLOT - 16.0 * PX) / 2.0;
                 let icon = Node { position_type: PositionType::Absolute, left: Val::Px(inset), top: Val::Px(inset), width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), ..default() };
                 cell.spawn((icon, ImageNode::new(images.icons.first().cloned().unwrap_or_default()), CellIcon));
@@ -401,7 +451,7 @@ fn read_input(
     mut catalogue: ResMut<Catalogue>,
     mut viewer: ResMut<super::recipes::RecipeViewer>,
     mut ui: ResMut<UiState>,
-    panel: Query<(&Visibility, &RelativeCursorPosition), With<CataloguePanel>>,
+    panel: Query<&RelativeCursorPosition, With<CataloguePanel>>,
     search: Query<(Entity, &TextField, &Interaction), With<SearchField>>,
     tabs: Query<(&TabButton, &Interaction), Changed<Interaction>>,
     pages: Query<(&PageButton, &Interaction), Changed<Interaction>>,
@@ -409,8 +459,8 @@ fn read_input(
     mut last_typed: Local<String>,
 ) {
     let scrolled: f32 = wheel.read().map(|event| if event.unit == MouseScrollUnit::Line { event.y } else { event.y / 32.0 }).sum();
-    let Ok((visibility, over_panel)) = panel.single() else { return };
-    if *visibility == Visibility::Hidden {
+    let Ok(over_panel) = panel.single() else { return };
+    if !ui.inventory_open || ui.recipes_open {
         catalogue.hovered = None;
         return;
     }
@@ -439,7 +489,7 @@ fn read_input(
             turn(page.0, &mut catalogue);
         }
     }
-    if scrolled.abs() >= 0.5 && over_panel.cursor_over() {
+    if scrolled.abs() >= 0.5 && over_panel.cursor_over() && !catalogue.making() {
         turn(if scrolled > 0.0 { -1 } else { 1 }, &mut catalogue);
     }
     catalogue.page = catalogue.page.min(pages_count - 1);
@@ -500,7 +550,7 @@ fn draw(
         }
     }
     for (tab, mut image) in &mut tab_wells {
-        let wanted = if tab.0 == catalogue.tab { Piece::WellFocus } else { Piece::Well }.image().image;
+        let wanted = if tab.0 == catalogue.tab { Piece::SlotFocus } else { Piece::Slot }.handle();
         if image.image != wanted {
             image.image = wanted;
         }

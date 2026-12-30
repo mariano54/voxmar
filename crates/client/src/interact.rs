@@ -899,21 +899,26 @@ fn hide_target_outline(mut outline: Query<&mut Transform, With<TargetOutline>>) 
 const OUTLINE_CLEAR: f32 = 1.3;
 
 /// The box drawn around the targeted `block` at `cell`, its centre and size: a plant's about
-/// as big as the plant, anything else's the whole cell. None for a plant right at the `eye`.
-fn outline_of(info: &BlockInfo, cell: IVec3, eye: Vec3) -> Option<(Vec3, Vec3)> {
+/// as big as the plant, a model's what its shape spans, anything else's the whole cell. None
+/// for a plant right at the `eye`.
+fn outline_of(registry: &BlockRegistry, block: BlockId, cell: IVec3, eye: Vec3) -> Option<(Vec3, Vec3)> {
+    let info = registry.info(block);
     let base = cell.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
-    if info.render != RenderKind::Plant {
-        return Some((base + Vec3::Y * 0.5, Vec3::splat(1.004)));
+    if info.render == RenderKind::Plant {
+        let size = Vec3::new(0.7, (0.8 * info.plant_height).clamp(0.3, 1.0), 0.7);
+        let centre = base + Vec3::Y * if info.support == Support::Above { 1.0 - size.y / 2.0 } else { size.y / 2.0 };
+        return (centre.distance(eye) > OUTLINE_CLEAR).then_some((centre, size));
     }
-    let size = Vec3::new(0.7, (0.8 * info.plant_height).clamp(0.3, 1.0), 0.7);
-    let centre = base + Vec3::Y * if info.support == Support::Above { 1.0 - size.y / 2.0 } else { size.y / 2.0 };
-    (centre.distance(eye) > OUTLINE_CLEAR).then_some((centre, size))
+    let shape = (info.render == RenderKind::Model).then(|| registry.shape(block)).flatten();
+    let (from, to) = shape.and_then(|shape| shape.bounds.iter().copied().reduce(|(a, b), (from, to)| (a.min(from), b.max(to)))).unwrap_or((Vec3::ZERO, Vec3::ONE));
+    // A hair off its faces, so the lines are not lost in them.
+    Some((cell.as_vec3() + (from + to) / 2.0, to - from + 0.004))
 }
 
 fn draw_target(target: Res<Target>, world: Res<ClientWorld>, camera: Query<&GlobalTransform, With<Camera3d>>, mut outline: Query<&mut Transform, With<TargetOutline>>) {
     let Ok(mut transform) = outline.single_mut() else { return };
     let eye = camera.single().map_or(Vec3::ZERO, |camera| camera.translation());
-    let aimed = target.hit.and_then(|hit| outline_of(world.registry.info(world.block(hit.block)?), hit.block, eye));
+    let aimed = target.hit.and_then(|hit| outline_of(&world.registry, world.block(hit.block)?, hit.block, eye));
     let next = aimed.map_or(Transform::from_scale(Vec3::ZERO), |(centre, size)| Transform::from_translation(centre).with_scale(size));
     if *transform != next {
         *transform = next;
@@ -930,6 +935,22 @@ mod tests {
 
     use super::*;
     use crate::render::terrain::Terrain;
+
+    /// The outline is the block's own size: a slab's half, a cube's cell, and none round a
+    /// plant.
+    #[test]
+    fn the_outline_fits_the_block() {
+        let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
+        let eye = Vec3::new(0.5, 1.6, 4.0);
+        let of = |name: &str, eye: Vec3| outline_of(&content.blocks, content.blocks.id(name).unwrap_or_else(|| panic!("no {name}")), IVec3::ZERO, eye);
+        let (centre, size) = of("base:stone", eye).unwrap();
+        assert!(centre == Vec3::splat(0.5) && (size - Vec3::ONE).max_element() < 0.01, "a cube's is its cell");
+        let (centre, size) = of("base:oak_slab", eye).expect("a slab has an outline");
+        assert!((size.y - 0.5).abs() < 0.01 && (centre.y - 0.25).abs() < 1e-4, "a slab's is half as high: {centre} {size}");
+        let (_, size) = of("base:tall_grass", eye).expect("grass at arm's length has an outline");
+        assert!(size.x < 0.9, "a plant's is narrower than its cell");
+        assert_eq!(of("base:tall_grass", Vec3::new(0.5, 0.8, 0.6)), None, "and none right at the eye");
+    }
 
     /// The middle button on cobblestone: the slot holding cobblestone if any; else the
     /// carried pickaxe that breaks it fastest (stone over flint, a log is no tool), the hotbar

@@ -29,8 +29,8 @@ pub fn stage() -> Stage {
     let content = voxmar_server::load_content(&assets()).unwrap();
     let mut bank = ModelBank::default();
     let catalog = Catalog::load(&handling, &content.blocks, &mut bank, |name| std::fs::read(assets().join(MODELS).join(format!("{name}.glb"))).ok());
-    let look = PlayerLook::load(&content.files).unwrap();
-    let palette = bank.palette(handling.palette("hand", &own_colours(&look, "Player")));
+    let people = People::load(&content.files).unwrap();
+    let palette = bank.palette(handling.palette("hand", &own_colours(&people, "Player")));
     Stage { handling, bank, catalog, content, palette }
 }
 

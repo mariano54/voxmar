@@ -1,6 +1,7 @@
-//! The widgets every screen is built from, in the interface's one look (see `skin`):
-//! pixel text, gold-trimmed slate panels, raised buttons that light up teal under the
-//! pointer and sink when pressed, recessed fields, and scrolling lists.
+//! The widgets every screen is built from, in the interface's one look (docs/ui.md, and
+//! `skin` for its art): pixel text, slate windows in a brass trim under their nameplates,
+//! raised buttons that light up teal under the pointer and sink when pressed, recessed
+//! fields, and scrolling lists.
 
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
@@ -8,22 +9,23 @@ use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
 use bevy::text::FontSmoothing;
 use bevy::ui::RelativeCursorPosition;
+use voxmar_engine::block::Rarity;
 
 use super::ime::{Composing, ImeSystems};
 use super::skin::{FONT, PX, Piece, font_size};
-use crate::lang::Localized;
+use crate::lang::{Localized, TightLine};
 
 pub struct WidgetsPlugin;
 
 impl Plugin for WidgetsPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(UiFont(FONT))
-            .add_systems(Update, (style_buttons, light_hovered, scroll_lists, show_scroll_more, drain_trails, (focus_fields, edit_fields, draw_fields).chain().after(ImeSystems)));
+            .add_systems(Update, (style_buttons, light_hovered, shade_hovered, scroll_lists, show_scroll_more, drain_trails, (focus_fields, edit_fields, draw_fields).chain().after(ImeSystems)));
     }
 }
 
 /// Behind a centred panel.
-pub const SCRIM: Color = Color::srgba(0.02, 0.02, 0.05, 0.45);
+pub const SCRIM: Color = Color::srgba(0.015, 0.02, 0.05, 0.55);
 /// Warm parchment white, for most text.
 pub const TEXT: Color = Color::srgb(0.95, 0.92, 0.84);
 pub const SOFT: Color = Color::srgb(0.78, 0.79, 0.86);
@@ -36,6 +38,41 @@ pub const ACCENT: Color = Color::srgb(0.37, 0.88, 0.82);
 pub const ERROR: Color = Color::srgb(1.0, 0.52, 0.48);
 /// The dark under pixel text.
 pub const SHADOW: Color = Color::srgba(0.0, 0.0, 0.02, 0.85);
+
+/// What is written on parchment (`Piece::Page`), where the light words above would vanish.
+pub mod ink {
+    use bevy::prelude::Color;
+    pub const TEXT: Color = Color::srgb(0.22, 0.15, 0.09);
+    pub const SOFT: Color = Color::srgb(0.36, 0.26, 0.16);
+    pub const MUTED: Color = Color::srgb(0.50, 0.38, 0.24);
+    /// Under the pointer, over the parchment.
+    pub const SHADE: Color = Color::srgba(0.42, 0.27, 0.12, 0.16);
+    /// Headings, and what matters most.
+    pub const HEAD: Color = Color::srgb(0.48, 0.17, 0.10);
+    /// Done, reached, enough of.
+    pub const GOOD: Color = Color::srgb(0.13, 0.40, 0.24);
+    /// Missing, or too high a level yet.
+    pub const BAD: Color = Color::srgb(0.66, 0.14, 0.11);
+
+    /// The ink for words that would be `color` on a dark window.
+    pub fn of(color: Color) -> Color {
+        [(super::TEXT, TEXT), (super::SOFT, SOFT), (super::MUTED, MUTED), (super::GOLD, HEAD), (super::ERROR, BAD), (super::ACCENT, GOOD)]
+            .into_iter()
+            .find(|(light, _)| *light == color)
+            .map_or(color, |(_, ink)| ink)
+    }
+}
+
+/// What a thing's rarity colours: its name, its tooltip's rim and the glow in its slot.
+pub fn rarity_color(rarity: Rarity) -> Color {
+    match rarity {
+        Rarity::Common => TEXT,
+        Rarity::Uncommon => Color::srgb(0.56, 0.89, 0.47),
+        Rarity::Rare => Color::srgb(0.42, 0.78, 1.0),
+        Rarity::VeryRare => Color::srgb(0.80, 0.56, 1.0),
+        Rarity::Legendary => Color::srgb(1.0, 0.66, 0.24),
+    }
+}
 
 /// The interface's spacing scale, in screen pixels: every margin, padding and gap is one
 /// of these steps, so screens line up with one another and nothing sits on a border.
@@ -77,25 +114,74 @@ pub fn shadowed(font: &Handle<Font>, value: impl Into<String>, size: f32, color:
     (text, font, color, TextShadow { offset: Vec2::splat(px / font_size(1)), color: SHADOW })
 }
 
-/// A panel's title, in gold between two teal diamonds, over a gold rule. `key` names its
-/// words in the player's language (see `lang`), as for every widget with a label.
+/// How far a window's nameplate stands above its top edge, which a screen leaves room for.
+pub const PLATE_RISE: f32 = 9.0 * PX;
+/// A nameplate's height, as drawn.
+const PLATE: f32 = 19.0 * PX;
+
+/// A window's title, in gold on a nameplate astride its top edge. `key` names its words in
+/// the player's language (see `lang`), as for every widget with a label.
 pub fn spawn_heading(parent: &mut ChildSpawnerCommands, font: &Handle<Font>, key: &'static str) {
-    let row = Node { justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: Val::Px(space::INNER), ..default() };
-    parent.spawn(row).with_children(|row| {
-        row.spawn(shadowed(font, "◆", BODY, ACCENT));
-        row.spawn((Localized(key), shadowed(font, "", LARGE, GOLD)));
-        row.spawn(shadowed(font, "◆", BODY, ACCENT));
+    spawn_plate(parent, |plate| {
+        plate.spawn((Localized(key), shadowed(font, "", LARGE, GOLD), TightLine));
     });
-    spawn_rule(parent, 4.0 * PX);
 }
 
-/// A thin gold line across a panel, dividing it.
-pub fn spawn_rule(parent: &mut ChildSpawnerCommands, margin: f32) {
-    let node = Node { height: Val::Px(2.0 * PX), margin: UiRect::vertical(Val::Px(margin)), flex_direction: FlexDirection::Column, ..default() };
-    parent.spawn(node).with_children(|rule| {
-        rule.spawn((Node { height: Val::Px(PX), ..default() }, BackgroundColor(Color::srgb(0.42, 0.29, 0.12))));
-        rule.spawn((Node { height: Val::Px(PX), ..default() }, BackgroundColor(Color::srgb(0.69, 0.51, 0.21))));
+/// The nameplate itself, holding what `words` spawns.
+pub fn spawn_plate(parent: &mut ChildSpawnerCommands, words: impl FnOnce(&mut ChildSpawnerCommands)) {
+    // Out of the window's flow, across its whole edge, with the room its lower half takes left
+    // in the flow.
+    let edge = Node { position_type: PositionType::Absolute, left: Val::ZERO, right: Val::ZERO, top: Val::Px(-PLATE_RISE), justify_content: JustifyContent::Center, ..default() };
+    let plate = Node {
+        height: Val::Px(PLATE),
+        min_width: Val::Px(80.0 * PX),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        padding: UiRect::horizontal(Val::Px(18.0 * PX)),
+        ..default()
+    };
+    parent.spawn((edge, super::fit::Overhang)).with_children(|edge| {
+        edge.spawn((plate, Piece::Plate.image())).with_children(words);
     });
+    parent.spawn(Node { height: Val::Px(space::HAIR), flex_shrink: 0.0, ..default() });
+}
+
+/// A section's name inside a window, with a line running on from it.
+pub fn spawn_section(parent: &mut ChildSpawnerCommands, font: &Handle<Font>, key: &'static str) {
+    let row = Node { align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), flex_shrink: 0.0, ..default() };
+    parent.spawn(row).with_children(|row| {
+        row.spawn((Localized(key), shadowed(font, "", BODY, GOLD), TightLine));
+        row.spawn((Node { height: Val::Px(PX), flex_grow: 1.0, ..default() }, fading_line(false)));
+    });
+}
+
+/// The brass of a line, fading out at its right end, or at both.
+fn fading_line(both: bool) -> BackgroundGradient {
+    const BRASS: Color = Color::srgb(0.68, 0.48, 0.20);
+    let ends = BRASS.with_alpha(0.0);
+    let stops = if both {
+        vec![ColorStop::percent(ends, 0.0), ColorStop::percent(BRASS, 25.0), ColorStop::percent(BRASS, 75.0), ColorStop::percent(ends, 100.0)]
+    } else {
+        vec![ColorStop::percent(BRASS, 0.0), ColorStop::percent(ends, 100.0)]
+    };
+    BackgroundGradient::from(LinearGradient::to_right(stops))
+}
+
+/// A thin brass line across a window, dividing it.
+pub fn spawn_rule(parent: &mut ChildSpawnerCommands, margin: f32) {
+    parent.spawn((Node { height: Val::Px(PX), margin: UiRect::vertical(Val::Px(margin)), flex_shrink: 0.0, ..default() }, fading_line(true)));
+}
+
+/// A key's cap, ready for its name as a child.
+pub fn key_cap() -> (Node, ImageNode) {
+    let cap = Node {
+        padding: UiRect::axes(Val::Px(space::INNER), Val::Px(space::HAIR)),
+        min_width: Val::Px(crate::ui::skin::CAP_MIN),
+        justify_content: JustifyContent::Center,
+        flex_shrink: 0.0,
+        ..default()
+    };
+    (cap, Piece::KeyCap.image())
 }
 
 /// A small label above a group of controls.
@@ -119,15 +205,27 @@ pub fn screen(backdrop: Color) -> (Node, BackgroundColor) {
     (node, BackgroundColor(backdrop))
 }
 
-/// The gold-trimmed slate panel menus are laid out in.
-pub fn panel(width: f32) -> (Node, ImageNode) {
-    let node = Node {
-        width: Val::Px(width),
-        flex_direction: FlexDirection::Column,
-        padding: UiRect::all(Val::Px(space::OUTER)),
-        ..default()
-    };
-    (node, Piece::Panel.image())
+/// A window: slate, lighter at its top, in a brass trim, standing off what is behind it.
+pub fn panel(width: f32) -> (Node, ImageNode, BackgroundGradient, BoxShadow) {
+    let node = Node { width: Val::Px(width), flex_direction: FlexDirection::Column, padding: UiRect::all(Val::Px(space::OUTER)), ..window_node() };
+    let (image, body, shadow) = window();
+    (node, image, body, shadow)
+}
+
+/// What every window's node starts from: its body kept inside the trim's clipped corners.
+pub fn window_node() -> Node {
+    Node { border_radius: BorderRadius::all(Val::Px(2.0 * PX)), ..default() }
+}
+
+/// A window's look, for a panel laid out by hand (over [`window_node`]).
+pub fn window() -> (ImageNode, BackgroundGradient, BoxShadow) {
+    let body = LinearGradient::to_bottom(vec![
+        ColorStop::percent(Color::srgb_u8(0x24, 0x2f, 0x4c), 0.0),
+        ColorStop::percent(Color::srgb_u8(0x1a, 0x22, 0x38), 30.0),
+        ColorStop::percent(Color::srgb_u8(0x12, 0x17, 0x27), 100.0),
+    ]);
+    let shadow = BoxShadow::new(Color::srgba(0.0, 0.0, 0.02, 0.55), Val::ZERO, Val::Px(6.0 * PX), Val::ZERO, Val::Px(14.0 * PX));
+    (Piece::Panel.image(), BackgroundGradient::from(body), shadow)
 }
 
 /// A row of equally wide buttons.
@@ -273,6 +371,16 @@ fn light_hovered(mut lights: Query<(Entity, &mut ImageNode), With<HoverLight>>, 
     }
 }
 
+/// A row of a list that darkens (or lights) by this colour under the pointer.
+#[derive(Component)]
+pub struct HoverShade(pub Color);
+
+fn shade_hovered(mut rows: Query<(&HoverShade, &Interaction, &mut BackgroundColor), Changed<Interaction>>) {
+    for (shade, interaction, mut background) in &mut rows {
+        background.set_if_neq(BackgroundColor(if *interaction == Interaction::None { Color::NONE } else { shade.0 }));
+    }
+}
+
 /// A scrolling container, scrolled with the mouse wheel (or a trackpad, either way) while
 /// hovered.
 #[derive(Component)]
@@ -353,6 +461,7 @@ pub fn spawn_text_field(
 ) -> Entity {
     let node = Node {
         height: Val::Px(BUTTON),
+        flex_shrink: 0.0,
         padding: UiRect::horizontal(Val::Px(space::INNER)),
         align_items: AlignItems::Center,
         overflow: Overflow::clip(),
@@ -546,29 +655,11 @@ pub fn spawn_meter(parent: &mut ChildSpawnerCommands, font: &Handle<Font>, piece
             ..default()
         };
         label = well.spawn(centre).with_children(|centre| {
-            centre.spawn((shadowed(font, "", BODY, TEXT), crate::lang::TightLine));
+            centre.spawn((shadowed(font, "", BODY, TEXT), TightLine));
         }).id();
     });
     meter.insert(Meter { fill, trail, label });
     meter.id()
-}
-
-/// A meter with its sign before it (a heart for health), in a gold-trimmed frame like the
-/// hotbar's, together `width` wide.
-pub fn spawn_signed_meter(parent: &mut ChildSpawnerCommands, font: &Handle<Font>, sign: Piece, piece: Piece, width: Val, marker: impl Bundle) {
-    let frame = Node {
-        width,
-        align_items: AlignItems::Center,
-        column_gap: Val::Px(space::INNER),
-        padding: UiRect::axes(Val::Px(space::INNER), Val::Px(2.0 * PX)),
-        min_width: Val::Px(0.0),
-        ..default()
-    };
-    parent.spawn((frame, Piece::Frame.image())).with_children(|frame| {
-        frame.spawn((Node { width: Val::Px(9.0 * PX), height: Val::Px(9.0 * PX), flex_shrink: 0.0, ..default() }, sign.image()));
-        let meter = spawn_meter(frame, font, piece, Val::Auto, marker);
-        frame.commands().entity(meter).entry::<Node>().and_modify(|mut node| node.flex_grow = 1.0);
-    });
 }
 
 /// Seconds a meter's trail has waited before draining.

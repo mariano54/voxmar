@@ -419,12 +419,15 @@ door, the gates), so no two days and no two people go quite alike. Every species
 are must be a villager (kind `Villager`, `creatures_villagers.ron`) and every job and
 work must name a building's work or kind, or the content fails to load.
 
-How they look (`creatures_villagers.ron`): every person is the same listed boxes (head with
-a nose, torso and belt, sleeves and bare hands, legs) moving as animals' parts do,
-dressed by genes: skin by the climate of the land about, a shirt and trousers, hair; a
-calling adds a hat or an apron, a priest a long robe and stole, a guard a helmet and iron
-shoulders (colours 3 to 5). Their voice is the synthesized `person` (`creature_sounds.ron`),
-higher for a child. Clothing by culture is for a later package.
+How they look (`people.ron`, docs/models.md "People"): a modelled body of their own, a man's
+or a woman's, by their seed: a build, a face, hair, and one of the choices their calling has
+for each place worn, coloured by their genes (skin by the climate of the land about, a shirt
+from their calling's colours, trousers, hair). A calling reads from across the square by its
+shape: a baker's puffed cap, a farmer's straw brim, a smith's long apron and gauntlets, a
+guard's kettle hat, tabard and spear. The server says when they are at their work
+(`Pose::Working`) or talking (`Talking`); the client picks what that looks like by what is
+about them, with the tool for it in hand (`villager_life.rs`). Their voice is the synthesized
+`person` (`creature_sounds.ron`), higher for a child. Clothing by culture is not there yet.
 
 The server keeps them only near players (`crates/server/src/villagers.rs`, every number
 in `people.live`): a settlement comes to life within `active` blocks of a player, its
