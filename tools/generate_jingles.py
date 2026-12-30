@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Composes the game's event jingles: a quest finished, its rewards claimed, a level reached,
+"""Composes the game's event jingles: a quest finished, a level reached,
 every tenth level reached, and a path's capstone finished.
 
 Our own work. The four tunes are short brass fanfares (trumpets, horns, trombone, strings,
 timpani, harp and glockenspiel), written here as notes and played by FluidSynth from the
-FluidR3 General MIDI sound font (Frank Wen, MIT; see THIRD_PARTY_NOTICES.md). The claim's
-coins and glint are synthesized from scratch. Run once offline; the clips are written to
+FluidR3 General MIDI sound font (Frank Wen, MIT; see THIRD_PARTY_NOTICES.md). (The coins of
+a claim are recordings: tools/sfx/ui.py.) Run once offline; the clips are written to
 assets/content/base/sounds/ as Ogg Vorbis and listed in sounds.ron, so nothing is played
 from a sound font at runtime and a package can replace any of them. Needs numpy, ffmpeg,
 fluidsynth and FluidR3_GM.sf2 (found at the usual places, or named by VOXMAR_SF2).
@@ -30,88 +30,8 @@ RATE = 44_100
 # How loud each clip is at its loudest 50 ms (RMS), as the game measures clips (sfx.rs,
 # `loudness`): as loud as the synthesized chimes these replaced. The game plays each at its
 # own gain (ui/sound.rs), the claim softest.
-LOUDNESS = {"quest_done": 0.30, "quest_claim": 0.30, "level_up": 0.30, "level_milestone": 0.31, "capstone_done": 0.31}
+LOUDNESS = {"quest_done": 0.30, "level_up": 0.30, "level_milestone": 0.31, "capstone_done": 0.31}
 PEAK = 0.89
-
-
-def note(name: str) -> float:
-    """The frequency of a note such as "F#5" (A4 = 440 Hz)."""
-    steps = {"C": -9, "D": -7, "E": -5, "F": -4, "G": -2, "A": 0, "B": 2}
-    pitch, octave = name[:-1], int(name[-1])
-    semitone = steps[pitch[0]] + pitch.count("#") - pitch.count("b")
-    return 440.0 * 2 ** ((semitone + 12 * (octave - 4)) / 12)
-
-
-def modes(freq, seconds, partials, attack=0.002):
-    """Decaying sine partials: (ratio to `freq`, level, decay seconds), rendered until they
-    have died away (at least `seconds`)."""
-    seconds = max(seconds, min(6 * max(decay for _, _, decay in partials), 5.0))
-    t = np.arange(int(seconds * RATE)) / RATE
-    out = np.zeros_like(t)
-    for ratio, level, decay in partials:
-        f = freq * ratio
-        if f < RATE / 2.2:
-            out += level * np.sin(2 * np.pi * f * t) * np.exp(-t / decay)
-    return out * np.minimum(t / attack, 1.0)
-
-
-def glock(freq, velocity=1.0, ring=1.0):
-    """A small bright bell bar: the partials of a glockenspiel, ringing long (shorter for a
-    smaller `ring`)."""
-    partials = [(1.0, 1.0, 1.1), (2.76, 0.28 * velocity, 0.35), (5.40, 0.10 * velocity, 0.12), (8.93, 0.04 * velocity, 0.05)]
-    return modes(freq, 2.4 * ring, [(r, lvl, dec * ring) for r, lvl, dec in partials], attack=0.0008)
-
-
-def coin(freq, rng):
-    """A small coin struck against others: close, inharmonic metal partials and a tick."""
-    ratios = [1.0, 1.52, 2.17, 2.73, 3.38]
-    out = modes(freq, 0.6, [(r * rng.uniform(0.99, 1.01), lvl, dec) for r, lvl, dec in zip(ratios, [1.0, 0.7, 0.5, 0.33, 0.2], [0.22, 0.16, 0.11, 0.07, 0.045])], attack=0.0004)
-    tick = rng.standard_normal(int(0.004 * RATE)) * np.exp(-np.arange(int(0.004 * RATE)) / (0.0008 * RATE))
-    out[: tick.size] += 0.35 * (tick - np.convolve(tick, np.ones(4) / 4, mode="same"))
-    return out
-
-
-class Mix:
-    """A stereo clip notes are laid into, each at a time, a level and a place left to right."""
-
-    def __init__(self, seconds):
-        self.out = np.zeros((2, int(seconds * RATE)))
-
-    def add(self, at, samples, level, pan=0.0):
-        start = int(at * RATE)
-        end = min(start + samples.size, self.out.shape[1])
-        if end <= start:
-            return
-        samples = samples[: end - start].copy()
-        # Every note fades out over its last 60 ms, so none stops with a click.
-        fade = min(int(0.06 * RATE), samples.size)
-        samples[-fade:] *= np.cos(np.linspace(0, np.pi / 2, fade)) ** 2
-        angle = (pan + 1) * np.pi / 4
-        self.out[0, start:end] += samples * level * np.cos(angle)
-        self.out[1, start:end] += samples * level * np.sin(angle)
-
-
-def room(dry, rng, wet=0.2, seconds=1.4, decay=0.32):
-    """The clip in a small warm room: noise impulses, darkening as they die, one for each
-    ear so the space is wide."""
-    n = int(seconds * RATE)
-    t = np.arange(n) / RATE
-    out = np.zeros((2, dry.shape[1] + n - 1))
-    for ch in range(2):
-        noise = rng.standard_normal(n) * np.exp(-t / decay)
-        smooth = np.zeros(n)
-        low = 0.0
-        for i in range(n):
-            k = 0.6 * np.exp(-t[i] / 0.25) + 0.08
-            low += k * (noise[i] - low)
-            smooth[i] = low
-        smooth[: int(0.012 * RATE)] = 0.0
-        smooth /= np.sqrt(np.sum(smooth ** 2))
-        size = 1 << int(np.ceil(np.log2(out.shape[1])))
-        wetted = np.fft.irfft(np.fft.rfft(dry[ch], size) * np.fft.rfft(smooth, size), size)[: out.shape[1]]
-        out[ch] = wet * wetted
-        out[ch, : dry.shape[1]] += dry[ch]
-    return out
 
 
 def loudness(stereo):
@@ -230,21 +150,6 @@ def quest_done(rng):
     return perform(score)
 
 
-def quest_claim(rng):
-    """Rewards claimed: two or three coins clinking into the purse and a small bright glint
-    in the key of the quest chime. Each one a little different."""
-    mix = Mix(1.2)
-    at = 0.0
-    for _ in range(rng.integers(2, 4)):
-        mix.add(at, coin(rng.uniform(2500, 3300), rng), rng.uniform(0.55, 0.8), rng.uniform(-0.25, 0.25))
-        at += rng.uniform(0.045, 0.085)
-    glint = at + 0.03
-    first, second = ("G6", "C7") if rng.random() < 0.5 else ("E6", "G6")
-    mix.add(glint, glock(note(first), 0.5, ring=0.35), 0.28, 0.15)
-    mix.add(glint + 0.07, glock(note(second), 0.5, ring=0.35), 0.24, 0.25)
-    return mix.out
-
-
 def level_up(rng):
     """A level reached: a quick trumpet arpeggio up the home chord to a bright held top note,
     the brass and strings striking the chord under it with a timpani hit, a harp sweeping up
@@ -343,27 +248,25 @@ def write_ogg(stereo, path, comment=None):
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp.name, "-c:a", "libvorbis", "-q:a", "6", *tags, str(path)], check=True)
 
 
-# Each jingle: how it is composed, how many takes, and whether it is put in the small room
-# (the fanfares have FluidSynth's hall already).
+# Each jingle: how it is composed, and how many takes.
 JINGLES = {
-    "quest_done": (quest_done, 1, False),
-    "quest_claim": (quest_claim, 3, True),
-    "level_up": (level_up, 1, False),
-    "level_milestone": (level_milestone, 1, False),
-    "capstone_done": (capstone_done, 1, False),
+    "quest_done": (quest_done, 1),
+    "level_up": (level_up, 1),
+    "level_milestone": (level_milestone, 1),
+    "capstone_done": (capstone_done, 1),
 }
 
 
 def main() -> None:
     only = set(sys.argv[1:])
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, (compose, takes, roomed) in JINGLES.items():
+    for name, (compose, takes) in JINGLES.items():
         if only and name not in only:
             continue
         for take in range(1, takes + 1):
             rng = np.random.default_rng(1000 * take + sum(map(ord, name)))
             played = compose(rng)
-            stereo = finish(room(played, rng) if roomed else played, name)
+            stereo = finish(played, name)
             path = OUT / f"{name}_{take}.ogg"
             write_ogg(stereo, path)
             print(f"{path.relative_to(ROOT)}: {stereo.shape[1] / RATE:.2f} s, loudest {loudness(stereo):.3f}, peak {np.abs(stereo).max():.2f}", file=sys.stderr)
