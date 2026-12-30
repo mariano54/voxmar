@@ -596,7 +596,11 @@ impl Server {
         let effect_ids = self.content.effects.clone();
         let prayers = self.content.prayers.clone();
         let weather_seed = self.weather.seed();
+        let ahead = saved.is_none().then(|| self.spawn_view());
         let player = self.players.get_mut(&id).expect("message from unknown player");
+        if let Some(way) = ahead {
+            player.yaw = f32::atan2(-way.x, -way.z);
+        }
 
         player.name = name;
         player.joined = true;
@@ -811,7 +815,7 @@ impl Server {
             return;
         }
         // Quicker on foot as their effects say, as the client moves them.
-        let tuning = &self.content.movement.on_foot(player.modifiers.speed.max(1.0));
+        let tuning = &self.content.movement.on_foot(player.modifiers.speed.max(1.0)).stepping(player.modifiers.step_up);
         let checks = tuning.checks;
         let flying = input.flying && player.allow_flight;
         // Flying, across is as fast diagonally as the client flies (both keys held), and up
@@ -859,7 +863,8 @@ impl Server {
         let lands = self.standing(input.position).is_some();
         let ceiling = support.ceiling(tuning, at, !lands);
         let too_high = !flying && input.position.y > ceiling;
-        let plausible = budgets.covers(&cost) && !too_high && self.clear_between(from, input.position);
+        let step = tuning.step_up.max(tuning.stride);
+        let plausible = budgets.covers(&cost) && !too_high && self.clear_between(from, input.position, step);
         // Someone kept up past the height they may stay at is let down to it, a little
         // further each time, rather than left hanging where they were: onto the ground
         // below if the height is in it.
@@ -1007,7 +1012,7 @@ impl Server {
     /// across and then up or down, or up or down and then across (the client moves along
     /// one axis at a time). A player the world has closed in on (a block placed on them)
     /// is judged by where they end up only, so they can always step out.
-    fn clear_between(&self, from: Vec3, to: Vec3) -> bool {
+    fn clear_between(&self, from: Vec3, to: Vec3, step: f32) -> bool {
         // Standing still goes into nothing, even in a wall or in land not loaded yet.
         if from == to {
             return true;
@@ -1022,14 +1027,14 @@ impl Server {
         };
         let across_first = Vec3::new(to.x, from.y, to.z);
         let up_first = Vec3::new(from.x, to.y, from.z);
-        clear(from, to) || (clear(from, across_first) && clear(across_first, to)) || (clear(from, up_first) && clear(up_first, to)) || self.stepped_between(from, to)
+        clear(from, to) || (clear(from, across_first) && clear(across_first, to)) || (clear(from, up_first) && clear(up_first, to)) || self.stepped_between(from, to, step)
     }
 
     /// Whether a walker could have got from `from` to `to` along the ground, stepping up onto
-    /// each block in the way no taller than `step_up` as the client does: between two inputs
+    /// each block in the way no taller than `step` (their step, or their stride) as the client does: between two inputs
     /// a sprint at a low frame rate climbs a slab and then a stair under a ceiling that no
     /// straight or one-turn path clears.
-    fn stepped_between(&self, from: Vec3, to: Vec3) -> bool {
+    fn stepped_between(&self, from: Vec3, to: Vec3, step: f32) -> bool {
         let tuning = &self.content.movement;
         // As many steps as the rise budget lets one input climb (about a block and a half):
         // each is checked below.
@@ -1044,7 +1049,7 @@ impl Server {
             if self.inside(next) {
                 // Up onto what is in the way, from where the walker was: its top, no more
                 // than a step up.
-                let Some(top) = self.top_within(next, tuning.step_up) else { return false };
+                let Some(top) = self.top_within(next, step) else { return false };
                 next.y = top;
                 if self.inside(at.with_y(top)) || self.inside(next) {
                     return false;

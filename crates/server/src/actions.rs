@@ -107,6 +107,11 @@ pub(crate) fn context(server: &Server, agent: PlayerId) -> impl ActionContext + 
     Context { server, agent, held: None }
 }
 
+/// The same, with `held` in the agent's hand in place of what is there, if given.
+pub(crate) fn holding(server: &Server, agent: PlayerId, held: Option<Option<BlockId>>) -> impl ActionContext + '_ {
+    Context { server, agent, held }
+}
+
 /// Validation view of the world from one agent's point of view.
 struct Context<'a> {
     server: &'a Server,
@@ -167,6 +172,10 @@ impl ActionContext for Context<'_> {
 
     fn actor_mining_speed(&self) -> f32 {
         self.server.players[&self.agent].modifiers.mining
+    }
+
+    fn actor_fells(&self) -> u8 {
+        self.server.players[&self.agent].modifiers.fells
     }
 
     fn occupied(&self, cell: IVec3) -> bool {
@@ -393,6 +402,8 @@ impl Server {
                     // A hoe that reaps takes the ripe crops like this one about it too, each
                     // as if broken on its own; found before this one is gone.
                     let reaped = self.reaped(agent, block, held);
+                    // A learnt axe brings the tree over the cut down after it.
+                    self.fell(agent, block, held, tool);
                     self.break_loot(agent, block, held);
                     for cell in reaped {
                         self.break_loot(agent, cell, held);
@@ -748,7 +759,7 @@ impl Server {
     /// What breaking the block at `block` gives and teaches: its drop or harvest, the
     /// plants it held up, the journal, the regrowth. `held`, if given, is the tool it was
     /// broken with (`reward_break`).
-    fn break_loot(&mut self, agent: PlayerId, block: IVec3, held: Option<Option<BlockId>>) {
+    pub(crate) fn break_loot(&mut self, agent: PlayerId, block: IVec3, held: Option<Option<BlockId>>) {
         // What a player put there teaches, counts and forages nothing: taken before
         // `picked` and `reward_break` clear the mark.
         let plants = supported_by(&Context { server: self, agent, held: None }, block);
@@ -756,6 +767,10 @@ impl Server {
         if let Some(broken) = self.block(block).filter(|_| !placed.contains(&block)) {
             self.discover_broken(agent, broken);
             self.prospect(agent, block, broken);
+        }
+        if let Some(broken) = self.block(block).filter(|_| !placed.contains(&block)) {
+            let with = held.unwrap_or_else(|| self.players.get(&agent).and_then(|p| p.held()));
+            self.seek(agent, block, broken, with);
         }
         self.picked(agent, block);
         let instead = self.reward_break(agent, block, held);
@@ -782,7 +797,7 @@ impl Server {
     /// block a player placed teaches nothing and gives nothing extra.
     /// Returns whether it gave something else instead of the block's own drop. `held`, if
     /// given, is the tool it was broken with in place of what is in hand now.
-    fn reward_break(&mut self, agent: PlayerId, pos: IVec3, held: Option<Option<BlockId>>) -> bool {
+    pub(crate) fn reward_break(&mut self, agent: PlayerId, pos: IVec3, held: Option<Option<BlockId>>) -> bool {
         let Some(block) = self.block(pos) else { return false };
         let tools = self.content.tools.clone();
         let Some(rule) = tools.rule(block) else { return false };

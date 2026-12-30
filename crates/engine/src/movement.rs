@@ -57,6 +57,12 @@ pub struct Tuning {
     /// Seconds after a jump before holding jump jumps again, so a jump from water doesn't
     /// repeat while the feet are still in it (at most 1).
     pub jump_delay: f32,
+    /// Seconds a jump pressed too early waits for the ground, so one asked for just before
+    /// landing is made as the feet touch rather than lost (at most 0.5; 0 for none).
+    pub jump_buffer: f32,
+    /// Seconds after running off an edge that a jump still counts as from it (at most 0.3;
+    /// 0 for none). Well inside what the server allows a jump from where one last stood.
+    pub coyote: f32,
     /// How much of a wall-blocked step must have been heading into the wall for it to stop
     /// a sprint (a share, at most 1); glancing off a wall keeps it.
     pub head_on: f32,
@@ -67,6 +73,12 @@ pub struct Tuning {
     /// How fast a player climbs a ladder, and the fastest they slide down one, in blocks a
     /// second.
     pub climb_speed: f32,
+    /// How fast a swimmer holding descend swims down, in blocks a second.
+    pub dive_speed: f32,
+    /// How high one who has learnt to (`Modifiers::step_up`) strides up onto whole blocks
+    /// besides; 0 for everyone else. Not in the file: [`Tuning::stepping`] sets it.
+    #[serde(skip)]
+    pub stride: f32,
     /// How much the server lets a player's moves get away with.
     pub checks: Checks,
 }
@@ -131,9 +143,12 @@ pub struct SetTuning {
     pub step_out: Option<f32>,
     pub climb_out_speed: Option<f32>,
     pub jump_delay: Option<f32>,
+    pub jump_buffer: Option<f32>,
+    pub coyote: Option<f32>,
     pub head_on: Option<f32>,
     pub step_up: Option<f32>,
     pub climb_speed: Option<f32>,
+    pub dive_speed: Option<f32>,
     pub checks: Option<SetChecks>,
 }
 
@@ -150,7 +165,7 @@ impl crate::content::Settable for Tuning {
                 }
             )*};
         }
-        lay!(walk_speed, sprint_speed, sprint_jump_boost, jump_velocity, gravity, terminal_velocity, water_speed, fly_speed, fly_sprint_speed, wade_depth, step_out, climb_out_speed, jump_delay, head_on, step_up, climb_speed);
+        lay!(walk_speed, sprint_speed, sprint_jump_boost, jump_velocity, gravity, terminal_velocity, water_speed, fly_speed, fly_sprint_speed, wade_depth, step_out, climb_out_speed, jump_delay, jump_buffer, coyote, head_on, step_up, climb_speed, dive_speed);
         if let Some(checks) = &set.checks {
             let (laid, names) = self.checks.with(checks);
             self.checks = laid;
@@ -221,12 +236,16 @@ impl Tuning {
     }
 
     fn check(&self) -> Result<(), String> {
-        let Tuning { wade_depth, step_out, climb_out_speed, jump_delay, head_on, step_up, climb_speed, .. } = *self;
-        let named = [("wade_depth", wade_depth), ("step_out", step_out), ("climb_out_speed", climb_out_speed), ("jump_delay", jump_delay), ("head_on", head_on), ("step_up", step_up), ("climb_speed", climb_speed)];
+        let Tuning { wade_depth, step_out, climb_out_speed, jump_delay, head_on, step_up, climb_speed, jump_buffer, coyote, dive_speed, .. } = *self;
+        let named = [("wade_depth", wade_depth), ("step_out", step_out), ("climb_out_speed", climb_out_speed), ("jump_delay", jump_delay), ("head_on", head_on), ("step_up", step_up), ("climb_speed", climb_speed), ("dive_speed", dive_speed)];
         if let Some((name, _)) = named.iter().find(|(_, n)| !n.is_finite() || *n <= 0.0) {
             Err(format!("{name} must be more than 0"))
         } else if jump_delay > 1.0 {
             Err("jump_delay must be at most 1 second".into())
+        } else if !(0.0..=0.5).contains(&jump_buffer) {
+            Err("jump_buffer must be from 0 to 0.5 seconds: longer, a jump comes long after it was asked for".into())
+        } else if !(0.0..=0.3).contains(&coyote) {
+            Err("coyote must be from 0 to 0.3 seconds: longer, a player jumps off the air".into())
         } else if head_on > 1.0 {
             Err("head_on must be at most 1 (a share of the way the player runs), or a sprint would never stop at a wall".into())
         } else if step_up > 1.0 {
@@ -248,6 +267,14 @@ impl Tuning {
             sprint_jump_boost: self.sprint_jump_boost * factor,
             ..self.clone()
         }
+    }
+
+    /// The tuning for a player whose effects let them stride up `step` blocks without jumping
+    /// (`Modifiers::step_up`). Never higher than a jump lifts them, which is what the server
+    /// lets anyone rise.
+    pub fn stepping(self, step: f32) -> Tuning {
+        let jump = self.jump_velocity * self.jump_velocity / (2.0 * self.gravity);
+        Tuning { stride: step.min(jump), ..self }
     }
 
     /// The fastest a player moves across the ground, sprint-jumping.
@@ -272,6 +299,12 @@ pub struct Body {
     pub sprinting: bool,
     /// Seconds until holding jump may jump again (see [`Tuning::jump_delay`]).
     pub jump_delay: f32,
+    /// Whether jump was held last step, to tell a press from a hold.
+    pub jump_held: bool,
+    /// Seconds a press still waits for the ground (see [`Tuning::jump_buffer`]).
+    pub jump_wanted: f32,
+    /// Seconds a jump still counts as from the edge just run off (see [`Tuning::coyote`]).
+    pub footing: f32,
 }
 
 impl Default for Body {
@@ -286,6 +319,9 @@ impl Default for Body {
             against_wall: false,
             sprinting: false,
             jump_delay: 0.0,
+            jump_held: false,
+            jump_wanted: 0.0,
+            footing: 0.0,
         }
     }
 }
@@ -369,6 +405,11 @@ pub fn step(body: &mut Body, world: &impl Surroundings, tuning: &Tuning, control
     }
     // Minecraft lets a held jump repeat only after a delay, which letting go clears.
     body.jump_delay = if jump { (body.jump_delay - dt).max(0.0) } else { 0.0 };
+    // A press waits a moment for the ground, let go or not.
+    body.jump_wanted = if jump && !body.jump_held { tuning.jump_buffer } else { (body.jump_wanted - dt).max(0.0) };
+    body.jump_held = jump;
+    // The ground just run off still holds a jump for a moment; one jumped from does not.
+    body.footing = if body.on_ground { tuning.coyote } else { (body.footing - dt).max(0.0) };
 
     if body.flying {
         let vertical = (jump as i32 - descend as i32) as f32;
@@ -389,15 +430,20 @@ pub fn step(body: &mut Body, world: &impl Surroundings, tuning: &Tuning, control
             body.velocity.y *= 1.0 - (2.5 * dt).min(1.0);
             if jump {
                 body.velocity.y = (body.velocity.y + 25.0 * dt).min(3.5);
+            } else if descend {
+                body.velocity.y = (body.velocity.y - 25.0 * dt).max(-tuning.dive_speed);
             }
         } else {
             // Off the ground, or from water too shallow to swim in even with nothing
             // underfoot: a swimmer bobbing up to the surface hops out of it, as in
             // Minecraft, high enough to reach a bank a block above the water.
-            if jump && (body.on_ground || body.in_water) && body.jump_delay == 0.0 {
+            let footed = body.on_ground || body.footing > 0.0;
+            let asked = jump && body.jump_delay == 0.0 && (body.on_ground || body.in_water) || body.jump_wanted > 0.0 && footed;
+            if asked {
                 body.velocity.y = body.velocity.y.max(tuning.jump_velocity);
                 body.jump_delay = tuning.jump_delay;
-                if body.sprinting && body.on_ground && !body.in_water {
+                (body.jump_wanted, body.footing) = (0.0, 0.0);
+                if body.sprinting && footed && !body.in_water {
                     body.velocity += wish * tuning.sprint_jump_boost;
                 }
             }
@@ -426,8 +472,12 @@ pub fn step(body: &mut Body, world: &impl Surroundings, tuning: &Tuning, control
         && !body.flying
         && !swimming
         && motion.y <= 0.0
-        && tuning.step_up > 0.0
         && let Some((stepped, across)) = step_up(start, motion, tuning.step_up, world)
+            .filter(|(stepped, _)| stepped.min.y > start.min.y)
+            // Too high for a walker: a strider goes up it if it is whole ground, never onto a
+            // fence, a railing or the top of a wall.
+            .or_else(|| (tuning.stride > tuning.step_up).then(|| step_up(start, motion, tuning.stride, world)).flatten().filter(|(stepped, _)| whole_ground(stepped, world)))
+            .or_else(|| step_up(start, motion, tuning.step_up, world))
     {
         // Up and further across; or not yet over the step but no longer stopped by it,
         // so the walker keeps its speed and goes up next time: one starting off against
@@ -470,6 +520,22 @@ fn step_up(start: Aabb, motion: Vec3, step_up: f32, world: &impl Surroundings) -
     let across = [move_axis_boxes(&mut aabb, 0, motion.x, &boxes), false, move_axis_boxes(&mut aabb, 2, motion.z, &boxes)];
     let landed = move_axis_boxes(&mut aabb, 1, -(risen - motion.y), &boxes);
     landed.then_some((aabb, across))
+}
+
+/// Whether every block a box standing at `at` rests on is a whole one.
+fn whole_ground(at: &Aabb, world: &impl Surroundings) -> bool {
+    let mut soles = Aabb { max: at.max.with_y(at.min.y), ..*at };
+    soles.translate(Vec3::NEG_Y * 0.05);
+    let (lo, hi) = ((soles.min + 1e-4).floor().as_ivec3(), (soles.max - 1e-4).floor().as_ivec3());
+    let resting = (lo.x..=hi.x).flat_map(|x| (lo.z..=hi.z).map(move |z| IVec3::new(x, lo.y, z)));
+    let mut any = false;
+    for cell in resting.filter(|&cell| !world.boxes(cell).is_empty()) {
+        if world.boxes(cell) != CUBE {
+            return false;
+        }
+        any = true;
+    }
+    any
 }
 
 /// Whether the body, raised by `step_out` (`Tuning::step_out`), would have room a little
@@ -535,9 +601,10 @@ mod tests {
     fn the_shipped_movement_file_moves_players_as_before_and_refuses_what_could_not_move_them() {
         // The numbers that were constants here, unchanged by moving them to data.
         let t = tuning();
+        assert_eq!([t.jump_buffer, t.coyote, t.dive_speed], [0.13, 0.1, 3.5]);
         assert_eq!([t.wade_depth, t.step_out, t.climb_out_speed, t.jump_delay, t.head_on, t.step_up], [0.4, 0.6, 6.0, 0.5, 0.35, 0.5 + 1.0 / 16.0]);
         let source = include_str!("../../../assets/content/core/movement.ron");
-        for (from, to) in [("wade_depth: 0.4", "wade_depth: 0.0"), ("climb_out_speed: 6.0", "climb_out_speed: -6.0"), ("jump_delay: 0.5", "jump_delay: 1.5"), ("head_on: 0.35", "head_on: 0.0"), ("head_on: 0.35", "head_on: 1.5"), ("step_up: 0.5625", "step_up: 2.0"), ("climb_speed: 3.0", "climb_speed: 0.0"), ("climb_speed: 3.0", "climb_speed: 10.0")] {
+        for (from, to) in [("wade_depth: 0.4", "wade_depth: 0.0"), ("climb_out_speed: 6.0", "climb_out_speed: -6.0"), ("jump_delay: 0.5", "jump_delay: 1.5"), ("head_on: 0.35", "head_on: 0.0"), ("head_on: 0.35", "head_on: 1.5"), ("step_up: 0.5625", "step_up: 2.0"), ("climb_speed: 3.0", "climb_speed: 0.0"), ("climb_speed: 3.0", "climb_speed: 10.0"), ("jump_buffer: 0.13", "jump_buffer: 0.9"), ("coyote: 0.1", "coyote: 1.0"), ("dive_speed: 3.5", "dive_speed: 0.0")] {
             assert!(source.contains(from), "{from}");
             assert!(Tuning::from_ron(&source.replace(from, to)).is_err(), "{to} loads");
         }
@@ -616,6 +683,96 @@ mod tests {
                 assert_eq!(body, before, "a zero frame does not change movement");
             }
         }
+    }
+
+    /// Steps `body` over `controls`, one per frame at 60 fps.
+    fn frames(world: &impl Surroundings, mut body: Body, controls: impl IntoIterator<Item = Controls>) -> Vec<Body> {
+        let tuning = tuning();
+        controls
+            .into_iter()
+            .map(|c| {
+                advance(&mut body, world, &tuning, c, 1.0 / 60.0);
+                body
+            })
+            .collect()
+    }
+
+    /// Jump tapped a moment before landing, and let go again, jumps as the feet touch; tapped
+    /// longer before than the buffer, it is forgotten.
+    #[test]
+    fn a_jump_tapped_just_before_landing_is_made_on_landing() {
+        let scene = Scene { solid: |c: IVec3| c.y < 0, water: None };
+        let fall = frames(&scene, at(0.5, 1.0, 0.5), std::iter::repeat_n(Controls::default(), 60));
+        let lands = fall.iter().position(|b| b.on_ground).expect("lands");
+        let highest_after = |early: usize| {
+            let taps = (0..lands + 30).map(|i| Controls { jump: i == lands - early, ..Controls::default() });
+            frames(&scene, at(0.5, 1.0, 0.5), taps)[lands + 1..].iter().map(|b| b.position.y).fold(0.0, f32::max)
+        };
+        assert!(highest_after(5) > 1.2, "tapped 5 frames early: rose {}", highest_after(5));
+        assert_eq!(highest_after(12), 0.0, "tapped 12 frames early it still jumped");
+    }
+
+    /// Off an edge a jump is still a jump for a moment, no higher than from the edge itself;
+    /// later it is not, and a jump made is not made twice.
+    #[test]
+    fn a_jump_just_past_an_edge_still_counts() {
+        let edge = Scene { solid: |c: IVec3| c.y < 0 && c.x < 3, water: None };
+        let run = frames(&edge, Body { on_ground: true, ..at(0.5, 0.0, 0.5) }, std::iter::repeat_n(EAST_SPRINTING, 90));
+        let off = run.iter().position(|b| !b.on_ground).expect("runs off the edge");
+        let highest = |late: usize| {
+            let keys = (0..off + 40).map(|i| Controls { jump: i >= off + late, ..EAST_SPRINTING });
+            frames(&edge, Body { on_ground: true, ..at(0.5, 0.0, 0.5) }, keys).iter().map(|b| b.position.y).fold(0.0, f32::max)
+        };
+        assert!((0.9..1.27).contains(&highest(3)), "3 frames past the edge rose {}", highest(3));
+        assert_eq!(highest(9), 0.0, "9 frames past the edge it jumped off the air");
+        // From the ground, holding on past the edge makes one jump, not two.
+        let keys = (0..60).map(|i| Controls { jump: i < 3 || (6..9).contains(&i), ..EAST });
+        let flat = Scene { solid: |c: IVec3| c.y < 0, water: None };
+        let hop = frames(&flat, Body { on_ground: true, ..at(0.5, 0.0, 0.5) }, keys);
+        assert!(hop.iter().all(|b| b.position.y < 1.27), "jumped again in the air");
+    }
+
+    /// A swimmer holding descend goes down at the dive's speed, quicker than sinking.
+    #[test]
+    fn a_swimmer_dives() {
+        let deep = Scene { solid: |c: IVec3| c.y < -40, water: Some(0.0) };
+        let down = |descend| frames(&deep, at(0.5, -3.0, 0.5), std::iter::repeat_n(Controls { descend, ..Controls::default() }, 60)).last().unwrap().velocity.y;
+        assert!((down(true) + tuning().dive_speed).abs() < 0.3 && down(false) > -2.0, "{} and {}", down(true), down(false));
+    }
+
+    /// One who strides walks up a hillside of whole blocks and never leaves the ground, keeps
+    /// a sprint up it, and is still stopped by a wall two high, a fence and a low ceiling; a
+    /// walker is stopped by the first block.
+    #[test]
+    fn a_strider_walks_up_whole_blocks_but_not_over_a_fence() {
+        let hill = Scene { solid: |c: IVec3| c.y < (c.x - 1).clamp(0, 6), water: None };
+        let go = |world: &dyn Fn(&mut Body), body: Body| -> Body {
+            let mut body = body;
+            for _ in 0..120 {
+                world(&mut body);
+            }
+            body
+        };
+        let (walker, strider) = (tuning(), tuning().stepping(1.0));
+        let start = Body { on_ground: true, ..at(0.5, 0.0, 0.5) };
+        let up = go(&|b| step(b, &hill, &strider, EAST_SPRINTING, 1.0 / 60.0), start);
+        assert!(up.position.y == 6.0 && up.on_ground && up.sprinting, "{up:?}");
+        let stopped = go(&|b| step(b, &hill, &walker, EAST_SPRINTING, 1.0 / 60.0), start);
+        assert_eq!(stopped.position.y, 0.0);
+        let wall = Scene { solid: |c: IVec3| c.y < 0 || c.x >= 2 && c.y < 2, water: None };
+        assert_eq!(go(&|b| step(b, &wall, &strider, EAST, 1.0 / 60.0), start).position.y, 0.0, "a wall two high");
+        let low = Scene { solid: |c: IVec3| c.y < 0 || c.x >= 2 && (c.y == 0 || c.y == 2), water: None };
+        assert_eq!(go(&|b| step(b, &low, &strider, EAST, 1.0 / 60.0), start).position.y, 0.0, "under a low ceiling");
+        const RAIL: [Aabb; 1] = [Aabb { min: Vec3::new(0.4, 0.0, 0.0), max: Vec3::new(0.6, 1.0, 1.0) }];
+        let rail = Shaped(|c: IVec3| -> &'static [Aabb] {
+            match (c.x, c.y) {
+                (_, y) if y < 0 => &CUBE,
+                (2, 0) => &RAIL,
+                _ => &[],
+            }
+        });
+        let railed = go(&|b| step(b, &rail, &strider, EAST, 1.0 / 60.0), start);
+        assert!(railed.position.y == 0.0 && railed.position.x < 2.4, "{railed:?}");
     }
 
     #[test]

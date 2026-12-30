@@ -10,4 +10,17 @@
         // A snag: a dead trunk breaks by hand to a stick a block (tools.ron).
         (block: "dead_log", count: (1, 1), height: 3),
     ],
+    // A new world only. Someone camped here and is gone: their fire still smokes, a little
+    // way ahead of where a new player wakes and to one side of the view, a seat by it and a
+    // chest with a few things. A first place to walk to and a first find, on the way to
+    // the first tree. (The world's furnishings give nothing broken, so the fire is no
+    // campfire for First Night, though it cooks and keeps wolves off like any.)
+    camp: Some((
+        away: (13.0, 21.0),
+        pieces: [("campfire", (0, 0)), ("oak_log_bench", (0, 2)), ("chest", (2, 0)), ("oak_woodpile", (-2, 1))],
+        holds: [("flint", 2), ("stick", 2), ("bread", 1), ("bread", 1), ("twine", 3), ("gold_coin", 6)],
+    )),
+    // It opens under a fair sky, whatever the land's weather would have been: a storm met in
+    // the first minute, before there is a roof or a fire to go to, is no welcome.
+    fair: Some(("cumulus", 9.0)),
 )

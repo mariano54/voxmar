@@ -451,6 +451,11 @@ pub trait ActionContext {
     fn actor_mining_speed(&self) -> f32 {
         1.0
     }
+    /// The most logs of a tree the actor brings down at a stroke, from its effects
+    /// ([`crate::felling`]); 0 fells none.
+    fn actor_fells(&self) -> u8 {
+        0
+    }
     /// What tools do, where the context knows.
     fn tools(&self) -> Option<&crate::tool::ToolRegistry> {
         None
@@ -898,7 +903,9 @@ impl ActionDef {
             Duration::TargetHardness => match target {
                 ActionTarget::Block { block, .. } => ctx.block(block).map_or(0.0, |b| {
                     let tool = ctx.tools().map_or(1.0, |tools| tools.speed(ctx.actor_held(), b));
-                    ctx.info(b).hardness.max(0.0) / (ctx.actor_mining_speed() * tool).max(0.05)
+                    // A tree that comes down whole takes longer than one log.
+                    let effort = if ctx.actor_fells() > 0 { crate::felling::effort(crate::felling::felled(ctx, block).len()) } else { 1.0 };
+                    effort * ctx.info(b).hardness.max(0.0) / (ctx.actor_mining_speed() * tool).max(0.05)
                 }),
                 _ => 0.0,
             },
