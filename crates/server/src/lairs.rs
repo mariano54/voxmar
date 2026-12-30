@@ -38,6 +38,8 @@ pub(crate) struct Lairs {
     sought: FxHashMap<(PlayerId, CreatureId), u64>,
     /// How much each boss has mended in its fight, until those near are told (`KNIT`).
     knit: FxHashMap<u32, u16>,
+    /// Bosses brought down, their bodies still falling: when each is down, and what then.
+    pub(crate) falling: Vec<(u64, Fallen, String, Vec3)>,
 }
 
 /// A lair resting, as saved.
@@ -77,6 +79,7 @@ impl Process for Bosses {
     fn run(&mut self, server: &mut Server) {
         server.wake_lairs();
         server.raise_quarry();
+        server.bosses_fallen();
         server.mend_creatures();
     }
 }
@@ -170,6 +173,16 @@ impl Server {
                 let text = Words::key(&boss_key(&name, "signs")).with("dir", crate::commands::compass(voxmar_engine::glam::Vec2::new(to.x, to.z)));
                 p.connection.send(ServerMessage::Chat { kind: ChatKind::Info, text });
             }
+        }
+    }
+
+    /// The moment after for each boss whose body has come to the ground.
+    fn bosses_fallen(&mut self) {
+        let tick = self.tick;
+        let (down, falling): (Vec<_>, Vec<_>) = std::mem::take(&mut self.lairs.falling).into_iter().partition(|(due, ..)| *due <= tick);
+        self.lairs.falling = falling;
+        for (_, fallen, name, at) in down {
+            self.boss_fell(&fallen, &name, at);
         }
     }
 
@@ -383,6 +396,10 @@ mod tests {
         let id = server.place_creature(rootmother(&server), Vec3::new(24.5, 200.0, 20.5), 1, 0.0).unwrap();
         server.creatures.live.get_mut(&id).unwrap().hurt_by = Some(1);
         server.creature_dies(id);
+        server.bosses_fallen();
+        assert!(server.players[&1].timed_effects.is_empty(), "her body is still falling");
+        server.tick += 6 * TICKS_PER_SECOND as u64;
+        server.bosses_fallen();
         let triumph = server.content.effects.find("base:triumph").unwrap();
         assert!(server.players[&1].timed_effects.iter().any(|&(e, _)| e == triumph));
         let lichen = server.content.blocks.expect("base:glow_lichen");
