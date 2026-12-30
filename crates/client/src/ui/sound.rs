@@ -74,10 +74,14 @@ pub enum UiSound {
     /// Something the player set going finished while they were away: a clamp charred
     /// through, a kiln gone cold (`ServerMessage::Fired`).
     Fired,
+    /// Somewhere or something new for the journal, and something found in ordinary work
+    /// (`hud::celebrate`).
+    Discovery,
+    Find,
 }
 
 impl UiSound {
-    pub const ALL: [UiSound; 14] = [
+    pub const ALL: [UiSound; 16] = [
         UiSound::Click,
         UiSound::Hover,
         UiSound::Item,
@@ -92,6 +96,8 @@ impl UiSound {
         UiSound::Milestone,
         UiSound::CapstoneDone,
         UiSound::Fired,
+        UiSound::Discovery,
+        UiSound::Find,
     ];
 
     /// Its name in `sounds.ron`'s `interface`.
@@ -111,6 +117,8 @@ impl UiSound {
             UiSound::Milestone => "level_milestone",
             UiSound::CapstoneDone => "capstone_done",
             UiSound::Fired => "fired",
+            UiSound::Discovery => "discovery",
+            UiSound::Find => "find",
         }
     }
 

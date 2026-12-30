@@ -176,6 +176,8 @@ pub struct Settings {
     pub character_key: Key,
     pub journal_key: Key,
     pub quests_key: Key,
+    /// Key that takes a finished quest's rewards where the player stands (`hud::hand_in`).
+    pub claim_key: Key,
     /// Keys that show, over an item, the recipes that make it and the ones it goes into.
     pub recipes_key: Key,
     pub uses_key: Key,
@@ -384,6 +386,7 @@ impl Default for Settings {
             character_key: Key(KeyCode::KeyC),
             journal_key: Key(KeyCode::KeyJ),
             quests_key: Key(KeyCode::KeyL),
+            claim_key: Key(KeyCode::KeyY),
             recipes_key: Key(KeyCode::KeyR),
             uses_key: Key(KeyCode::KeyU),
             put_away_key: Key(KeyCode::KeyH),
@@ -916,6 +919,7 @@ enum Binding {
     Character,
     Journal,
     Quests,
+    Claim,
     Recipes,
     Uses,
     PutAway,
@@ -925,7 +929,7 @@ enum Binding {
 }
 
 impl Binding {
-    const ALL: [Binding; 17] = [
+    const ALL: [Binding; 18] = [
         Binding::Sprint,
         Binding::Dodge,
         Binding::Zoom,
@@ -934,6 +938,7 @@ impl Binding {
         Binding::Character,
         Binding::Journal,
         Binding::Quests,
+        Binding::Claim,
         Binding::Recipes,
         Binding::Uses,
         Binding::PutAway,
@@ -970,6 +975,7 @@ impl Binding {
             Binding::Character => "settings.key.character",
             Binding::Journal => "settings.key.journal",
             Binding::Quests => "settings.key.quests",
+            Binding::Claim => "settings.key.claim",
             Binding::Recipes => "settings.key.recipes",
             Binding::Uses => "settings.key.uses",
             Binding::PutAway => "settings.key.put_away",
@@ -988,6 +994,7 @@ impl Binding {
             Binding::Character => settings.character_key,
             Binding::Journal => settings.journal_key,
             Binding::Quests => settings.quests_key,
+            Binding::Claim => settings.claim_key,
             Binding::Recipes => settings.recipes_key,
             Binding::Uses => settings.uses_key,
             Binding::PutAway => settings.put_away_key,
@@ -1006,6 +1013,7 @@ impl Binding {
             Binding::Character => &mut settings.character_key,
             Binding::Journal => &mut settings.journal_key,
             Binding::Quests => &mut settings.quests_key,
+            Binding::Claim => &mut settings.claim_key,
             Binding::Recipes => &mut settings.recipes_key,
             Binding::Uses => &mut settings.uses_key,
             Binding::PutAway => &mut settings.put_away_key,
@@ -1139,6 +1147,7 @@ const SECTIONS: [(&str, &[Control]); 6] = [
             Control::Key(Binding::Character),
             Control::Key(Binding::Journal),
             Control::Key(Binding::Quests),
+            Control::Key(Binding::Claim),
             Control::Key(Binding::Recipes),
             Control::Key(Binding::Uses),
             Control::Key(Binding::PutAway),
@@ -2119,8 +2128,8 @@ mod tests {
         let (read, _) = Settings::parse("(journal_key: \"KeyE\", character_key: \"KeyW\")", || false);
         assert_eq!((read.journal_key, read.inventory_key, read.character_key), (Key(KeyCode::KeyJ), Key(KeyCode::KeyE), Key(KeyCode::KeyC)));
         // Two moved bindings on one key: the later yields.
-        let (read, _) = Settings::parse("(recipes_key: \"KeyY\", uses_key: \"KeyY\")", || false);
-        assert_eq!((read.recipes_key, read.uses_key), (Key(KeyCode::KeyY), Key(KeyCode::KeyU)));
+        let (read, _) = Settings::parse("(recipes_key: \"KeyK\", uses_key: \"KeyK\")", || false);
+        assert_eq!((read.recipes_key, read.uses_key), (Key(KeyCode::KeyK), Key(KeyCode::KeyU)));
         // Chat on the inventory's E and the journal on chat's T: chat cannot go back to T,
         // so it goes to the first key nobody holds.
         let (read, _) = Settings::parse("(chat_key: \"KeyE\", journal_key: \"KeyT\")", || false);

@@ -97,6 +97,8 @@ pub struct CapturePlugin {
     pub wear: Vec<String>,
     /// Click `press` over and over through the clip (`--repeat`).
     pub repeat: bool,
+    /// Press the key that takes a finished quest's rewards a second into the clip (`--claim`).
+    pub claim: bool,
     /// Keep looking at the nearest creature (`--face-creature`).
     pub face_creature: bool,
     /// The creature to summon and strike before the shot (see the module docs).
@@ -171,6 +173,7 @@ impl Plugin for CapturePlugin {
                 ..default()
             }),
             press: self.press,
+            claim: self.claim,
             hold: self.hold.clone(),
             wear: self.wear.clone(),
             dressed: self.wear.is_empty(),
@@ -237,6 +240,7 @@ pub(crate) struct Capture {
     flicker: Option<Flicker>,
     clip: Option<Clip>,
     press: Option<MouseButton>,
+    claim: bool,
     hold: Option<String>,
     wear: Vec<String>,
     /// Every piece of `wear` is on (the shot waits for it).
@@ -425,7 +429,18 @@ fn press(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut ui: ResMut<UiState>,
     mut player: ResMut<LocalPlayer>,
+    (mut keys, settings): (ResMut<ButtonInput<KeyCode>>, Res<crate::settings::Settings>),
 ) {
+    if state.claim
+        && let Some(taken) = state.clip.as_ref().filter(|c| c.started).map(|c| c.taken)
+    {
+        ui.cursor_locked = true;
+        match taken {
+            PRESS_FRAMES => keys.press(settings.claim_key.0),
+            t if t > PRESS_FRAMES => keys.release(settings.claim_key.0),
+            _ => {}
+        }
+    }
     // `--face-creature`: the eye follows the nearest creature, as a player tracks one.
     if state.face_creature {
         let eye = player.eye();

@@ -828,6 +828,12 @@ impl Server {
             Some(damage) => (damage, defended),
             None => (0, if defended == Defended::Hit { Defended::Missed } else { defended }),
         };
+        // Quests count the blows dodged and guarded (`Dodged`, `Blocked`).
+        match defended {
+            Defended::Dodged => self.tally(player, "defended", "dodged", 1),
+            Defended::Blocked | Defended::Perfect => self.tally(player, "defended", "blocked", 1),
+            _ => {}
+        }
         let mut spoiled = false;
         if defended == Defended::Hit && damage > 0 {
             // An unguarded hit costs the rhythm.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Composes the game's event jingles: a quest finished, its rewards claimed, a level reached,
-every tenth level reached, and a path's capstone finished.
+every tenth level reached, a path's capstone finished, something new discovered and something
+found.
 
 Our own work. The four tunes are short brass fanfares (trumpets, horns, trombone, strings,
 timpani, harp and glockenspiel), written here as notes and played by FluidSynth from the
@@ -30,7 +31,7 @@ RATE = 44_100
 # How loud each clip is at its loudest 50 ms (RMS), as the game measures clips (sfx.rs,
 # `loudness`): as loud as the synthesized chimes these replaced. The game plays each at its
 # own gain (ui/sound.rs), the claim softest.
-LOUDNESS = {"quest_done": 0.30, "quest_claim": 0.30, "level_up": 0.30, "level_milestone": 0.31, "capstone_done": 0.31}
+LOUDNESS = {"quest_done": 0.30, "quest_claim": 0.30, "level_up": 0.30, "level_milestone": 0.31, "capstone_done": 0.31, "discovery": 0.22, "find": 0.24}
 PEAK = 0.89
 
 
@@ -245,6 +246,28 @@ def quest_claim(rng):
     return mix.out
 
 
+def discovery(rng):
+    """Somewhere or something new: three soft bells opening upward, a held fifth under them,
+    quiet enough to come often on a walk."""
+    mix = Mix(2.4)
+    root = [("D5", "A5", "E6"), ("G5", "D6", "A6")][int(rng.integers(0, 2))]
+    for i, (name, level) in enumerate(zip(root, (0.5, 0.42, 0.36))):
+        mix.add(0.02 + 0.13 * i, glock(note(name), 0.5, ring=1.1), level, -0.2 + 0.2 * i)
+        # A breath of a flute under each bell: its octave below, slow to speak.
+        mix.add(0.02 + 0.13 * i, modes(note(name) / 2, 1.4, [(1, 0.5, 0.55), (2, 0.12, 0.3)], attack=0.08), 0.3, 0.0)
+    return mix.out
+
+
+def find(rng):
+    """Something turned up in the dirt: a quick glitter falling into place, and one coin."""
+    mix = Mix(1.3)
+    run = ["E6", "G6", "B6", "E7"]
+    for i, name in enumerate(run):
+        mix.add(0.01 + 0.055 * i, glock(note(name), 0.6, ring=0.45), 0.34 - 0.04 * i, -0.3 + 0.2 * i)
+    mix.add(0.30, coin(rng.uniform(2700, 3200), rng), 0.45, 0.2)
+    return mix.out
+
+
 def level_up(rng):
     """A level reached: a quick trumpet arpeggio up the home chord to a bright held top note,
     the brass and strings striking the chord under it with a timpani hit, a harp sweeping up
@@ -348,6 +371,8 @@ def write_ogg(stereo, path, comment=None):
 JINGLES = {
     "quest_done": (quest_done, 1, False),
     "quest_claim": (quest_claim, 3, True),
+    "discovery": (discovery, 2, True),
+    "find": (find, 2, True),
     "level_up": (level_up, 1, False),
     "level_milestone": (level_milestone, 1, False),
     "capstone_done": (capstone_done, 1, False),

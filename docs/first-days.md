@@ -11,12 +11,92 @@ exists).
 What exists is what is written here; designed-but-unbuilt things (prayers, altars, the quern,
 locked age chests, a sling) have no quest.
 
+## The first hour, minute by minute (Dec 29, 2026)
+
+Mariano's ask: the first hours fun and hard to put down. This is the first hour played as a
+newcomer: the words and pictures on screen from captures of real spawns, distances from a census
+of ten real worlds (`first_hour_census`, below), and times from the quest-book bot, which knows
+the way, stretched three to five times for someone who does not.
+
+### Before
+
+| Minute | What the player does, sees and gets | What was wrong |
+|---|---|---|
+| 0:00 | Wakes facing north, whatever is there. Seed 1: a dead trunk a block from the nose, in a thunderstorm, already Soaked. Seed 7: a bush. | No view, no welcome. The land has fine ones: seed 1 stands on a cliff over the sea, behind the player. |
+| 0:05 | Three quests at the side: Carry Log 0/4 (How: break oak log with flint axe or better), Look up Stone Pickaxe in the recipe viewer, Craft Campfire. | None says the first thing to do. The flint underfoot and the snag are explained in the eighth line of a page behind the L key. |
+| 0:30 to 2:00 | Punches a tree ("Needs a Flint Axe or better"), opens the book, reads 570 letters, finds flint. | The first minute is a refusal. |
+| 2:00 to 4:00 | Flint axe, four logs, one at a time. **Timber done, first reward, minute 3 or 4**: 60 Engineering experience, taken by opening the book, finding the gold quest and pressing Claim. | Four minutes to a first reward, and every reward costs a trip to a menu. Then nothing pinned says to make a table. |
+| 4:00 to 12:00 | Table, flint pickaxe, stone, hard rock (median 16 blocks off), sand, grindstone, stone tools. | The best stretch: a tool every minute or two. But the upper half of every tree hangs in the air or wants a pillar. |
+| 12:00 to 20:00 | A rabbit or fowl, a campfire, the first cooked meal, a sleeping bag. | First blows struck, but nothing strikes back unless a boar is picked on. Nothing anywhere says a blow can be dodged: the key is only in the settings. |
+| 14:00 | The first night: three monsters at most, bats and crawlers. | Fair. |
+| 20:00 to 40:00 | Cobblestone and clay for the hearth, coal (median 94 blocks to a seam), torches, the hearth lit. | Fifty blocks of digging in which nothing can surprise. A wolf is a wolf every time. New lands, animals and towns go by without a word. |
+| 40:00 to 60:00 | The Farm rite asks for twenty quests: the book's side paths. | Plenty to do, all of it claimed from the book. Still hopping up every block of every hill. |
+
+### Now
+
+| Minute | What the player does, sees and gets |
+|---|---|
+| 0:00 | Wakes to the best view about, under a fair sky for nine minutes, with flint in the grass before them, the snag to one side and a thread of smoke ahead. A quiet chime: **New Land**, and its name. |
+| 0:05 | One quest: **Flint and Stick**, Carry Flint 0/2, how, and the key to the book. |
+| 0:20 to 0:40 | Two flint, a stick: the first quest done. **Y: take the reward**, coins, bread. |
+| 1:00 | **The First Edge**: the axe made in the grid. It pays the flint and sticks for the pickaxe. Third quest pinned by itself: Timber. |
+| 1:00 to 2:00 | The smoke: a stranger's camp, a fire to cook at, a chest with bread, twine, flint and six coins. |
+| 2:00 to 4:00 | Logs, the table, and First Night and Stone in Hand pinned after it. Somewhere in here the first find: a bird's nest in the leaves or a pouch in the turf. |
+| 6:00 to 12:00 | Stone tools, and with them **Steady hands**: the next tree cut at its foot comes down whole, leaves and all. |
+| 12:00 to 20:00 | The hunt, the fire, the bed. The first creature to land a blow brings the one tip about dodging and guarding; Light on Your Feet has the player dodge two, Raise Your Guard take three on a shield. |
+| 20:00 to 40:00 | Coal, torches, the hearth, with a geode, a pouch or a nest every few minutes of work, and every new animal, monster, land and town marked as it is met. |
+| 24:00 on | From the second day, now and then something leads the pack (docs/creature-ai.md, "Leaders"): the fight that needs the dodge, and pays for it. |
+| 35:00 to 50:00 | Hide boots made: **Sure-footed**, and hills are walked up rather than hopped up. |
+
+The bot's own times are as they were: the lit hearth at 139 s (124 to 148 before) and the lit
+Crucible Kiln at 408 s (382 to 416), 45 new things in its first three minutes. The opening
+quests add reasons to do what it already did, not work.
+
+### What lies near a real spawn
+
+`first_hour_census` (server/src/spawn_kit.rs, ignored; `SEEDS=1,2`), ten worlds, blocks across the
+ground to the nearest of each within 192, at the surface (coal and chests down to 40 under it):
+
+| Log | Hard rock | Sand | Clay | Wild wheat | Coal seam | Coal sample | Copper sample | Locked chest | Village |
+|---|---|---|---|---|---|---|---|---|---|
+| 11 (45 at worst) | 16 (52) | 16 (27) | 19 (38) | 48 (131) | 94 (191) | 120 (none) | 160 (none) | 104 (none) | about 700 (148 to 908) |
+
+Four to ten biomes lie within 300 blocks. So the first tools are a minute's walk apart, coal is
+the first real outing, and a village a journey: the walk is never the stall.
+
+### What makes it so
+
+- **The opening** (`spawn_kit.ron`, server/src/spawn_kit.rs). `view` scores 32 ways round the
+  spawn from the land's heights alone: ground rising in the face and close woods against it,
+  distance in sight, a height on the skyline and water for it. New players wake facing the
+  best, once worked out per run. The kit's flint lies before them and its snag four blocks off
+  and to the side. A new world also gets the `camp` (13 to 21 blocks off, ahead if the ground
+  allows, else round about; none if nowhere does) and `fair` weather for its first nine
+  minutes. An older save keeps its land and sky. No terrain changed.
+- **One thread on the tracker** (`then`, docs/quests.md) and **rewards taken on the spot** (Y).
+- **Finds** (`finds.ron`, server/src/finds.rs): a bird's nest in leaves, a lost pouch in turf,
+  gravel or clay, a geode in rock (with a pickaxe), a hidden clutch in grass. A nest comes once
+  in some 90 leaves (a felled tree in four or so), a geode in 120 stones, a pouch in 155 blocks
+  of turf and a clutch in 160 of grass; the first of each comes sooner (within 50 to 60
+  blocks), none within 25 blocks of the last, and a dry run ends for certain. They are worth
+  little, for the surprise and not the income: a pouch's one to three coins are under a coin a
+  minute of digging, and nothing in them skips a main quest. Never from what a player set down (turf, not dirt,
+  for that reason).
+- **Felling** (docs/tools-and-crafting.md), **Leaders** (docs/creature-ai.md), **Sure-footed**
+  (`step_up` in effects.ron: 1 block, never more than a jump lifts anyone, so the server's move
+  checks hold as they are).
+- **Movement** (`movement.ron`). A jump pressed up to 0.13 s before landing is made on landing,
+  let go or not; one pressed up to 0.1 s after running off an edge is still made, no higher
+  than from the edge. Shift swims down at 3.5 blocks a second. The view climbs a step over about
+  a tenth of a second instead of jerking, and gives at the knees on landing (2 to 3 cm for a
+  hop, up to a third of a block from high; not with screen shake off).
+
 ## The loop, day by day
 
 A new player starts with nothing but the coin purse (`starter_kit` is empty in
 `core/survival.ron`; a mod can list a kit there). The first quests teach the way in: gather
-flint and sticks by hand, make a flint axe and pickaxe in the grid, fell trees (Timber is
-pinned first), make planks, a crafting table, sticks, then stone tools from heads ground
+flint and sticks by hand (Flint and Stick is pinned first), make a flint axe and pickaxe in the
+grid, fell trees, make planks, a crafting table, sticks, then stone tools from heads ground
 at a grindstone. Recipes are never locked by quests; a quest only opens its
 own page, and finishing is retroactive (it counts what you already did).
 
