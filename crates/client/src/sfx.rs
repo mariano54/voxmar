@@ -1635,6 +1635,47 @@ mod tests {
         assert_eq!(heard(step_cues(blocks, Some(id("sand")), None, true, Cue::Step)), [(Sound::Sand, 0.5), (Sound::Water, 0.7)]);
     }
 
+    /// A walk steps, a sprint runs, a jump pushes off and lands lightly; a fall from high up
+    /// lands hard, the body heard too; a fall into water splashes instead.
+    #[test]
+    fn feet_are_heard_as_they_move() {
+        use events::{Event, EventsAsked};
+        let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
+        let mut world = ClientWorld::new(content.blocks.clone(), 2, crate::render::terrain::Terrain::detached());
+        world.voxels.insert(voxmar_engine::coords::ColumnPos::of_block(IVec3::ZERO), Arc::new(voxmar_engine::world::Column::default()));
+        let stone = content.blocks.expect("base:stone");
+        for (x, z) in (0..16).flat_map(|x| (0..16).map(move |z| (x, z))) {
+            world.voxels.set_block(IVec3::new(x, 60, z), stone);
+        }
+        let mut app = App::new();
+        app.add_message::<SoundCue>().add_message::<Event>().init_resource::<EventsAsked>().insert_resource(world);
+        app.insert_resource(LocalPlayer { joined: true, position: Vec3::new(2.0, 61.0, 8.0), on_ground: true, ..default() });
+        app.add_systems(Update, (footsteps, events::ask).chain());
+        let step = |app: &mut App, change: &dyn Fn(&mut LocalPlayer)| -> Vec<Cue> {
+            change(&mut app.world_mut().resource_mut::<LocalPlayer>());
+            app.update();
+            app.world_mut().resource_mut::<Messages<SoundCue>>().drain().map(|cue| cue.cue).collect()
+        };
+        let asked = |app: &App, name: &str| app.world().resource::<EventsAsked>().0.get(name).copied().unwrap_or(0);
+        step(&mut app, &|_| {});
+        assert_eq!(step(&mut app, &|p| p.position.x += 1.8), [Cue::Step]);
+        assert_eq!(step(&mut app, &|p| (p.position.x, p.sprinting) = (p.position.x + 2.2, true)), [Cue::Run]);
+        assert_eq!(step(&mut app, &|p| (p.on_ground, p.velocity.y, p.position.y) = (false, 8.0, 61.3)), [Cue::Jump]);
+        assert_eq!(asked(&app, "jump"), 1);
+        step(&mut app, &|p| p.position.y = 62.2);
+        assert_eq!(step(&mut app, &|p| (p.on_ground, p.velocity.y, p.position.y) = (true, 0.0, 61.0)), [Cue::Land]);
+        assert_eq!(asked(&app, "land_hard"), 0, "a hop is no fall");
+        step(&mut app, &|p| (p.on_ground, p.velocity.y, p.position.y) = (false, -1.0, 67.0));
+        assert_eq!(step(&mut app, &|p| (p.on_ground, p.velocity.y, p.position.y) = (true, 0.0, 61.0)), [Cue::Land]);
+        assert_eq!(asked(&app, "land_hard"), 1);
+        step(&mut app, &|p| (p.on_ground, p.velocity.y, p.position.y) = (false, -9.0, 66.0));
+        assert_eq!(step(&mut app, &|p| p.in_water = true), [Cue::Land], "a splash");
+        step(&mut app, &|p| p.position.y -= 2.5);
+        assert_eq!(asked(&app, "swim"), 1);
+        step(&mut app, &|p| (p.in_water, p.velocity.y) = (false, 3.0));
+        assert_eq!(asked(&app, "water_out"), 1);
+    }
+
     /// A pot loaded stirs, a rack loaded thumps like its wood, either emptied pops; a load
     /// coming done, or a block that is no station, is silent.
     #[test]
