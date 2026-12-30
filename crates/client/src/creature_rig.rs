@@ -80,6 +80,12 @@ pub struct RigBody {
     slots: Option<Pixels>,
     chart: Chart,
     /// Its mesh and binds, once something wears it.
+    /// How far its body, legs aside, reaches before its middle (blocks, at full size), and
+    /// whether some of its skin glows (then not all of it does).
+    pub front: f32,
+    /// How far before and behind its middle its fore and hind feet stand.
+    pub stance: (f32, f32),
+    pub glows: bool,
     drawn: Option<(Handle<Mesh>, Handle<SkinnedMeshInverseBindposes>)>,
     coats: Vec<(Coat, Handle<Image>)>,
 }
@@ -105,7 +111,19 @@ impl RigBody {
             return Err(format!("its slots are {}x{} texels and its skin {}x{}", slots.width, slots.height, skin.width, skin.height));
         }
         let chart = Chart::new(&rig, skin.width, skin.height);
-        Ok(Self { rig: Arc::new(rig), moves, skin, slots, chart, drawn: None, coats: Vec::new() })
+        let of_leg: Vec<bool> = (0..rig.bones.len()).map(|b| rig.legs.iter().any(|l| [l.upper, l.lower, l.foot, l.toe].contains(&b))).collect();
+        let front = rig
+            .mesh
+            .positions
+            .iter()
+            .zip(rig.mesh.joints.iter().zip(&rig.mesh.weights))
+            .filter(|(_, (joints, weights))| joints.iter().zip(*weights).all(|(&j, &w)| w < 0.3 || !of_leg[j as usize]))
+            .map(|(p, _)| -p[2])
+            .fold(0.0, f32::max);
+        let glows = rig.palette.iter().any(|s| s.glow > 0.0);
+        let toes = rig.legs.iter().map(|l| -rig.bones[l.toe].inverse_bind.inverse().w_axis.z);
+        let stance = toes.fold((0.0f32, 0.0f32), |(fore, hind), z| (fore.max(z), hind.max(-z)));
+        Ok(Self { front, stance, glows, rig: Arc::new(rig), moves, skin, slots, chart, drawn: None, coats: Vec::new() })
     }
 
     /// Its mesh and binds, made when first asked for.
@@ -164,8 +182,8 @@ impl Rigs {
             if let Some(attack) = species.def.attack.as_ref().filter(|a| body.moves.attack(None, a.style).is_none()) {
                 return Err(said(format!("no clip for its {} attack", attack.style.key())));
             }
-            if species.def.movement.style == Style::Drifter {
-                return Err(said("a drifter has no feet to put down".into()));
+            if matches!(species.def.movement.style, Style::Drifter | Style::Flier) && !body.moves.flies() {
+                return Err(said("it flies, and has no clip `fly`".into()));
             }
             rigs.0.insert(name.to_owned(), body);
         }

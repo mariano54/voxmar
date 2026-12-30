@@ -8,7 +8,9 @@
 //!
 //! Scenes: `idle`, `look` (it watches the eye), `walk`, `run`, `amble`, `turn`, `stalk`,
 //! `circle`, `eat`, `sleep`, `alert`, `warn`, `attack`, `move1` and on (a boss's moves),
-//! `hit`, `stagger`, `death`, `herd` (60 of them walking, to measure). `=SECONDS` after one
+//! `hit`, `stagger`, `death`, `herd` (60 of them walking, to measure), `fly`, `glide` and
+//! `land` (down out of the air, for what has wings), `wake` (a boss gets up: asleep, then
+//! rising), `rear` (between its phases), `none` (the bare floor). `=SECONDS` after one
 //! sets how long it lasts. `--view YAW,PITCH,DISTANCE` puts the eye round it: 0 behind it, 90
 //! at its right, 180 before it, in degrees; pitch looks down when negative; blocks away.
 //! `--coat N` gives every one of its genes its N-th allele.
@@ -38,7 +40,9 @@ pub struct Studio {
     pub coat: Option<u8>,
 }
 
-const SCENES: [&str; 17] = ["idle", "look", "walk", "run", "amble", "turn", "stalk", "circle", "eat", "sleep", "alert", "warn", "attack", "hit", "stagger", "death", "herd"];
+const SCENES: [&str; 23] = [
+    "idle", "look", "walk", "run", "amble", "turn", "stalk", "circle", "eat", "sleep", "alert", "warn", "attack", "hit", "stagger", "death", "herd", "fly", "glide", "land", "rear", "wake", "none",
+];
 
 impl Studio {
     pub fn parse(given: &str) -> Result<Self, String> {
@@ -231,6 +235,38 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
                 view.velocity.y = (left - GRAVITY * aloft).max(-left);
                 view.position.y += (left * aloft - GRAVITY * aloft * aloft * 0.5).max(0.0);
             }
+        }
+        "fly" | "glide" => {
+            // Round and round over the floor; a glide goes down as it goes.
+            let (round, pace) = (HALF as f32 * 0.4, if def.movement.fly > 0.0 { def.movement.fly } else { def.movement.run });
+            let angle = show.time * pace / round;
+            let sink = if name == "glide" { -0.8 } else { 0.0 };
+            let up = if name == "glide" { 3.0 - 0.8 * into } else { 2.0 + 0.25 * (into * 1.7).sin() };
+            view.position = middle + Vec3::new(angle.sin() * round, up.max(0.4), angle.cos() * round);
+            view.yaw = angle + std::f32::consts::FRAC_PI_2;
+            view.velocity = Vec3::new(angle.cos(), 0.0, -angle.sin()) * pace + Vec3::Y * sink;
+            show.at = view.position;
+        }
+        "land" => {
+            // Down out of the air ahead of the floor's middle, and standing.
+            let left = (1.2 - into).max(0.0);
+            view.position = middle + Vec3::new(0.0, left * 2.0, left * 2.4);
+            view.velocity = if left > 0.0 { Vec3::new(0.0, -2.0, -2.4) } else { Vec3::ZERO };
+        }
+        "wake" | "rear" => {
+            if name == "wake" && !show.died {
+                // Seen for the first time as it rises, as one that has slept is.
+                show.count += 1;
+                show.died = true;
+            }
+            view.id = PUPPET + show.count;
+            if name == "wake" || into > 0.4 {
+                view.tell = voxmar_protocol::REARING;
+            }
+        }
+        "none" => {
+            creatures.receive(vec![], vec![CreatureGone { id, died: false }]);
+            return;
         }
         "circle" => {
             // Round a point ahead of it, facing it all the while, as a hunter does the player.

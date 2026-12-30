@@ -193,6 +193,10 @@ pub fn ramp(base: Vec3, shade: f32) -> Vec3 {
 /// Without them the skin is worn as it is.
 pub fn paint(rig: &Rig, chart: &Chart, skin: &Pixels, slots: Option<&Pixels>, coat: &Coat) -> Pixels {
     let mut out = skin.clone();
+    // What glows says so in the skin's alpha: 255 for none.
+    for texel in out.data.chunks_exact_mut(4) {
+        texel[3] = 255;
+    }
     let Some(slots) = slots.filter(|s| (s.width, s.height) == (skin.width, skin.height)) else { return out };
     let colour = |rgb: [u8; 3]| Vec3::from(rgb.map(f32::from)) / 255.0;
     let palette: Vec<Option<Vec3>> = rig
@@ -207,6 +211,9 @@ pub fn paint(rig: &Rig, chart: &Chart, skin: &Pixels, slots: Option<&Pixels>, co
     for ((texel, slot), place) in out.data.chunks_exact_mut(4).zip(slots.data.chunks_exact(4)).zip(&chart.texels) {
         if slot[2] == 0 {
             continue;
+        }
+        if let Some(glow) = rig.palette.get(slot[0] as usize).map(|s| s.glow).filter(|&g| g > 0.0) {
+            texel[3] = (255.0 * (1.0 - glow.min(1.0))).round() as u8;
         }
         let Some(Some(mut base)) = palette.get(slot[0] as usize).copied() else { continue };
         if let Some(place) = place {
@@ -233,7 +240,7 @@ mod tests {
     fn a_coat_repaints_its_own_colour_and_no_other() {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/models/creatures/wolf.glb");
         let mut rig = Rig::read(&std::fs::read(folder).unwrap()).unwrap();
-        let slot = |of: Option<u8>, tint: [f32; 3], plain: f32| Slot { name: String::new(), of, tint, plain, rgb: None };
+        let slot = |of: Option<u8>, tint: [f32; 3], plain: f32| Slot { name: String::new(), of, tint, plain, rgb: None, glow: 0.0 };
         rig.palette = vec![slot(Some(0), [1.0; 3], 1.0), slot(None, [1.0; 3], 1.0), slot(Some(0), [0.5; 3], 0.2)];
         let skin = Pixels { width: 4, height: 1, data: vec![9, 9, 9, 255, 8, 8, 8, 255, 7, 7, 7, 255, 6, 6, 6, 255] };
         let slots = Pixels { width: 4, height: 1, data: vec![0, 128, 255, 255, 1, 128, 255, 255, 2, 128, 255, 255, 0, 64, 255, 255] };

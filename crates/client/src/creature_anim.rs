@@ -37,6 +37,13 @@ pub struct Moves {
     stagger: Option<usize>,
     flinches: [Option<usize>; 2],
     deaths: [Option<usize>; 2],
+    /// In the air: beating its wings, gliding between beats, and braking to come down.
+    fly: Option<usize>,
+    glide: Option<usize>,
+    land: Option<usize>,
+    /// Rearing into a new phase of its fight, and waking, as a boss does (once each).
+    rear: Option<usize>,
+    wake: Option<usize>,
     /// Every clip with a `strike`, by its name.
     attacks: Vec<(String, usize)>,
 }
@@ -62,7 +69,9 @@ impl Moves {
                 gaits.push((clip, pace(clip).ok_or(format!("the gait `{name}` gives no stride"))?));
             }
         }
-        need("walk")?;
+        if rig.clip("fly").is_none() {
+            need("walk")?;
+        }
         gaits.sort_by(|a, b| a.1.total_cmp(&b.1));
         let stalk = rig.clip("stalk").filter(|&c| pace(c).is_some());
         let attacks = rig.clips.iter().enumerate().filter(|(_, c)| c.meta.strike.is_some() && c.meta.recover.is_some()).map(|(i, c)| (c.name.clone(), i)).collect();
@@ -80,8 +89,17 @@ impl Moves {
             stagger: rig.clip("stagger"),
             flinches: [rig.clip("flinch_l"), rig.clip("flinch_r")],
             deaths: [rig.clip("death_l"), rig.clip("death_r")],
+            fly: rig.clip("fly"),
+            glide: rig.clip("glide"),
+            land: rig.clip("land"),
+            rear: rig.clip("rear"),
+            wake: rig.clip("wake"),
             attacks,
         })
+    }
+
+    pub fn flies(&self) -> bool {
+        self.fly.is_some()
     }
 
     /// The clip for a blow: by its move's name, else by its style.
@@ -114,6 +132,11 @@ pub struct Frame {
     /// One that gets about by hopping: how far through its hop it is, 0 as it leaves the
     /// ground to 1 as it lands.
     pub hop: Option<f32>,
+    /// One that flies: how far it is spread for flight (0 on the ground .. 1), and whether
+    /// it beats its wings just now.
+    pub air: Option<(f32, bool)>,
+    /// Rearing up into a new phase of its fight, or, first seen so, waking.
+    pub rearing: bool,
     /// How fast it turns, radians a second, to its left positive.
     pub spin: f32,
     pub doing: Doing,
@@ -187,6 +210,9 @@ pub struct Animator {
     tail: (Spring, Spring),
     wag: f32,
     pace_before: f32,
+    /// In the air, and whether it rose from sleep as it was first seen.
+    flying: bool,
+    woke: Option<bool>,
     pub pose: Pose,
     pub placed: Vec<Local>,
     rest: Pose,
@@ -195,6 +221,8 @@ pub struct Animator {
     /// Where each foot that is down was put, in the world, and how far off it is drawn as
     /// it is let go.
     holds: Vec<(Option<Vec3>, Vec3)>,
+    /// How far each foot is raised or let down to the ground it is over (`find_ground`).
+    lifts: Vec<f32>,
 }
 
 /// Whether a charge has struck out and runs on: its clip has done its part, and its gait
@@ -243,12 +271,15 @@ impl Animator {
             tail: Default::default(),
             wag: 0.0,
             pace_before: 0.0,
+            flying: false,
+            woke: None,
             rest: pose.clone(),
             scratch: (pose.clone(), pose.clone()),
             placed: Vec::new(),
             pose,
             mix: Mix::default(),
             holds: vec![(None, Vec3::ZERO); rig.legs.len()],
+            lifts: vec![0.0; rig.legs.len()],
         }
     }
 
@@ -293,6 +324,11 @@ impl Animator {
         let mut head_free = true;
         let done = |p: &Playing| p.time >= rig.clips[p.clip].seconds - 1e-3;
         let current = self.playing.first().copied();
+        self.flying = now.air.is_some_and(|(spread, _)| spread > if self.flying { 0.5 } else { 0.85 });
+        let woke = *self.woke.get_or_insert(now.rearing);
+        if !now.rearing {
+            self.woke = Some(false);
+        }
         let want = if let Some((since, fall)) = now.dying
             && let Some(clip) = moves.deaths[usize::from(!now.falls_left)].or(moves.deaths[0]).or(moves.deaths[1])
         {
@@ -318,6 +354,32 @@ impl Animator {
             });
             (fade, head_free) = (INTO_BLOW, matches!(blow, Blow::Winding(s) if s < 0.8));
             clip
+        } else if now.rearing
+            && let Some(clip) = if woke { moves.wake.or(moves.rear) } else { moves.rear }
+        {
+            (fade, head_free) = (0.12, false);
+            clip
+        } else if self.flying
+            && let Some(fly) = moves.fly
+        {
+            fade = 0.14;
+            match now.air {
+                _ if now.rise < -1.4 && moves.land.is_some() => moves.land.unwrap_or(fly),
+                Some((_, false)) => moves.glide.unwrap_or(fly),
+                _ => fly,
+            }
+        } else if now.rise.abs() > LEAPS
+            && now.hop.is_none()
+            && let Some(flutter) = moves.fly
+        {
+            // A ground bird up or down a step: a flutter.
+            flutter
+        } else if !standing
+            && moves.gaits.is_empty()
+            && let Some(fly) = moves.fly
+        {
+            fade = 0.3;
+            fly
         } else if now.rise.abs() > LEAPS
             && now.hop.is_none()
             && let Some(&(run, _)) = moves.gaits.last()
@@ -562,6 +624,25 @@ impl Animator {
         (at.rem_euclid(1.0) < duty).then_some(at.floor() as i64)
     }
 
+    /// Raises or lets down each foot to the ground under it, as far as its leg goes: on a
+    /// step, a slope. `feet` is the level the body stands at, `ground` how high the ground at
+    /// a place is over that (none: as if level).
+    pub fn find_ground(&mut self, rig: &Rig, root: &bevy::prelude::Transform, feet: f32, dt: f32, ground: impl Fn(Vec3) -> Option<f32>) {
+        for (i, leg) in rig.legs.iter().enumerate() {
+            let toe = root.transform_point(self.placed[leg.toe].place);
+            // As high over the ground there as its clip has it over the level.
+            let own = self.placed[leg.toe].place.y * root.scale.y;
+            let by = feet + ground(toe).unwrap_or(0.0) + own - toe.y;
+            let long = self.placed[leg.upper].place.distance(self.placed[leg.lower].place) * root.scale.y;
+            let by = if by.abs() < 0.02 { 0.0 } else { by.clamp(-long * 0.8, long * 0.9) };
+            self.lifts[i] += (by - self.lifts[i]) * (14.0 * dt).min(1.0);
+            if self.lifts[i].abs() > 4e-3 {
+                let by: Vec3 = root.rotation.inverse() * Vec3::Y * self.lifts[i] / root.scale.y.max(1e-3);
+                step(rig, &mut self.pose, &mut self.placed, leg, by);
+            }
+        }
+    }
+
     /// Holds each foot that is down where it came down, bending its leg to reach: what the
     /// mixing of gaits, a turn or a change of pace would have it slide. `root` is where the
     /// body stands in the world.
@@ -608,7 +689,7 @@ mod tests {
     }
 
     fn standing() -> Frame {
-        Frame { dt: 1.0 / 60.0, scale: 1.0, pace: 0.0, went: 0.0, rise: 0.0, hop: None, spin: 0.0, doing: Doing::Idle, blow: None, reeling: 0.0, dying: None, falls_left: true, look: (0.0, 0.0), glad: false }
+        Frame { dt: 1.0 / 60.0, scale: 1.0, pace: 0.0, went: 0.0, rise: 0.0, hop: None, air: None, rearing: false, spin: 0.0, doing: Doing::Idle, blow: None, reeling: 0.0, dying: None, falls_left: true, look: (0.0, 0.0), glad: false }
     }
 
     fn toes(rig: &Rig, animator: &Animator) -> Vec<Vec3> {
