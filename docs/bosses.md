@@ -74,7 +74,7 @@ counter, no knockback. What it adds, in `creature.rs` and `creature/moves.rs`:
   (docs/wandering.md), which names the way and how far. A town's elder does.
 - `fallen` (effect, bloom). When it dies by a player's hand, and its body is down, everyone within 32 blocks is told
   (`boss.NS.NAME.fallen`) and takes the effect (**Triumph**: heals twice as fast, learns a tenth
-  more), and a plant may come up on the bare ground about it.
+  more), and a plant may come up about it on its own lair's floor (blocks tagged `lair`).
 - One that has mended 24 health in a fight has those near told that it does, and why
   (`boss.NS.NAME.mends`), once a fight.
 

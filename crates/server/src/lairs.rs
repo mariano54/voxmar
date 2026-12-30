@@ -202,7 +202,8 @@ impl Server {
         let foot = at.floor().as_ivec3();
         let r = reach.ceil() as i32;
         let open = |cell: IVec3| self.block(cell).is_some_and(|b| b.is_air());
-        let ground = |cell: IVec3| self.block(cell).is_some_and(|b| self.content.blocks.info(b).occludes) && !self.placed.contains(&cell);
+        // Only on a lair's own floor: met anywhere else, the ground is not its to change.
+        let ground = |cell: IVec3| self.block(cell).is_some_and(|b| self.content.blocks.def(b).has_tag("lair")) && !self.placed.contains(&cell);
         let mut cells: Vec<IVec3> = (-r..=r)
             .flat_map(|x| (-r..=r).flat_map(move |z| (-2..=2).map(move |y| foot + IVec3::new(x, y, z))))
             .filter(|&cell| (cell - foot).as_vec3().length() <= *reach && open(cell) && ground(cell - IVec3::Y))
@@ -395,6 +396,11 @@ mod tests {
         let mut server = fixture(Vec3::new(20.5, 200.0, 20.5));
         let id = server.place_creature(rootmother(&server), Vec3::new(24.5, 200.0, 20.5), 1, 0.0).unwrap();
         server.creatures.live.get_mut(&id).unwrap().hurt_by = Some(1);
+        // Her hollow's floor about her, and bare stone past it.
+        let floor = server.content.blocks.expect("base:hollow_floor");
+        for (x, z) in (18..=31).flat_map(|x| (14..=27).map(move |z| (x, z))) {
+            server.set_block(IVec3::new(x, FLOOR, z), floor);
+        }
         server.creature_dies(id);
         server.bosses_fallen();
         assert!(server.players[&1].timed_effects.is_empty(), "her body is still falling");
@@ -405,6 +411,14 @@ mod tests {
         let lichen = server.content.blocks.expect("base:glow_lichen");
         let lit = (14..=34).flat_map(|x| (10..=30).map(move |z| IVec3::new(x, 200, z))).filter(|&p| server.block(p) == Some(lichen)).count();
         assert_eq!(lit, 24);
+        // On any other ground she leaves none.
+        let id = server.place_creature(rootmother(&server), Vec3::new(50.5, 200.0, 50.5), 1, 0.0).unwrap();
+        server.creatures.live.get_mut(&id).unwrap().hurt_by = Some(1);
+        server.creature_dies(id);
+        server.tick += 6 * TICKS_PER_SECOND as u64;
+        server.bosses_fallen();
+        let strewn = (40..=60).flat_map(|x| (40..=60).map(move |z| IVec3::new(x, 200, z))).filter(|&p| server.block(p) == Some(lichen)).count();
+        assert_eq!(strewn, 0);
     }
 
     /// Old Tusk is about for one who seeks him, in his woods by day: once, out of sight, and

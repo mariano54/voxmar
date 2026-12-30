@@ -1002,8 +1002,8 @@ pub struct Quarry {
 pub struct Fallen {
     /// An effect for so many seconds, to each player near.
     pub effect: Option<(String, f32)>,
-    /// A plant that comes up on the bare ground about where it fell: how many at most, and
-    /// within how many blocks.
+    /// A plant that comes up on its lair's floor (blocks tagged `lair`) about where it fell: how
+    /// many at most, and within how many blocks.
     pub bloom: Option<(String, u8, f32)>,
 }
 
