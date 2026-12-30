@@ -13,7 +13,7 @@ PALETTE = [
     {"name": "under", "of": 1},
     {"name": "saddle", "of": 0, "tint": [0.58, 0.56, 0.58], "plain": 0.35},
     {"name": "tan", "of": 0, "tint": [1.17, 1.07, 0.93], "plain": 0.3},
-    {"name": "pale", "of": 1, "tint": [1.10, 1.09, 1.08], "plain": 1.0},
+    {"name": "pale", "of": 1, "tint": [1.03, 1.02, 1.00], "plain": 1.0},
     {"name": "dark", "of": 0, "tint": [0.34, 0.33, 0.36], "plain": 0.4},
     {"name": "nose", "rgb": [34, 30, 34]},
     {"name": "mouth", "rgb": [150, 58, 62]},
@@ -42,7 +42,7 @@ def paint(skin, rig, shape):
 
     # The coat from the back down: a dark saddle, grey sides, a pale belly, its zones
     # meeting in short teeth of fur.
-    edge = ragged(p, 2, 1, 1.1) + clumps(p, 8, 3) * 0.016
+    edge = ragged(p, 2, 1, 0.8, 2.0) + clumps(p, 9, 3) * 0.020
     front = np.clip((-z - 0.05) / 0.35, 0, 1)
     slot = np.where(trunk & (y > 0.715 + 0.055 * front + edge), SADDLE, slot)
     slot = np.where(trunk & (y < 0.555 + 0.06 * front + edge), UNDER, slot)
@@ -73,8 +73,8 @@ def paint(skin, rig, shape):
     slot = np.where(skull & (hy < np.where(hz < -0.17, 0.004, -0.030) + jag * 0.5), PALE, slot)
     slot = np.where(skull & (n[:, 1] > 0.4) & (hx < 0.032) & (hz < 0.0), SADDLE, slot)
     # A pale spot over each eye, which shows its mood across a field.
-    slot = np.where(skull & (hy > 0.070) & (hx > 0.050) & (hx < 0.105) & (hz < -0.085), UNDER, slot)
-    slot = np.where(part == "cheek", np.where(hy < 0.0, PALE, COAT), slot)
+    slot = np.where(skull & (hy > 0.070) & (hx > 0.050) & (hx < 0.105) & (hz < -0.085) & (hy < 0.108), UNDER, slot)
+    slot = np.where(part == "cheek", np.where(hy < -0.02, UNDER, COAT), slot)
     slot = np.where(part == "jaw", PALE, slot)
     slot = np.where(part == "nose", NOSE, slot)
     slot = np.where(part == "teeth", TOOTH, slot)
@@ -109,9 +109,9 @@ def paint(skin, rig, shape):
     flow[np.char.startswith(axis, "y")] = V(0, 0, 1)
     across = np.tile(V(1, 0, 0), (len(p), 1))
     across[side] = np.stack([np.zeros(side.sum()), flow[side][:, 2], -flow[side][:, 1]], -1)
-    strokes = fur(p, flow, across, 5, 4.0, 0.46)
+    strokes = fur(p, flow, across, 5, 5.0, 0.66)
     big = np.where(trunk | tail | (part == "cheek"), 1.0, np.where(legs & (y > 0.40), 0.9, 0.55))
-    shade = form + 0.085 * strokes * big + 0.05 * clumps(p, 7, 9)
+    shade = form + 0.070 * strokes * big + 0.075 * clumps(p, 9, 9)
     # The ruff's cut edge catches the light, with its shadow on the shoulder behind.
     shade += 0.12 * (ru & (z > -0.32) & (z < -0.262) & (y > 0.5))
     shade -= 0.14 * ((part == "trunk") & (z > -0.24) & (z < -0.17) & (y > 0.48) & (y < 0.80))
@@ -139,7 +139,7 @@ def paint(skin, rig, shape):
 
 
 def make():
-    shape = canine.Shape()
+    shape = canine.Shape(girth=1.14, ruff=1.30, tail=1.30, muzzle=0.78, snout=1.22, head=1.13, broad=1.12, haunch=1.20, bone=1.16, ears=0.94)
     rig = canine.skeleton(shape)
     mesh = canine.body(rig, shape)
     skin = Skin(mesh, bias={"*": (1.15, 1.0, 1.0)})

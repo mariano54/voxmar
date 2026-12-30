@@ -1827,6 +1827,7 @@ fn show(
             let along = (shown.position - before).with_y(0.0).dot(facing);
             let way = shown.view.velocity.with_y(0.0).normalize_or_zero().dot(facing);
             let backing = way < -0.2;
+            let hops = def.movement.style == Style::Hopper;
             let name = (shown.move_shown > 0).then(|| def.moves.get(shown.move_shown as usize - 1).map(|m| m.name.as_str())).flatten();
             let blow = attack.and_then(|a| rig.moves.attack(name, a.style)).and_then(|clip| {
                 let blow = match (coil, shown.striking) {
@@ -1843,6 +1844,13 @@ fn show(
                 scale: scale * def.body.rig_scale,
                 pace: if backing { -speed } else { speed },
                 went: if dt > 0.0 { along } else { 0.0 },
+                rise: if shown.dying.is_none() { shown.view.velocity.y } else { 0.0 },
+                hop: (hops && speed > 0.3).then(|| {
+                    // Its own small hop, or one up a step: by the speed it left the ground at.
+                    let rise = shown.view.velocity.y - creature::motion::GRAVITY * (now - shown.told_at).min(AHEAD);
+                    let left = (def.movement.jump.min(6.0) * 0.75).max(shown.view.velocity.y);
+                    ((left - rise) / (2.0 * left).max(0.1)).clamp(0.0, 1.0)
+                }),
                 spin: shown.spin,
                 doing: shown.view.pose,
                 blow,
@@ -1858,7 +1866,7 @@ fn show(
                     *planted = model.animator.down(&rig.rig, leg);
                 }
             }
-            if dt > 0.0 && shown.dying.is_none() && shown.position.distance(eye) < PLANTED_WITHIN {
+            if dt > 0.0 && !hops && shown.dying.is_none() && shown.position.distance(eye) < PLANTED_WITHIN {
                 model.animator.plant(&rig.rig, &root, dt);
             }
             for (bone, at) in model.bones.iter().zip(&model.animator.placed) {

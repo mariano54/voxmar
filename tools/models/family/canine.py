@@ -30,6 +30,9 @@ class Shape:
     head: float = 1.1
     ears: float = 1.0
     bone: float = 1.1
+    # How broad its skull is, and how heavy its shoulders and thighs.
+    broad: float = 1.0
+    haunch: float = 1.0
 
 
 def skeleton(s: Shape):
@@ -105,16 +108,18 @@ def ruff(m, s, up):
     if k <= 0:
         return
 
-    def ring(z, top, bot, half, pitch, spread=0.0):
-        a = section(z, top + up, bot + up, half * k, flat=0.5, base=0.45, up=0.7, low=0.28, tuck=0.86, pitch=pitch)
-        return a
+    def ring(z, top, bot, half, pitch, full=1.0):
+        # A heavier mane is wider, stands higher and hangs lower: most of all in its middle,
+        # while its edges lie close, on the cheeks before and the shoulders behind.
+        by = (k - 1) * full
+        return section(z, top + up + by * 0.07, bot + up - by * 0.17, half * (1 + by), flat=0.5, base=0.45, up=0.7, low=0.28, tuck=0.86, pitch=pitch)
 
-    front = ring(-0.535, 1.035, 0.775, 0.125, 32)
+    front = ring(-0.535, 1.035, 0.775, 0.125, 32, 0.35)
     mid = ring(-0.445, 0.985, 0.60, 0.180, 24)
-    wide = ring(-0.335, 0.925, 0.475, 0.200, 12)
+    wide = ring(-0.335, 0.925, 0.475, 0.200, 12, 0.85)
     # The points: each corner's lock reaches back and down, the places between cut in.
-    back = ring(-0.215, 0.862, 0.44, 0.180, 4)
-    notch = ring(-0.285, 0.868, 0.47, 0.170, 6)
+    back = ring(-0.205, 0.850, 0.43, 0.172 * max(s.girth, 1.0) if k > 1 else 0.180, 4, 0.0 if k > 1 else 1.0)
+    notch = ring(-0.285, 0.868, 0.47, 0.170, 6, 0.5)
     n = 8
     ids = m.loft("ruff", [front, mid, wide], [{"neck2": 0.6, "head": 0.4}, {"neck1": 0.7, "neck2": 0.3}, {"chest": 0.7, "neck1": 0.3}], caps=(True, False))
     edge = ids[-1]
@@ -146,11 +151,12 @@ def skull(m, r, s):
     sec = lambda z, top, bot, half, **k: np.array([P(x, y, 0) + V(0, 0, z * h) for x, y, _ in section(0, top, bot, half, **k)])
     # Back of the skull, cheeks, brow, stop, muzzle, nose.
     n = lambda z: -0.17 + (z + 0.17) * mz
+    w = s.broad
     rings = [
-        sec(0.055, 0.085, -0.10, 0.085),
-        sec(0.0, 0.118, -0.115, 0.138, up=0.66, low=0.34, tuck=0.9),
-        sec(-0.075, 0.125, -0.108, 0.146, flat=0.5, up=0.62, low=0.36, tuck=0.92),
-        sec(-0.112, 0.112, -0.085, 0.127, flat=0.62, up=0.64, low=0.29, tuck=0.95),
+        sec(0.055, 0.085, -0.10, 0.085 * w),
+        sec(0.0, 0.118, -0.115, 0.138 * w, up=0.66, low=0.34, tuck=0.9),
+        sec(-0.075, 0.125, -0.108, 0.146 * w, flat=0.5, up=0.62, low=0.36, tuck=0.92),
+        sec(-0.112, 0.112, -0.085, 0.127 * w, flat=0.62, up=0.64, low=0.29, tuck=0.95),
         sec(-0.178, 0.040, -0.060, 0.066 * sn, flat=0.62, base=0.8, up=0.72, low=0.2, tuck=1.0),
         sec(n(-0.28), 0.028, -0.055, 0.058 * sn, flat=0.62, base=0.85, up=0.66, low=0.2, tuck=1.0),
         sec(n(-0.352), 0.016, -0.050, 0.046 * sn, flat=0.7, base=0.85, up=0.7, low=0.2, tuck=1.0),
@@ -181,8 +187,8 @@ def skull(m, r, s):
     # Cheek ruffs: a pointed lock each side, back and down from the cheek.
     for x in (-1, 1):
         for y0, y1, tz, ty, out in ((0.05, -0.04, 0.10, -0.03, 0.180), (-0.03, -0.105, 0.085, -0.125, 0.155)):
-            base = [P(x * 0.140, y0, -0.045), P(x * 0.128, (y0 + y1) / 2, -0.105), P(x * 0.128, y1, -0.05), P(x * 0.115, (y0 + y1) / 2, 0.02)]
-            m.tuft("cheek", base, P(x * out * max(s.ruff, 0.8), ty, tz), "head")
+            base = [P(x * 0.140 * w, y0, -0.045), P(x * 0.128 * w, (y0 + y1) / 2, -0.105), P(x * 0.128 * w, y1, -0.05), P(x * 0.115 * w, (y0 + y1) / 2, 0.02)]
+            m.tuft("cheek", base, P(x * out * w * float(np.clip(s.ruff, 0.8, 1.22)), ty, tz), "head")
     eyes(m, r, s)
 
 
@@ -214,8 +220,9 @@ def eyes(m, r, s):
     P = lambda x, y, z: c + V(x, y, z) * h
     for name, x in (("eye_l", -1), ("eye_r", 1)):
         # The plane itself, from the brow's corner in to the muzzle's root.
-        a, b = P(x * 0.127, 0.042, -0.112), P(x * 0.066 * s.snout, 0.012, -0.178)
-        d, e = P(x * 0.121, -0.028, -0.112), P(x * 0.066 * s.snout, -0.040, -0.178)
+        w = s.broad
+        a, b = P(x * 0.127 * w, 0.042, -0.112), P(x * 0.066 * s.snout, 0.012, -0.178)
+        d, e = P(x * 0.121 * w, -0.028, -0.112), P(x * 0.066 * s.snout, -0.040, -0.178)
         n = np.cross(b - a, d - a) * -x
         n = n / np.linalg.norm(n)
         at = lambda u, v: (a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + e * u) * v
@@ -238,13 +245,13 @@ def tail(m, r, s):
 
 
 def foreleg(m, r, s):
-    b = s.bone
+    b, h = s.bone, s.haunch
     p = [r.at["fr_scapula"], r.at["fr_upper"], r.at["fr_lower"], r.at["fr_foot"], r.at["fr_toe"]]
     out = V(0.028, 0, 0)
     p = [p[0] + V(0.045, -0.02, 0), p[1] + V(0.018, 0, 0)] + p[2:]
     bones = ["fr_scapula", "fr_upper", "fr_lower", "fr_foot"]
     secs = [
-        (0.15, 0.035, 0.070, 0.055), (0.75, 0.050, 0.100, 0.090), (1.35, 0.052 * b, 0.088, 0.085), (1.85, 0.046 * b, 0.062, 0.066), (2.12, 0.041 * b, 0.048, 0.050),
+        (0.15, 0.035 * h, 0.070 * h, 0.055 * h), (0.75, 0.050 * h, 0.100 * h, 0.090 * h), (1.35, 0.052 * b * h, 0.088 * h, 0.085 * h), (1.85, 0.046 * b * h**0.7, 0.062 * h**0.7, 0.066 * h**0.7), (2.12, 0.041 * b, 0.048, 0.050),
         (2.85, 0.034 * b, 0.034, 0.036), (3.1, 0.036 * b, 0.037, 0.038), (3.85, 0.036 * b, 0.034, 0.036),
     ]
     limb(m, "fr_leg", p, bones, secs)
@@ -252,11 +259,11 @@ def foreleg(m, r, s):
 
 
 def hindleg(m, r, s):
-    b = s.bone
+    b, h = s.bone, s.haunch
     p = [r.at["hr_upper"] + V(0.012, 0.055, 0.02), r.at["hr_lower"] + V(0.008, 0, 0), r.at["hr_foot"], r.at["hr_toe"]]
     bones = ["hr_upper", "hr_lower", "hr_foot"]
     secs = [
-        (0.0, 0.034, 0.085, 0.085), (0.38, 0.055, 0.115, 0.125), (0.85, 0.050 * b, 0.075, 0.110), (1.18, 0.043 * b, 0.056, 0.075), (1.7, 0.034 * b, 0.036, 0.046),
+        (0.0, 0.034 * h, 0.085 * h, 0.085 * h), (0.38, 0.055 * h, 0.115 * h, 0.125 * h), (0.85, 0.050 * b * h, 0.075 * h, 0.110 * h), (1.18, 0.043 * b * h**0.7, 0.056 * h**0.7, 0.075 * h**0.7), (1.7, 0.034 * b, 0.036, 0.046),
         (2.0, 0.033 * b, 0.034, 0.044), (2.3, 0.031 * b, 0.030, 0.034), (2.88, 0.034 * b, 0.032, 0.034),
     ]
     limb(m, "hr_leg", p, bones, secs)

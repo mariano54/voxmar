@@ -108,6 +108,12 @@ pub struct Frame {
     /// how far it went this frame.
     pub pace: f32,
     pub went: f32,
+    /// How fast it rises (or falls, negative) through the air, blocks a second: 0 on the
+    /// ground.
+    pub rise: f32,
+    /// One that gets about by hopping: how far through its hop it is, 0 as it leaves the
+    /// ground to 1 as it lands.
+    pub hop: Option<f32>,
     /// How fast it turns, radians a second, to its left positive.
     pub spin: f32,
     pub doing: Doing,
@@ -183,6 +189,7 @@ pub struct Animator {
     pace_before: f32,
     pub pose: Pose,
     pub placed: Vec<Local>,
+    rest: Pose,
     scratch: (Pose, Pose),
     mix: Mix,
     /// Where each foot that is down was put, in the world, and how far off it is drawn as
@@ -199,6 +206,11 @@ const INTO_STAND: f32 = 0.24;
 const STAYS: f32 = 0.10;
 /// How much bigger a young one's head is, for its size, than a grown one's.
 const YOUNG_HEAD: f32 = 1.22;
+/// Rising or falling faster than this it is in the air: up a step, or down one.
+const LEAPS: f32 = 1.6;
+/// Where in a hopping gait's cycle its hinds have pushed off, and where they come down
+/// again past its fores.
+const HOP: (f32, f32) = (0.14, 0.94);
 /// Slower than this it stands.
 const STANDS: f32 = 0.12;
 
@@ -223,6 +235,7 @@ impl Animator {
             tail: Default::default(),
             wag: 0.0,
             pace_before: 0.0,
+            rest: pose.clone(),
             scratch: (pose.clone(), pose.clone()),
             placed: Vec::new(),
             pose,
@@ -297,6 +310,14 @@ impl Animator {
             });
             (fade, head_free) = (INTO_BLOW, matches!(blow, Blow::Winding(s) if s < 0.8));
             clip
+        } else if now.rise.abs() > LEAPS
+            && now.hop.is_none()
+            && let Some(&(run, _)) = moves.gaits.last()
+        {
+            // A leap: its longest stretch going up, gathering its feet as it comes down.
+            time = Some(rig.clips[run].seconds * if now.rise > 0.0 { 0.34 } else { 0.92 });
+            (fade, self.reach) = (0.12, 1.0);
+            run
         } else if !standing {
             let pace = now.pace.abs() / sized;
             let clip = match moves.stalk {
@@ -400,17 +421,27 @@ impl Animator {
                 total += p.share;
             }
             let covered = if total > 1e-3 { sum / total * scale } else { stride };
-            self.phase += now.went / (covered * self.reach).max(1e-3);
-        } else {
+            if let Some(hop) = now.hop {
+                // A hop's push, flight and landing are the server's: its clip keeps up with
+                // them, never going back.
+                self.reach = 1.0;
+                let behind = (HOP.0 + (HOP.1 - HOP.0) * hop - self.phase).rem_euclid(1.0);
+                self.phase += if behind < 0.5 { behind * (22.0 * dt).min(1.0) } else { 0.0 };
+            } else {
+                self.phase += now.went / (covered * self.reach).max(1e-3);
+            }
+        } else if now.rise.abs() <= LEAPS {
             self.reach += (0.0 - self.reach) * (9.0 * dt).min(1.0);
         }
         let turning = rig.clips[want].meta.turn;
         for (i, p) in self.playing.iter_mut().enumerate() {
             let c = &rig.clips[p.clip];
-            if is_gait(p.clip) {
+            if i == 0 && let Some(time) = time {
+                // Eased, so a leap's gathering is a movement; a blow's and a death's own
+                // times run on by themselves.
+                p.time = if is_gait(p.clip) { p.time.rem_euclid(c.seconds) + (time - p.time.rem_euclid(c.seconds)) * (9.0 * dt).min(1.0) } else { time };
+            } else if is_gait(p.clip) {
                 p.time = self.phase * c.seconds;
-            } else if i == 0 && let Some(time) = time {
-                p.time = time;
             } else if i == 0 && let Some(turn) = turning {
                 p.time += now.spin.abs() * dt / turn.max(0.05) * c.seconds;
             } else {
@@ -429,11 +460,14 @@ impl Animator {
                 p.share
             };
             if share > 1e-3 {
+                // From its rest: a clip says nothing of a bone it never moves from it.
+                self.scratch.0.0.clone_from(&self.rest.0);
                 rig.clips[p.clip].sample(p.time, &mut self.scratch.0);
                 self.mix.add(&self.scratch.0, share);
             }
         }
         if stood > 1e-3 {
+            self.scratch.0.0.clone_from(&self.rest.0);
             rig.clips[moves.idle].sample(self.phase * 0.3, &mut self.scratch.0);
             self.mix.add(&self.scratch.0, stood);
         }
@@ -566,7 +600,7 @@ mod tests {
     }
 
     fn standing() -> Frame {
-        Frame { dt: 1.0 / 60.0, scale: 1.0, pace: 0.0, went: 0.0, spin: 0.0, doing: Doing::Idle, blow: None, reeling: 0.0, dying: None, falls_left: true, look: (0.0, 0.0), glad: false }
+        Frame { dt: 1.0 / 60.0, scale: 1.0, pace: 0.0, went: 0.0, rise: 0.0, hop: None, spin: 0.0, doing: Doing::Idle, blow: None, reeling: 0.0, dying: None, falls_left: true, look: (0.0, 0.0), glad: false }
     }
 
     fn toes(rig: &Rig, animator: &Animator) -> Vec<Vec3> {

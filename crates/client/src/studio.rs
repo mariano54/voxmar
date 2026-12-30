@@ -18,7 +18,8 @@
 
 use bevy::prelude::*;
 use voxmar_engine::creature::brain::Pose;
-use voxmar_engine::creature::CreatureDef;
+use voxmar_engine::creature::motion::GRAVITY;
+use voxmar_engine::creature::{CreatureDef, Style};
 use voxmar_engine::genes::{Gene, GeneKind, Genome};
 use voxmar_protocol::{CreatureGone, CreatureView, STAGGERED};
 
@@ -217,6 +218,13 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
             if name == "stalk" {
                 view.pose = Pose::Crouched;
             }
+            // One that hops is lifted by the server, hop by hop, as its body goes.
+            if def.movement.style == Style::Hopper {
+                let left = def.movement.jump.min(6.0) * 0.75;
+                let aloft = show.time % (2.0 * left / GRAVITY + 0.05);
+                view.velocity.y = (left - GRAVITY * aloft).max(-left);
+                view.position.y += (left * aloft - GRAVITY * aloft * aloft * 0.5).max(0.0);
+            }
         }
         "circle" => {
             // Round a point ahead of it, facing it all the while, as a hunter does the player.
@@ -287,7 +295,7 @@ fn pace_of(scene: &str, def: &CreatureDef) -> f32 {
 fn look(studio: Res<Studio>, launch: Res<Launch>, show: Res<Show>, mut camera: Query<(&mut Transform, &mut Projection), With<Camera3d>>) {
     let (Some(middle), Ok((mut transform, mut projection))) = (show.middle, camera.single_mut()) else { return };
     let size = launch.content.creatures.find(&studio.name).map_or((1.0, 1.0), |id| launch.content.creatures.get(id).def.body.size);
-    let [round, up, away] = studio.view.unwrap_or([125.0, -10.0, 1.5 + size.0.max(size.1) * 3.6]);
+    let [round, up, away] = studio.view.unwrap_or([125.0, -10.0, 2.9 * size.1.max(size.0 * 1.5)]);
     let turn = Quat::from_rotation_y(round.to_radians()) * Quat::from_rotation_x(up.to_radians());
     if let Projection::Perspective(lens) = &mut *projection {
         lens.fov = LENS.to_radians();
