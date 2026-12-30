@@ -1118,7 +1118,8 @@ less than the way straight to the lamp would leave, the light came round a corne
 lamps' mean stands nearer than any of them, they are on several sides: there it falls evenly.
 Its hue goes from gold by a flame through orange to a dull ember (`flame_hue`). Wet ground, and
 anything else that shines, mirrors the same lamp (`lamp_glint`). Creatures and players take the
-level and the hue where they stand (`Lamps::hue`).
+same light from the same lamp (`Lamps::around` where they stand, `BodyLight::by_lamp`,
+`lit_body`), and lightning and the caves' own glimmer with it.
 
 Under the ground, where no sky reaches, what is near the eye is a little lighter than nothing
 (`least_light`: tops from walls, fading within a few dozen blocks), so a cave beyond the torch is

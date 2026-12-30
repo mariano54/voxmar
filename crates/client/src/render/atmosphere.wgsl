@@ -120,6 +120,43 @@ fn dusk_glow(a: Atmosphere, direction: vec3<f32>) -> vec3<f32> {
     return a.afterglow.rgb * ember + vec3(0.95, 0.4, 0.52) * strength * rose;
 }
 
+const BLOCK_LIGHT_COLOR = vec3(1.0, 0.74, 0.44);
+const BLOCK_LIGHT_FAR = vec3(1.0, 0.5, 0.2);
+
+// The hue of block light by its level: a flame's gold by it, deepening through orange to a dull
+// ember at the edge of the dark (render/mod.rs `SceneLight` is the same).
+fn flame_hue(level: f32) -> vec3<f32> {
+    return mix(BLOCK_LIGHT_FAR, BLOCK_LIGHT_COLOR, smoothstep(0.2, 0.95, level));
+}
+
+// Lightning's light on a face turned `normal`, in the open: hard and blue-white from the bolt's
+// side, so for an instant every trunk and wall stands out from its own dark.
+fn strike_light(a: Atmosphere, normal: vec3<f32>, foliage: bool, sky: f32) -> vec3<f32> {
+    let strike = a.strike;
+    if strike.w <= 0.0 {
+        return vec3(0.0);
+    }
+    let facing = dot(normal, strike.xyz);
+    return STRIKE_LIGHT * strike.w * select(max(facing, 0.0), 0.7, foliage) * smoothstep(0.3, 0.9, sky);
+}
+
+const STRIKE_LIGHT: vec3<f32> = vec3<f32>(2.1, 2.4, 3.1);
+
+// The light no place goes below. Under the ground, where no sky reaches, the eye makes out a
+// little more of what is near: tops from walls, a pillar from the wall behind it, fading into
+// the dark within a couple of dozen blocks.
+fn least_light(eye: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, sky: f32) -> vec3<f32> {
+    let least = vec3(0.010, 0.010, 0.014);
+    if sky > 0.3 {
+        return least;
+    }
+    let away = distance(world, eye);
+    let turned = 0.62 + 0.38 * normal.y + 0.16 * abs(normal.x);
+    return least + CAVE_LIGHT * turned * exp(-away / 26.0) * (1.0 - sky / 0.3);
+}
+
+const CAVE_LIGHT = vec3(0.072, 0.08, 0.108);
+
 // How brightly block light of `level` (0..1) lies on a face with `normal`, from a lamp
 // `to_lamp` away (blocks) that gives `lamp_level` (0..1; 0 where none is known): the light the
 // engine spread, on faces by their turn to the flame, and close by the bright pool of the flame
@@ -169,7 +206,10 @@ fn weather_fog_depth(a: Atmosphere, y0: f32, dy: f32, distance: f32) -> f32 {
     if a.fog.w <= 0.0 {
         return 0.0;
     }
-    return a.fog.w * distance * layer_mean(y0, dy, a.fog_shape.x, a.fog_shape.y);
+    let depth = a.fog.w * distance * layer_mean(y0, dy, a.fog_shape.x, a.fog_shape.y);
+    // Falling rain hides what is far as fog does, but what is near stands clear and dark in it:
+    // it was one grey wash over trees twenty blocks off.
+    return mix(depth, depth * depth / (depth + 0.5), saturate(a.cloud_shape.w * 1.5));
 }
 
 fn weather_fog_density(a: Atmosphere, y: f32) -> f32 {

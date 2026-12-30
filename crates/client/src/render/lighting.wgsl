@@ -7,7 +7,7 @@
 #define_import_path voxmar::lighting
 
 #import bevy_pbr::mesh_view_bindings::{view, lights, globals}
-#import voxmar::atmosphere::{Atmosphere, Aerial, aerial, cloud_across, cloud_light, cloud_seen, dusk_glow, dusk_tint, lamp_shade, far_color, water_glow}
+#import voxmar::atmosphere::{Atmosphere, Aerial, aerial, cloud_across, cloud_light, cloud_seen, dusk_glow, dusk_tint, flame_hue, lamp_shade, least_light, strike_light, STRIKE_LIGHT, far_color, water_glow}
 #import voxmar::clouds::value_noise
 #ifdef CLOUD_MAP
 #import voxmar::atmosphere::cloud_map_sampler
@@ -34,8 +34,6 @@ const NORMALS = array<vec3<f32>, 8>(
 );
 // Minecraft-style directional shading for ambient light.
 const FACE_SHADE = array<f32, 8>(0.62, 0.62, 1.0, 0.5, 0.8, 0.8, 0.85, 0.85);
-const BLOCK_LIGHT_COLOR = vec3(1.0, 0.74, 0.44);
-const BLOCK_LIGHT_FAR = vec3(1.0, 0.5, 0.2);
 // Share of the sunlight on open ground that it scatters back up, on average over grass,
 // sand, rock and leaves.
 const GROUND_ALBEDO: f32 = 0.3;
@@ -43,12 +41,6 @@ const GROUND_ALBEDO: f32 = 0.3;
 // Brightness rises slowly at low light levels, like Minecraft's light table.
 fn light_curve(level: f32) -> f32 {
     return level / (2.5 - 1.5 * level);
-}
-
-// The hue of block light by its level: a flame's gold by it, deepening through orange to a dull
-// ember at the edge of the dark (render/mod.rs `SceneLight` is the same).
-fn flame_hue(level: f32) -> vec3<f32> {
-    return mix(BLOCK_LIGHT_FAR, BLOCK_LIGHT_COLOR, smoothstep(0.2, 0.95, level));
 }
 
 // The lamp that lights a place (render/lamps.rs): where it stands from there and its level (0
@@ -196,14 +188,14 @@ fn shade_normal(
     if block > 0.0 || atmosphere.held.w > 0.0 {
         torch = lamp_light(block, world, normal, foliage) * ao * mix(ao, 1.0, 0.5);
     }
-    let floor = least_light(world, normal, sky) * ao;
+    let floor = least_light(view.world_position, world, normal, sky) * ao;
     // Sunlight bounced off the sunlit ground around: a wall sees half ground, an underside
     // all of it. Without it the shaded side of a one-block step was lit by the sky alone,
     // several times darker than the sunlit ground beside it, and the corners of terraced
     // beaches and grass ledges stood out as dark teeth.
     let bounce = sun_col * max(to_sun.y, 0.0) * GROUND_ALBEDO * 0.5 * (1.0 - normal.y) * open * ao
         * atmosphere.ground.w;
-    var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + torch + floor + strike_light(normal, foliage, sky) * ao;
+    var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + torch + floor + strike_light(atmosphere, normal, foliage, sky) * ao;
     if foliage && open > 0.0 && atmosphere.surface.z > 0.0 {
         // Sunlight through leaves and blades, brightest looking towards the sun. A leaf in
         // the shade of the crown it belongs to still glows where only a leaf or so lies
@@ -232,34 +224,6 @@ fn shade_normal(
     }
     return albedo * light;
 }
-
-// Lightning's light on a face turned `normal`, in the open: hard and blue-white from the bolt's
-// side, so for an instant every trunk and wall stands out from its own dark.
-fn strike_light(normal: vec3<f32>, foliage: bool, sky: f32) -> vec3<f32> {
-    let strike = atmosphere.strike;
-    if strike.w <= 0.0 {
-        return vec3(0.0);
-    }
-    let facing = dot(normal, strike.xyz);
-    return STRIKE_LIGHT * strike.w * select(max(facing, 0.0), 0.7, foliage) * smoothstep(0.3, 0.9, sky);
-}
-
-const STRIKE_LIGHT = vec3(2.1, 2.4, 3.1);
-
-// The light no place goes below. Under the ground, where no sky reaches, the eye makes out a
-// little more of what is near: tops from walls, a pillar from the wall behind it, fading into
-// the dark within a couple of dozen blocks.
-fn least_light(world: vec3<f32>, normal: vec3<f32>, sky: f32) -> vec3<f32> {
-    let least = vec3(0.010, 0.010, 0.014);
-    if sky > 0.3 {
-        return least;
-    }
-    let away = distance(world, view.world_position);
-    let turned = 0.62 + 0.38 * normal.y + 0.16 * abs(normal.x);
-    return least + CAVE_LIGHT * turned * exp(-away / 26.0) * (1.0 - sky / 0.3);
-}
-
-const CAVE_LIGHT = vec3(0.072, 0.08, 0.108);
 
 // Per-fragment lighting terms shared across multiple faces at the same world position
 // (distant terrain steps/crowns, water surface + glint), so cloud shadows, sky falloff
@@ -331,7 +295,7 @@ fn shade_surface(
     let ambient = s.ambient_sky * dusk_tint(atmosphere, normal * 0.5) * ambient_shade * occlusion;
     let floor = vec3(0.010, 0.010, 0.014) * ao;
     let bounce = s.sun_col * max(s.to_sun.y, 0.0) * GROUND_ALBEDO * 0.5 * (1.0 - normal.y) * s.open * ao * atmosphere.ground.w;
-    var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + floor + strike_light(normal, foliage, 1.0) * s.open;
+    var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + floor + strike_light(atmosphere, normal, foliage, 1.0) * s.open;
     if foliage && s.foliage_back > 0.0 {
         var glow = sunlit;
         if sunlit < 0.5 {

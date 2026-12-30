@@ -281,7 +281,7 @@ fn cloud_layer(a: Atmosphere, eye: vec3<f32>, direction: vec3<f32>, distance: f3
     let sun_lit_base = sunlight * phase;
     // Cloud is lit by the whole sky and by the bright land under it, not by the thin light
     // that reaches the ground's shade: its undersides are a soft blue grey, never black.
-    let sky_base = (sky * CLOUD_AMBIENT + sun * CLOUD_BOUNCE * max(to_sun.y, 0.0)) * (1.0 - 0.55 * storm);
+    let sky_base = (sky * CLOUD_AMBIENT + sun * CLOUD_BOUNCE * max(to_sun.y, 0.0)) * (1.0 - 0.72 * storm);
     // The sun just gone still reaches the cloud from under the horizon, on its side most.
     let toward = 0.5 + 0.5 * dot(direction.xz / max(length(direction.xz), 1e-3), a.dusk.xy);
     let from_under = a.afterglow.rgb * (0.12 + 0.55 * toward * toward);
@@ -315,7 +315,7 @@ fn cloud_layer(a: Atmosphere, eye: vec3<f32>, direction: vec3<f32>, distance: f3
             let lit = sun_lit_base * sunlit;
             // Sky light, less of it low down, where the cloud above hides the sky.
             // Its heads and creases show underneath too, all there is to see of a storm's.
-            let relief = mix(1.25, 0.72, smoothstep(0.35, 1.25, dh.z));
+            let relief = mix(1.25 + 0.5 * storm, 0.72 - 0.12 * storm, smoothstep(0.35, 1.25, dh.z));
             let ambient = sky_base * relief * mix(0.72, 1.1, h) + from_under * mix(1.0, 0.35, h) * (1.0 - 0.5 * density);
             // Lightning inside the cloud lights it from within, a few hundred blocks round.
             // And sunlight come down through the cloud, more where it is thinner, so an underside
@@ -455,7 +455,7 @@ fn accumulate(in: FullscreenVertexOutput) -> Accumulated {
     let ray = vec2<i32>(in.position.xy);
     let now = textureLoad(march_texture, ray, 0);
     let depths = textureLoad(ray_depths, ray, 0).rg;
-    var blend = previous.blend.x;
+    let blend = previous.blend.x;
     if blend >= 0.999 {
         return Accumulated(now, depths.r);
     }

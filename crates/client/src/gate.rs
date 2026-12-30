@@ -2644,7 +2644,7 @@ fn material_sounds(world: &World, row: &[(IVec3, BlockId, Holder)]) -> Result<St
     for (block, material) in of_material {
         let name = &registry.def(block).name;
         for (cue, needed) in [(Cue::Break, true), (Cue::Hit, false)] {
-            let wanted: Vec<String> = material.clips(cue).map(|(paths, _)| paths.to_vec()).unwrap_or_default();
+            let wanted: Vec<String> = material.clips(cue).map(|(paths, ..)| paths.to_vec()).unwrap_or_default();
             match asked.iter().find(|&&(b, c, _)| b == block && c == cue) {
                 Some((.., paths)) if *paths == wanted => heard.push(format!("{name} {cue:?} as {} ({} clips)", material.name, paths.len())),
                 Some((.., paths)) => wrong.push(format!("{name} {cue:?} asked for {paths:?}, not {}'s {wanted:?}", material.name)),
@@ -16947,6 +16947,10 @@ fn combat_feel(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
                 Ok(format!("sounds asked for, the creature jolted, {bursts} bursts of sparks, the hand knocked back {:.3}, the view turned {:.2} degrees, the edges reddened", -hand.z, turned.length().to_degrees()))
             };
             gate.check("combat feel: blows", result);
+            // By now the player has swum, jumped, or taken something in hand.
+            let events = &world.resource::<crate::sfx::events::EventsAsked>().0;
+            let result = if events.is_empty() { Err("nothing the player did asked for an event's sound".into()) } else { Ok(format!("{events:?}")) };
+            gate.check("event sounds", result);
             // What the fights before showed: creatures planting and coiling deep into their
             // strikes, standing out their recovery, and the fallen going up in smoke as they
             // vanish.

@@ -10,6 +10,7 @@ Part of the creatures, food and breeding design:
 - [skills.md](skills.md): the skill list and level guides
 - [systems-web.md](systems-web.md): how all of it connects
 - [creature-data.md](creature-data.md): the data formats and modding
+- [models.md](models.md): modelled bodies and their animation, and how to add a species
 
 Sources: the mob survey (35 mods, 894 creatures, `research/mob-mods.html`, published at
 https://claude.ai/artifact/SLhdhhcRaJyEYQmiSVxubW) and the farming research

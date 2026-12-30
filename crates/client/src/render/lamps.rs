@@ -7,7 +7,7 @@
 //! exact for a single lamp, so the shaders (atmosphere.wgsl, `lamp_shade`; lighting.wgsl,
 //! `lamp_light`) shade every face by its turn to the flame and brighten the pool about it, a
 //! grove of glowcaps lies in teal light, and the engine's level still stops it all at walls.
-//! What moves, creatures and people, asks `Lamps::hue` where it stands instead.
+//! What moves, creatures and people, asks `Lamps::around` where it stands instead.
 
 use bevy::prelude::*;
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
@@ -63,14 +63,21 @@ impl Lamps {
         self.0.as_ref().map_or(Vec4::ZERO, |boxes| boxes.corner.as_vec3().extend(CELL as f32))
     }
 
-    /// The hue of the lamps' light where a body stands, linear, times the share of it that is
-    /// coloured, and that share: shaders that bind the boxes look it up for every point instead.
-    pub fn hue(&self, at: Vec3) -> Vec4 {
+    /// Where the lamp that lights a body at `at` stands, its level over 15 in w (0 for none),
+    /// and the hue of its light, linear, times the share of it that is coloured, and that share:
+    /// shaders that bind the boxes look them up for every point instead. In steps too fine to
+    /// see, so a body walking about does not have its material written every frame.
+    pub fn around(&self, at: Vec3) -> (Vec4, Vec4) {
         let mut sum = Sum::default();
         for lamp in self.0.iter().flat_map(|boxes| &boxes.lamps) {
             sum.add(lamp, at);
         }
-        sum.mean().0
+        let (hue, place) = sum.mean();
+        if place.w <= 0.0 {
+            return (Vec4::ZERO, Vec4::ZERO);
+        }
+        let step = |v: Vec4, steps: f32| (v * steps).round() / steps;
+        (step(place + at.extend(0.0), 8.0).truncate().extend(place.w), step(hue, 32.0))
     }
 }
 
@@ -289,7 +296,8 @@ mod tests {
         assert!((point + blended.truncate()).distance(lamps[0].at) < 0.05, "{blended}");
         assert!((blended.w - 0.8).abs() < 0.01);
         let near = Lamps(Some(Arc::new(Boxes { lamps: lamps.to_vec(), ..default() })));
-        assert!(near.hue(point).w > 0.99);
-        assert_eq!(near.hue(Vec3::new(20.0, 90.0, 20.0)), Vec4::ZERO);
+        let (place, hue) = near.around(point);
+        assert!(place.truncate().distance(lamps[0].at) < 0.11 && hue.w > 0.99, "{place} {hue}");
+        assert_eq!(near.around(Vec3::new(20.0, 90.0, 20.0)), (Vec4::ZERO, Vec4::ZERO));
     }
 }

@@ -64,6 +64,8 @@ pub struct MusicRules {
     pub boss: BossMusic,
     /// Seconds a track takes to fade out when the player starts or leaves a game.
     pub fade_out: f32,
+    /// Seconds a track takes to come in, but for a motif, which opens as it was written.
+    pub fade_in: f32,
     /// Seconds before another pick when a borrowed track cannot be read or decoded.
     pub retry_after: f32,
     /// Seconds before a track when music is turned back on with `M`.
@@ -262,6 +264,7 @@ struct File {
     now_playing: Option<NowPlaying>,
     boss: Option<BossMusic>,
     fade_out: Option<f32>,
+    fade_in: Option<f32>,
     retry_after: Option<f32>,
     resume_after: Option<f32>,
     own_share: Option<f32>,
@@ -287,6 +290,7 @@ impl Default for MusicRules {
             now_playing: NowPlaying { shown: 6.0, fade: 1.0 },
             boss: BossMusic::default(),
             fade_out: 1.5,
+            fade_in: 1.2,
             retry_after: 2.0,
             resume_after: 2.0,
             own_share: 1.0,
@@ -316,7 +320,7 @@ impl MusicRules {
             if let Some(home) = &read.home {
                 check_home(home).map_err(|e| format!("{}/{FILE}: {e}", file.package))?;
             }
-            replace!(volume, borrowed_volume, first_menu_delay, gap, menu_gap, now_playing, boss, fade_out, retry_after, resume_after, own_share, recent, underground, home, prism);
+            replace!(volume, borrowed_volume, first_menu_delay, gap, menu_gap, now_playing, boss, fade_out, fade_in, retry_after, resume_after, own_share, recent, underground, home, prism);
             for category in read.categories {
                 check_category(&category).map_err(|e| format!("{}/{FILE}: {e}", file.package))?;
                 match rules.categories.iter_mut().find(|known| known.name == category.name) {

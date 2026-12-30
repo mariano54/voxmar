@@ -67,7 +67,7 @@ fn composer() -> Composer {
     for dir in bevy_sources() {
         wgsl_files(&dir.join("src"), &mut modules);
     }
-    wgsl_files(Path::new(RENDER), &mut modules);
+    wgsl_files(&Path::new(RENDER).join(".."), &mut modules);
     modules.retain(|(_, source)| source.contains("#define_import_path"));
     let mut composer = Composer::default();
     // A module goes in once every module it imports has: added in rounds until none is left
@@ -122,7 +122,9 @@ fn the_terrain_shader_composes_and_validates_for_every_pass() {
 fn the_shaders_around_the_terrain_compose_and_validate() {
     let mut composer = composer();
     let lit: &[&str] = &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES"];
-    let shaders: [(&str, &[&str]); 12] = [
+    // As Bevy sets for a skinned mesh with normals and a skin's coordinates.
+    let body: &[&str] = &["DISTANCE_FOG", "VERTEX_OUTPUT_INSTANCE_INDEX", "VERTEX_POSITIONS", "VERTEX_NORMALS", "VERTEX_UVS", "VERTEX_UVS_A", "SKINNED"];
+    let shaders: [(&str, &[&str]); 14] = [
         ("voxel.wgsl", lit),
         ("voxel.wgsl", &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES", "CUTOUT", "FRINGE"]),
         ("voxel.wgsl", &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES", "TRANSLUCENT"]),
@@ -135,6 +137,8 @@ fn the_shaders_around_the_terrain_compose_and_validate() {
         ("volumetric.wgsl", &["COMPOSITE"]),
         ("sky.wgsl", &["DISTANCE_FOG"]),
         ("precipitation.wgsl", &["DISTANCE_FOG"]),
+        ("../creature_skin.wgsl", body),
+        ("../creature_rig.wgsl", body),
     ];
     let mut failures = Vec::new();
     for (name, on) in shaders {

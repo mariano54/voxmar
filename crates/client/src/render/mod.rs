@@ -919,15 +919,10 @@ const LIGHT_FLOOR: Vec3 = Vec3::new(0.010, 0.010, 0.014);
 impl SceneLight {
     /// The light at sky light `sky` and block light `block` (each 0..=15).
     pub fn at(&self, sky: u8, block: u8) -> LinearRgba {
-        self.by_lamps(sky, block, Vec4::ZERO)
-    }
-
-    /// The light where lamps of the hue `hue` (`lamps::Lamps::hue`) give the block light.
-    pub fn by_lamps(&self, sky: u8, block: u8, hue: Vec4) -> LinearRgba {
         let sky = self.sky * (sky.min(15) as f32 / 15.0).powf(self.falloff);
         let level = block.min(15) as f32 / 15.0;
         let flame = BLOCK_LIGHT_FAR.lerp(BLOCK_LIGHT, smoothstep(0.2, 0.95, level));
-        let torch = (flame * (1.0 - hue.w) + hue.truncate()) * (level / (2.5 - 1.5 * level)) * (0.5 + 0.75 * level) * BLOCK_LIGHT_GAIN;
+        let torch = flame * (level / (2.5 - 1.5 * level)) * (0.5 + 0.75 * level) * BLOCK_LIGHT_GAIN;
         let light = sky + torch + LIGHT_FLOOR;
         LinearRgba::rgb(light.x, light.y, light.z)
     }
