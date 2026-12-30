@@ -93,6 +93,12 @@ pub struct RigBody {
     skin: Pixels,
     slots: Option<Pixels>,
     chart: Chart,
+    /// How far its body, legs aside, reaches before its middle (blocks, at full size), and
+    /// whether some of its skin glows (then not all of it does).
+    pub front: f32,
+    /// How far before and behind its middle its fore and hind feet stand.
+    pub stance: (f32, f32),
+    pub glows: bool,
     /// Its mesh and binds, once something wears it.
     drawn: Option<(Handle<Mesh>, Handle<SkinnedMeshInverseBindposes>)>,
     coats: Vec<(Coat, Handle<Image>)>,
@@ -107,6 +113,22 @@ pub(crate) fn pixels(png: &[u8]) -> Result<Pixels, String> {
     Ok(Pixels { width: image.width(), height: image.height(), data: image.into_raw() })
 }
 
+/// How far a body, legs aside, reaches before its middle (blocks, at full size), and how far
+/// before and behind it its fore and hind feet stand.
+pub fn reach(rig: &Rig) -> (f32, (f32, f32)) {
+    let of_leg: Vec<bool> = (0..rig.bones.len()).map(|b| rig.legs.iter().any(|l| [l.upper, l.lower, l.foot, l.toe].contains(&b))).collect();
+    let front = rig
+        .mesh
+        .positions
+        .iter()
+        .zip(rig.mesh.joints.iter().zip(&rig.mesh.weights))
+        .filter(|(_, (joints, weights))| joints.iter().zip(*weights).all(|(&j, &w)| w < 0.3 || !of_leg[j as usize]))
+        .map(|(p, _)| -p[2])
+        .fold(0.0, f32::max);
+    let toes = rig.legs.iter().map(|l| -rig.bones[l.toe].inverse_bind.inverse().w_axis.z);
+    (front, toes.fold((0.0f32, 0.0f32), |(fore, hind), z| (fore.max(z), hind.max(-z))))
+}
+
 impl RigBody {
     pub fn read(bytes: &[u8]) -> Result<Self, String> {
         let rig = Rig::read(bytes)?;
@@ -119,7 +141,9 @@ impl RigBody {
             return Err(format!("its slots are {}x{} texels and its skin {}x{}", slots.width, slots.height, skin.width, skin.height));
         }
         let chart = Chart::new(&rig, skin.width, skin.height);
-        Ok(Self { rig: Arc::new(rig), moves: Arc::new(moves), skin, slots, chart, drawn: None, coats: Vec::new() })
+        let (front, stance) = reach(&rig);
+        let glows = rig.palette.iter().any(|s| s.glow > 0.0);
+        Ok(Self { front, stance, glows, rig: Arc::new(rig), moves: Arc::new(moves), skin, slots, chart, drawn: None, coats: Vec::new() })
     }
 
     /// Its mesh and binds, made when first asked for.
@@ -183,8 +207,8 @@ impl Rigs {
             if let Some(attack) = species.def.attack.as_ref().filter(|a| body.moves.attack(None, a.style).is_none()) {
                 return Err(said(format!("no clip for its {} attack", attack.style.key())));
             }
-            if species.def.movement.style == Style::Drifter {
-                return Err(said("a drifter has no feet to put down".into()));
+            if matches!(species.def.movement.style, Style::Drifter | Style::Flier) && !body.moves.flies() {
+                return Err(said("it flies, and has no clip `fly`".into()));
             }
             rigs.0.insert(name.to_owned(), body);
         }

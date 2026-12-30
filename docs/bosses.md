@@ -123,10 +123,19 @@ Level 22, health 120, defence 14, weak to slash.
 
 | Move | Phase | Damage | Reach | Wind-up | How to answer |
 | --- | --- | --- | --- | --- | --- |
-| Lash | 1 | 1-4 slash | 2.0 | 0.6 s, a nod | block |
-| Grasp | both | 3-7 crush, heavy | 2.6 | 1.1 s, a crouch | dodge |
+| Lash | 1 | 1-4 slash | 2.0 | 0.6 s, an arm drawn back | block |
+| Grasp | both | 3-7 crush, heavy | 2.6 | 1.1 s, arms in the ground | dodge |
 | Thrash | 2 | 2-5 slash | 2.2 | 0.45 s | block, quicker |
-| Volley | 2 | 1-3 ranged | 12, from 3.5 | 0.8 s, she rears | close in, or block |
+| Volley | 2 | 1-3 ranged | 12, from 3.5 | 0.8 s, she rises to her full height | close in, or block |
+
+Her body is a model (docs/models.md): a stump on legs of root, an ember of a heart in
+a cage of ribs, a crown of dead branches, two long arms. The lash takes one arm back over
+her shoulder and winds her trunk after it; the grasp sinks her to the ground and drives both
+arms into it, shaking, before they tear up and shut; the thrash flings both wide, her heart
+bare; the volley draws her up to her full height, the heart blazing, before she throws the lot
+forward. She is a heap of roots until she wakes: the heart kindles, she pushes herself up and
+roars. Killed, she cries out once more, then comes down like a tree and the heart goes out
+(`death: (seconds: 3.6)`).
 
 Each of her blows is told by ear as well as by her body (`combat_fx.ron`'s `tells`, client
 only): a cue that swells to its loudest as the blow lands, the music dipping under it. The

@@ -288,6 +288,24 @@ struct Model {
     drift: f32,
     /// How far back from the eye it is drawn, blocks along the ground (`stand_off`).
     back: Vec3,
+    /// How it lies on a slope: its nose up (radians), and how far its middle is raised.
+    tilt: (f32, f32),
+    /// Time and ground not yet animated: one far off or out of sight moves its bones only
+    /// now and then (`animated_every`).
+    owed: (f32, f32),
+    waited: u32,
+    /// Whether it casts a shadow: not far off.
+    shadowless: bool,
+    /// How far it reaches and stands about its middle, and whether some of its skin glows.
+    front: f32,
+    stance: (f32, f32),
+    glows: bool,
+}
+
+impl Model {
+    fn new((rig, moves): (std::sync::Arc<voxmar_engine::creature::rig::Rig>, std::sync::Arc<anim::Moves>), bones: Vec<Entity>, hide: Hide, animator: Animator, size: f32, (front, stance): (f32, (f32, f32)), glows: bool) -> Self {
+        Self { rig, moves, bones, hide, animator, size, drift: 0.0, back: Vec3::ZERO, tilt: (0.0, 0.0), owed: (0.0, 0.0), waited: u32::MAX, shadowless: false, front, stance, glows }
+    }
 }
 
 /// What a model is drawn with: its kind's body in a coat, or a person of their own.
@@ -885,6 +903,8 @@ pub(crate) fn paint_skin(def: creature::BodyDef, parts: Vec<Part>, body: &Specie
 struct Drawn<'w, 's> {
     visible: Query<'w, 's, &'static mut Visibility>,
     globals: Query<'w, 's, &'static GlobalTransform>,
+    /// Whether any view, a shadow map's too, drew it last frame.
+    seen: Query<'w, 's, &'static ViewVisibility>,
     /// How blows, strikes and deaths show (`combat_fx.ron`); without it, they show plainly.
     look: Option<Res<'w, crate::fight_fx::FightLook>>,
     /// How bodies walk, run, turn, stand about and flee (`creature_motion.ron`).
@@ -911,6 +931,53 @@ fn stand_off(to_eye: Vec3, facing: Vec3, long: f32, wide: f32, tall: f32) -> Vec
     let clear = wide + (long - wide).max(0.0) * ahead * ahead + EYE_CLEAR;
     -toward * (clear - flat.length()).max(0.0)
 }
+
+/// How far off a creature this tall looks, for what is saved on it: a finch at twenty blocks
+/// is as small as a wolf at forty.
+fn seems(away: f32, height: f32) -> f32 {
+    away / (height / 0.9).sqrt().clamp(0.5, 1.5)
+}
+
+/// Frames between one pose of a modelled creature and the next, `away` blocks off, `seen` by
+/// any view or not: near, every frame.
+fn animated_every(away: f32, seen: bool) -> u32 {
+    let far = match away {
+        d if d < 18.0 => 1,
+        d if d < 36.0 => 2,
+        d if d < 60.0 => 3,
+        _ => 4,
+    };
+    if seen || away < 6.0 { far } else { 8 }
+}
+
+/// Blocks off a modelled creature stops casting a shadow, and nearer than this casts one
+/// again.
+const SHADOWS_WITHIN: (f32, f32) = (44.0, 40.0);
+
+/// The top of the ground about `feet` high at `at`, from a step up to two down; none where a
+/// wall stands or the ground falls away further.
+fn ground_at(world: &ClientWorld, at: Vec3, feet: f32) -> Option<f32> {
+    let cell = Vec3::new(at.x, feet + 0.05, at.z).floor().as_ivec3();
+    let solid = |up: i32| world.is_solid(cell + IVec3::Y * up);
+    if solid(1) {
+        return None;
+    }
+    (0..=2).find(|down| solid(-down)).map(|down| (cell.y - down + 1) as f32)
+}
+
+/// How a body with its forefeet `fore` before its middle and its hind feet `hind` behind it
+/// lies on ground `heights` high under each (from its own feet): its nose up, radians, and how
+/// far its middle rises.
+fn lie_on(heights: (f32, f32), fore: f32, hind: f32) -> (f32, f32) {
+    let long = (fore + hind).max(0.05);
+    let nose = ((heights.0 - heights.1) / long).atan().clamp(-MOST_TILT, MOST_TILT);
+    // It stands on whichever end is on its own level; the other rises or falls from there.
+    let level_is_fore = heights.0.abs() < heights.1.abs();
+    (nose, if level_is_fore { -nose.tan() * fore } else { nose.tan() * hind })
+}
+
+/// The most a body tilts to lie on a slope, radians: its legs make up the rest.
+const MOST_TILT: f32 = 0.52;
 
 /// Blocks between a modelled body's front and the eye, at least.
 const EYE_CLEAR: f32 = 0.16;
@@ -1369,7 +1436,8 @@ fn show(
             let life = Life::new(&made.rig, &def.works, view.seed);
             let hide = Hide::Person(Box::new(Person { material, mesh: made.mesh, binds: made.binds, build: look.build, life, carries: def.holds.clone(), tool: None }));
             let animator = Animator::new(&made.rig, &made.moves, view.seed, false);
-            (body, Vec::new(), Some(Model { rig: made.rig, moves: made.moves, bones, hide, animator, size: made.size * species.def.body.scale, drift: 0.0, back: Vec3::ZERO }), Handle::default(), None, Handle::default())
+            let reach = crate::creature_rig::reach(&made.rig);
+            (body, Vec::new(), Some(Model::new((made.rig, made.moves), bones, hide, animator, made.size * species.def.body.scale, reach, false)), Handle::default(), None, Handle::default())
         } else if let Some((_, rig)) = modelled {
             let (mesh, inverse_bindposes) = rig.drawn(&mut dressing.meshes, &mut dressing.binds);
             let worn = rig.worn(Coat::new(&species.def.body.colours, &traits, view.seed), &mut images);
@@ -1378,7 +1446,7 @@ fn show(
             let skinned = SkinnedMesh { inverse_bindposes, joints: bones.clone() };
             let body = commands.spawn((Mesh3d(mesh), MeshMaterial3d(material.clone()), skinned, Transform::default(), Visibility::default(), ChildOf(entity))).id();
             let animator = Animator::new(&rig.rig, &rig.moves, view.seed, view.young);
-            (body, Vec::new(), Some(Model { rig: rig.rig.clone(), moves: rig.moves.clone(), bones, hide: Hide::Coat(material), animator, size: species.def.body.rig_scale, drift: 0.0, back: Vec3::ZERO }), Handle::default(), None, Handle::default())
+            (body, Vec::new(), Some(Model::new((rig.rig.clone(), rig.moves.clone()), bones, Hide::Coat(material), animator, species.def.body.rig_scale, (rig.front, rig.stance), rig.glows)), Handle::default(), None, Handle::default())
         } else {
             let body = creatures.bodies.entry(view.species).or_insert_with(|| species_body(&species.def.body.model, &species.parts, &mut dressing.meshes, &mut dressing.binds));
             let painting = Some(paint_skin(species.def.body.with(&traits), species.parts.clone(), body, view.seed));
@@ -1740,12 +1808,27 @@ fn show(
             model.drift += (want - model.drift) * (7.0 * dt).min(1.0);
             let full = scale * model.size;
             if shown.dying.is_none() {
-                let mesh = &model.rig.mesh;
                 let facing = Quat::from_rotation_y(shown.yaw + model.drift) * Vec3::NEG_Z;
-                let back = stand_off(eye - shown.position, facing, -mesh.min.z * full, def.body.size.0 * scale * 0.5, height);
+                let back = stand_off(eye - shown.position, facing, model.front * full, def.body.size.0 * scale * 0.5, height);
                 model.back += (back - model.back) * (12.0 * dt).min(1.0);
+                // On a slope or across a step it lies along the ground.
+                let on_foot = shown.view.velocity.y.abs() < 0.5 && !model.moves.flies() && def.movement.style != Style::Hopper;
+                let lie = if on_foot && to_eye.length() < PLANTED_WITHIN && model.stance.0 + model.stance.1 > 0.1 {
+                    let (fore, hind) = (model.stance.0 * full, model.stance.1 * full);
+                    let feet = shown.position.y;
+                    let under = |along: f32| ground_at(&world, shown.position + facing * along, feet).map_or(0.0, |top| top - feet);
+                    lie_on((under(fore), under(-hind)), fore, hind)
+                } else {
+                    (0.0, 0.0)
+                };
+                let ease = (9.0 * dt).min(1.0);
+                model.tilt.0 += (lie.0 - model.tilt.0) * ease;
+                model.tilt.1 += (lie.1 - model.tilt.1) * ease;
             }
-            Transform::from_translation(shown.position + model.back).with_rotation(Quat::from_rotation_y(shown.yaw + model.drift) * Quat::from_rotation_z(lean)).with_scale(Vec3::splat(full))
+            let drifting = if flier { shown.spread * flight_bound(now, id).0 * UNDULATE } else { 0.0 };
+            Transform::from_translation(shown.position + model.back + Vec3::Y * (model.tilt.1 + drifting))
+                .with_rotation(Quat::from_rotation_y(shown.yaw + model.drift) * Quat::from_rotation_x(model.tilt.0) * Quat::from_rotation_z(lean))
+                .with_scale(Vec3::splat(full))
         } else {
             Transform::from_translation(shown.position + Vec3::Y * height * (bob - shown.crouch - stance.crouch))
                 .with_rotation(Quat::from_rotation_y(shown.yaw + stance.twist) * Quat::from_rotation_x(rear * REAR + pitch) * Quat::from_rotation_z(lean + shift))
@@ -1869,7 +1952,23 @@ fn show(
             let along = (shown.position - before).with_y(0.0).dot(facing);
             let way = shown.view.velocity.with_y(0.0).normalize_or_zero().dot(facing);
             let backing = way < -0.2;
-            let hops = def.movement.style == Style::Hopper;
+            let hops = def.movement.style == Style::Hopper || flier && shown.spread < 0.5;
+            let away = to_eye.length();
+            // Far off, or where no view sees it, its bones move only now and then.
+            model.owed.0 += dt;
+            model.owed.1 += if dt > 0.0 { along } else { 0.0 };
+            model.waited = model.waited.saturating_add(1);
+            let seen = drawn.seen.get(shown.body).is_ok_and(|v| v.get());
+            let due = watched || shown.dying.is_some() || model.waited >= animated_every(seems(away, height), seen);
+            let shadowless = seems(away, height) > if model.shadowless { SHADOWS_WITHIN.1 } else { SHADOWS_WITHIN.0 };
+            if shadowless != model.shadowless {
+                model.shadowless = shadowless;
+                if shadowless {
+                    commands.entity(shown.body).insert(NotShadowCaster);
+                } else {
+                    commands.entity(shown.body).remove::<NotShadowCaster>();
+                }
+            }
             let name = (shown.move_shown > 0).then(|| def.moves.get(shown.move_shown as usize - 1).map(|m| m.name.as_str())).flatten();
             let blow = attack.and_then(|a| model.moves.attack(name, a.style)).and_then(|clip| {
                 let blow = match (coil, shown.striking) {
@@ -1882,10 +1981,10 @@ fn show(
             // Watching something, its head goes to it over what its body is turned from.
             let rise = if watching && shown.dying.is_none() { ((to_eye.y - height * 0.95) / to_eye.with_y(0.0).length().max(0.5)).atan().clamp(-0.6, 0.5) } else { 0.0 };
             let frame = anim::Frame {
-                dt,
+                dt: model.owed.0,
                 scale: scale * model.size,
                 pace: if backing { -speed } else { speed },
-                went: if dt > 0.0 { along } else { 0.0 },
+                went: model.owed.1,
                 rise: if shown.dying.is_none() { shown.view.velocity.y } else { 0.0 },
                 hop: (hops && speed > 0.3).then(|| {
                     // Its own small hop, or one up a step: by the speed it left the ground at.
@@ -1893,6 +1992,8 @@ fn show(
                     let left = (def.movement.jump.min(6.0) * 0.75).max(shown.view.velocity.y);
                     ((left - rise) / (2.0 * left).max(0.1)).clamp(0.0, 1.0)
                 }),
+                air: flier.then(|| (shown.spread, flight_bound(now, id).1 > 0.5)),
+                rearing: shown.view.tell == voxmar_protocol::REARING,
                 spin: shown.spin,
                 doing: shown.view.pose,
                 blow,
@@ -1931,18 +2032,27 @@ fn show(
                 }
             }
             let frame = frame;
-            model.animator.frame(&model.rig, &model.moves, &frame);
+            if due {
+                let steps = model.owed.0;
+                (model.owed, model.waited) = ((0.0, 0.0), 0);
+                model.animator.frame(&model.rig, &model.moves, &frame);
+                let standing = shown.dying.is_none() && away < PLANTED_WITHIN;
+                if standing && !hops && !model.moves.flies() && shown.view.pose != Pose::Resting && frame.act.is_none() {
+                    let feet = shown.position.y;
+                    model.animator.find_ground(&model.rig, &root, feet, steps, |toe| ground_at(&world, toe, feet).map(|top| top - feet));
+                }
+                if steps > 0.0 && !hops && standing {
+                    model.animator.plant(&model.rig, &root, steps);
+                }
+                for (bone, at) in model.bones.iter().zip(&model.animator.placed) {
+                    if let Ok(mut transform) = transforms.get_mut(*bone) {
+                        *transform = Transform { translation: at.place, rotation: at.turn, scale: Vec3::splat(at.size) };
+                    }
+                }
+            }
             if watched {
                 for (leg, planted) in shown.planted.iter_mut().enumerate() {
                     *planted = model.animator.down(&model.rig, leg);
-                }
-            }
-            if dt > 0.0 && !hops && shown.dying.is_none() && shown.position.distance(eye) < PLANTED_WITHIN {
-                model.animator.plant(&model.rig, &root, dt);
-            }
-            for (bone, at) in model.bones.iter().zip(&model.animator.placed) {
-                if let Ok(mut transform) = transforms.get_mut(*bone) {
-                    *transform = Transform { translation: at.place, rotation: at.turn, scale: Vec3::splat(at.size) };
                 }
             }
         }
@@ -1954,14 +2064,24 @@ fn show(
         let fallen = shown.dying.is_some_and(|d| d >= def.death.fall);
         if shown.dying.is_some() && !fallen && !frozen {
             let middle = shown.position + shown.model.as_ref().map_or(Vec3::ZERO, |m| m.back) + Vec3::Y * height * 0.5;
-            // (A model's eyelids grow as they shut: no stretching of its body.)
-            let bones = shown.model.iter().flat_map(|m| m.bones.iter().zip(&m.animator.placed).filter(|(_, at)| (at.size - 1.0).abs() < 1e-3).map(|(bone, _)| *bone));
+            // (A model's eyelids grow as they shut and a snail draws its head in: no stretching
+            // of its body.)
+            let mut bones = Vec::new();
+            for m in shown.model.iter() {
+                for (i, at) in m.animator.placed.iter().enumerate() {
+                    let above = m.rig.bones[i].parent.is_none_or(|p| bones[p]);
+                    bones.push(above && (at.size - 1.0).abs() < 1e-3);
+                }
+            }
+            let bones = shown.model.iter().flat_map(|m| m.bones.iter().copied()).zip(bones);
             let full = scale * shown.model.as_ref().map_or(1.0, |m| m.size);
-            for joint in shown.joints.iter().map(|(joint, _)| *joint).chain(bones) {
+            for (joint, whole) in shown.joints.iter().map(|(joint, _)| (*joint, true)).chain(bones) {
                 if let Ok(global) = drawn.globals.get(joint) {
                     let (s, _, t) = global.to_scale_rotation_translation();
                     shown.death_spread = shown.death_spread.max(t.distance(middle) / height.max(0.1));
-                    shown.death_scale = shown.death_scale.max((s / full.max(1e-3) - Vec3::ONE).abs().max_element());
+                    if whole {
+                        shown.death_scale = shown.death_scale.max((s / full.max(1e-3) - Vec3::ONE).abs().max_element());
+                    }
                     shown.death_samples += 1;
                 }
             }
@@ -2136,13 +2256,19 @@ fn show(
         // material is uploaded again.
         let cell = (shown.position + Vec3::Y * 0.5).floor().as_ivec3();
         let red = (shown.flash / red_seconds * 12.0).ceil() / 12.0;
+        // A model says itself which of it glows.
+        let partly = shown.model.as_ref().is_some_and(|m| m.glows);
         let white = (shown.white / fx.map_or(FLASH, |fx| fx.hit.white.max(1e-3)) * 6.0).ceil() / 6.0;
-        let mut light = BodyLight::new(sky_light(&world, cell), block_light(&world, cell), def.body.glows).by_lamp(&lamps, shown.position).struck(red, white);
+        let mut light = BodyLight::new(sky_light(&world, cell), block_light(&world, cell), def.body.glows && !partly).by_lamp(&lamps, shown.position).struck(red, white);
         shown.white = (shown.white - frame).max(0.0);
         if let Some(model) = &shown.model {
             // No two of a herd quite alike: a little lighter or darker, warmer or cooler.
             let (tone, warmth) = (creature::unit_from(creature::mix(shown.view.seed as u64, 31)) - 0.5, creature::unit_from(creature::mix(shown.view.seed as u64, 32)) - 0.5);
             light.tint = Vec4::new(1.0 + tone * 0.14 + warmth * 0.06, 1.0 + tone * 0.14, 1.0 + tone * 0.14 - warmth * 0.06, 1.0);
+            // What glows of it goes out as it dies.
+            if let Some(dying) = shown.dying {
+                light.tint.w = ((1.0 - dying / (def.death.fall * 1.5).max(0.05)).clamp(0.0, 1.0) * 12.0).ceil() / 12.0;
+            }
             match &model.hide {
                 Hide::Coat(handle) => {
                     if hides.get(handle).is_some_and(|m| m.extension.light != light)
@@ -2629,6 +2755,32 @@ mod tests {
         assert!(off(eye(0.3, 0.0)).x < 0.0, "against its flank");
         assert_eq!(off(Vec3::new(0.0, 4.0, -0.2)), Vec3::ZERO, "from high over it");
         assert!(off(eye(0.0, 0.0)).z > 1.0, "right on it, it is drawn back the way it came");
+    }
+
+    /// On a slope a body's fore and hind feet both come near the ground: standing on the upper
+    /// step its hinds hang lower, stepping up its nose rises, and on the level it is level.
+    #[test]
+    fn a_body_lies_along_the_slope() {
+        assert_eq!(lie_on((0.0, 0.0), 0.5, 0.5), (0.0, 0.0));
+        let ends = |heights: (f32, f32), fore: f32, hind: f32| {
+            let (nose, up) = lie_on(heights, fore, hind);
+            (up + nose.tan() * fore, up - nose.tan() * hind)
+        };
+        for (heights, on_fore) in [((0.0, -0.3), true), ((0.0, -1.0), true), ((1.0, 0.0), false), ((-0.5, 0.0), false)] {
+            let (fore, hind) = ends(heights, 0.6, 0.5);
+            let (level, other, want) = if on_fore { (fore, hind, heights.1) } else { (hind, fore, heights.0) };
+            assert!(level.abs() < 1e-4, "{heights:?}: the end on its own level is {level} off it");
+            assert!(other * want > 0.0 && other.abs() <= want.abs() + 1e-4, "{heights:?}: the other end goes to {other}");
+        }
+    }
+
+    /// Near, every frame; the further the seldomer; out of every view's sight hardly ever.
+    #[test]
+    fn far_creatures_move_their_bones_less_often() {
+        let every = [2.0, 17.0, 30.0, 50.0, 90.0].map(|d| animated_every(d, true));
+        assert!(every[..2] == [1, 1] && every.windows(2).all(|w| w[0] <= w[1]) && every[4] <= 4, "{every:?}");
+        assert!(animated_every(30.0, false) > animated_every(30.0, true));
+        assert_eq!(animated_every(3.0, false), 1, "one at hand is ready to be turned to");
     }
 
     #[test]

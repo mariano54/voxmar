@@ -175,8 +175,10 @@ class Solver:
         chest = turn(g("chest.pitch"), g("chest.yaw"), g("chest.roll"))
         put("pelvis", pelvis, V(g("x"), g("y"), g("z")))
         arch = g("arch")
-        put("spine1", slerp(pelvis, chest, 0.33) @ rx(arch * 0.5))
-        put("spine2", slerp(pelvis, chest, 0.66) @ rx(-arch * 0.5))
+        # However many joints the back has, it goes from the one to the other through them.
+        back = [n for n in rig.names if n.startswith("spine")]
+        for i, n in enumerate(back):
+            put(n, slerp(pelvis, chest, 0.99 * (i + 1) / (len(back) + 1)) @ rx(arch * (0.5 - i / max(len(back) - 1, 1))))
         put("chest", chest)
         necks = [n for n in rig.names if n.startswith("neck")]
         k = 1.0 / max(len(necks), 1)
