@@ -61,6 +61,16 @@ pub struct SavedCreature {
     /// counted.
     #[serde(default)]
     pub rolls: u64,
+    /// Ticks until it may breed again after a litter, and for which it is still ready to
+    /// breed, fed: none in older saves, where closing the world undid a parent's rest.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub breeds_in: u64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ready_for: u64,
+}
+
+fn is_zero(ticks: &u64) -> bool {
+    *ticks == 0
 }
 
 impl Server {
@@ -546,6 +556,8 @@ impl Server {
                     condition: Some(c.condition),
                     fed_days_ago: Some(self.days_since(c.fed)),
                     rolls: c.rolls,
+                    breeds_in: c.breeds_again.saturating_sub(tick),
+                    ready_for: c.ready_until.saturating_sub(tick),
                 })
             })
             .chain(waiting)
@@ -587,6 +599,8 @@ impl Server {
             let creature = self.creatures.live.get_mut(&id).expect("just made");
             creature.seed = s.seed;
             creature.rolls = s.rolls;
+            creature.breeds_again = tick + s.breeds_in;
+            creature.ready_until = if s.ready_for > 0 { tick + s.ready_for } else { 0 };
             creature.home = Vec3::from_array(s.home);
             creature.climate_fit = fit;
             creature.body.yaw = s.yaw;
@@ -661,6 +675,8 @@ mod tests {
             condition: None,
             fed_days_ago: None,
             rolls: 0,
+            breeds_in: 0,
+            ready_for: 0,
         }
     }
 
@@ -688,6 +704,28 @@ mod tests {
         assert_eq!(saved.len(), 2, "{saved:?}");
         assert_eq!(saved.iter().filter(|s| s.genome.is_some()).count(), 1);
         assert_eq!(saved.iter().filter(|s| s.position == far.to_array()).count(), 1);
+    }
+
+    /// Closing the world and opening it again gives a parent none of its rest back, and one
+    /// just fed is still ready.
+    #[test]
+    fn a_parents_rest_and_readiness_outlast_a_save() {
+        let mut server = test_server();
+        let (a, b) = (kept_rabbit(&mut server, 1), kept_rabbit(&mut server, 2));
+        let tick = server.tick;
+        server.creatures.live.get_mut(&a).unwrap().breeds_again = tick + 5000;
+        server.creatures.live.get_mut(&b).unwrap().ready_until = tick + 300;
+        let saved = server.saved_creatures();
+        let text = ron::to_string(&saved).unwrap();
+        let mut server = test_server();
+        server.tick = tick + 77_000;
+        let at = server.spawn.floor().as_ivec3();
+        server.load_area(at, at);
+        server.restore_creatures(ron::from_str(&text).unwrap());
+        let now = server.tick;
+        let mut left: Vec<(u64, u64)> = server.creatures.live.values().map(|c| (c.breeds_again - now, c.ready_until.saturating_sub(now))).collect();
+        left.sort_unstable();
+        assert_eq!(left, [(0, 300), (5000, 0)]);
     }
 
     #[test]

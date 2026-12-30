@@ -125,7 +125,7 @@ tag). Untreated, it lowers condition and can kill.
    - birds and reptiles: eggs are laid in a nest if one is near, or on the ground.
      Built so far: a kept bird's egg laid inside its keeper's home goes into the home's
      stores, nearest first (`nests` on the product; [home.md](home.md), "Eggs in the stores").
-4. Both parents rest for a cooldown before breeding again.
+4. Both parents rest for a cooldown before breeding again, saved with the world.
 5. Young follow their mother and grow to adults over the growth time.
 
 The Farming level for the species is needed to start it. Experience comes at the birth,
