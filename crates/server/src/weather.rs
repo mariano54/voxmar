@@ -611,7 +611,9 @@ impl Weather {
 /// Brings one loaded column's lying snow up to date; see `Weather::settle_snow`. Each
 /// block whitens and melts at its own depth of cover, so snow comes and goes in patches
 /// over minutes as the cover changes, and lingers longest in shade: beside a wall or a
-/// step up, or under something.
+/// step up, or under something. Of more than may change at once (land just come to, already
+/// under snow), those that would have gone first go first, so it whitens in patches however
+/// fast it does.
 fn settle_column(server: &mut Server, pos: ColumnPos, snowy: &[(BlockId, BlockId)]) {
     let Some(column) = server.world.column(pos).cloned() else { return };
     let blocks = &server.content.blocks;
@@ -633,19 +635,18 @@ fn settle_column(server: &mut Server, pos: ColumnPos, snowy: &[(BlockId, BlockId
             });
             let melts_at = depth - 0.1 - if shaded { server.weather.sky.tuning.shade_lingers } else { 0.0 };
             if let Some(&(_, white)) = snowy.iter().find(|&&(ground, _)| ground == top).filter(|_| cover > depth) {
-                changes.push((IVec3::new(wx, y, wz), white));
+                changes.push((depth, IVec3::new(wx, y, wz), white));
             } else if let Some(&(ground, _)) = snowy.iter().find(|&&(_, white)| white == top).filter(|_| cover < melts_at)
                 // Where the climate keeps snow lying, the generator made it snowy: leave it.
                 && lasting_snow(server.temperature.sample(wx, wz)) < 0.05
             {
-                changes.push((IVec3::new(wx, y, wz), ground));
-            }
-            if changes.len() >= server.weather.sky.tuning.snow_changes {
-                break;
+                changes.push((1.0 - melts_at, IVec3::new(wx, y, wz), ground));
             }
         }
     }
-    for (at, block) in changes {
+    changes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    changes.truncate(server.weather.sky.tuning.snow_changes);
+    for (_, at, block) in changes {
         server.set_block(at, block);
     }
 }
@@ -1593,6 +1594,41 @@ mod tests {
         let steepest = after.windows(2).map(|w| w[0] - w[1]).fold(0.0f32, f32::max);
         assert!(steepest < 0.02, "dropped {steepest} in a second");
         assert!(after.last().unwrap() < &0.1, "{}", after.last().unwrap());
+    }
+
+    /// Land come to with snow already lying whitens in patches all over, however much of it
+    /// is due at once: it went a row at a time, a straight white edge crossing each column.
+    #[test]
+    fn land_under_snow_whitens_in_patches_not_rows() {
+        let mut server = crate::test_server();
+        let blocks = server.content.blocks.clone();
+        let snowy: Vec<(BlockId, BlockId)> = server.weather.table.snow_cover().iter().filter_map(|(ground, snowy)| Some((blocks.id(ground)?, blocks.id(snowy)?))).collect();
+        let (ground, white) = snowy[0];
+        let mut column = Column::default();
+        for i in 0..CHUNK_SIZE * CHUNK_SIZE {
+            column.set_block(IVec3::new(i % CHUNK_SIZE, 100, i / CHUNK_SIZE), ground);
+        }
+        let pos = ColumnPos::new(40, 40);
+        let origin = pos.origin();
+        server.world.insert(pos, std::sync::Arc::new(column));
+        for x in [0, CHUNK_SIZE - 1] {
+            for z in [0, CHUNK_SIZE - 1] {
+                server.weather.snow_cover.set(origin.x + x, origin.z + z, 0.8);
+            }
+        }
+        let whitened = |server: &Server| -> Vec<IVec2> { (0..CHUNK_SIZE * CHUNK_SIZE).map(|i| IVec2::new(i % CHUNK_SIZE, i / CHUNK_SIZE)).filter(|c| server.block(origin + IVec3::new(c.x, 100, c.y)) == Some(white)).collect() };
+        settle_column(&mut server, pos, &snowy);
+        let first = whitened(&server);
+        assert_eq!(first.len(), server.weather.sky.tuning.snow_changes, "as many as may change at once");
+        // A quarter of them in each quarter of the column, near enough.
+        for quarter in 0..4 {
+            let here = first.iter().filter(|c| (c.x / 16 + c.y / 16 * 2) == quarter).count();
+            assert!((40..=90).contains(&here), "{here} of {} in quarter {quarter}", first.len());
+        }
+        for _ in 0..4 {
+            settle_column(&mut server, pos, &snowy);
+        }
+        assert!(whitened(&server).len() > 800, "the rest never came");
     }
 
     #[test]
