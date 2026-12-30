@@ -1106,6 +1106,14 @@ furniture and plants, which the terrain's voxel occlusion knows nothing of. It r
 transmittance the pass lays over the image, so it costs eight depth loads a ray and no pass.
 The pack's `contact_shade` scales it; Shadows Off and Low turn it off.
 
+**Measured** on the Linux desktop (RX 6900 XT, Vulkan, 1920×1080, default settings, medians of
+two interleaved runs in a quiet window, against the code before the November performance pass
+and all of the above): a forest from above went from 3.91 to 3.76 ms of GPU time at view
+distance 16 and 3.93 to 3.81 at 32, a coast at dusk from 3.58 to 3.20 and 3.82 to 3.24, and the
+main thread from about 3.8 to 2.5 ms a frame. The performance pass alone had taken the GPU to about
+2.9 ms; the look spends most of that again, in the terrain's pixels. Shimmer (`--flicker`,
+`--flicker-still`) over the forest is unchanged: 0.40% against 0.42%, and 0.009% against 0.010%.
+
 ## Night, dawn and dusk
 
 Mariano's playtest of 2026-10-05: nights too bright, stars too shiny, comets and aurora too
