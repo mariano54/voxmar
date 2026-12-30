@@ -64,6 +64,7 @@ fn flat() -> (Server, Vec<ClientConnection>) {
             let at = Vec3::new(8.5 + id as f32, (FLOOR + 1) as f32, 8.5);
             let mut player = crate::player::Player::new(id, connection, at, 2, server.tick, server.survival.max_health, &server.config.limits);
             (player.joined, player.name) = (true, format!("player{id}"));
+            server.content.skills.start(&mut player.skills);
             server.players.insert(id, player);
             client
         })
@@ -347,4 +348,182 @@ fn a_player_going_about_is_not_put_back() {
         }
     }
     assert!(wrong.len() as u64 * 20 <= runs, "{} of {runs} runs put back:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The files of the world saved in `dir`, by name: columns as they are stored, and the rest
+/// without what changes with every save.
+fn saved_files(dir: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let mut files = std::collections::BTreeMap::new();
+    for folder in ["", "players", "columns"] {
+        for entry in std::fs::read_dir(dir.join(folder)).into_iter().flatten().flatten().filter(|e| e.path().is_file()) {
+            let name = format!("{folder}/{}", entry.file_name().to_string_lossy());
+            let mut bytes = std::fs::read(entry.path()).unwrap();
+            if name == "/world.ron" {
+                let text = String::from_utf8(bytes).unwrap();
+                bytes = text.lines().filter(|l| !["last_played:", "generation:"].iter().any(|k| l.trim_start().starts_with(k))).collect::<Vec<_>>().join("\n").into_bytes();
+            }
+            files.insert(name, bytes);
+        }
+    }
+    files
+}
+
+/// A world after some random play, saved, opened and saved again, is the same world: every
+/// chest, hive, trap, fire, crop, animal, drop and player as they were.
+#[test]
+fn a_world_opened_and_saved_again_is_the_same() {
+    for seed in 0..times(4) {
+        let mut dice = Dice(mix(0x5a7e, seed), 0);
+        let dir = std::env::temp_dir().join(format!("voxmar-fuzz-saved-{seed}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut server, clients) = flat();
+        let save = crate::save::WorldSave::new(&dir);
+        save.create(&server.meta).unwrap();
+        server.save = Some(save.clone());
+        let blocks: Vec<BlockId> = server.content.blocks.ids().collect();
+        let holdable: Vec<BlockId> = blocks.iter().copied().filter(|&b| server.content.blocks.holdable(b)).collect();
+        let actions: Vec<ActionId> = (0..).map(ActionId).take_while(|&id| server.content.actions.get(id).is_some()).collect();
+        let near = |dice: &mut Dice| IVec3::new(4 + dice.below(10) as i32, FLOOR + 1 + dice.below(3) as i32, 4 + dice.below(10) as i32);
+        for _ in 0..4 {
+            let species = dice.one(&["base:mouflon", "base:junglefowl", "base:aurochs", "base:rabbit"]);
+            let species = server.content.creatures.id(species).expect("a kept kind");
+            let at = near(&mut dice).as_vec3() + Vec3::new(0.5, 3.0, 0.5);
+            if let Some(id) = server.spawn_creature(species, at, dice.next()) {
+                server.creatures.live.get_mut(&id).unwrap().owner = Some("player1".into());
+            }
+        }
+        let mut arrival = Instant::now();
+        for step in 0..1200 {
+            let who = 1 + dice.below(2) as PlayerId;
+            arrival += Duration::from_millis(dice.below(200) as u64);
+            let (pos, block, item) = (near(&mut dice), dice.one(&blocks), dice.one(&holdable));
+            if step % 5 == 0 && !server.would_trap_a_player(pos, block) {
+                server.set_block(pos, block);
+                server.placed_machine(who, pos);
+                let machines = server.content.machines.clone();
+                server.factory.put(pos, ItemStack::new(item, 1 + dice.below(max_stack(item).into()) as u8), &machines);
+            }
+            let player = server.players.get_mut(&who).unwrap();
+            player.inventory.slots[dice.below(36)] = Some(ItemStack::new(item, 1));
+            player.health.heal(u8::MAX);
+            let target = ActionTarget::Block { block: near(&mut dice), face: dice.one(&Face::ALL) };
+            server.handle_message(who, ClientMessage::Propose { action: dice.one(&actions), target }, arrival);
+            if step % 4 == 0 {
+                server.complete_actions(arrival);
+                server.tick();
+            }
+        }
+        server.save();
+        let first = saved_files(&dir);
+        assert!(first.len() > 8, "{:?}", first.keys());
+        let before = server.players.len();
+        drop((server, clients));
+
+        let meta = save.read_meta().unwrap();
+        let (_, incoming) = crossbeam_channel::unbounded();
+        let (_, console) = crossbeam_channel::unbounded();
+        let state = save.read_state().unwrap();
+        let mut again = Server::new(crate::ServerConfig { draw_key: Some(crate::TEST_DRAW_KEY), ..Default::default() }, meta, Some(save.clone()), state, crate::test_content(), incoming, console);
+        assert_eq!(before, 2);
+        let clients: Vec<_> = [1, 2]
+            .map(|id: PlayerId| {
+                let (client, connection) = voxmar_protocol::local_pair();
+                let limits = again.config.limits.clone();
+                again.players.insert(id, crate::player::Player::new(id, connection, again.spawn, 2, again.tick, again.survival.max_health, &limits));
+                let content = again.content.fingerprint();
+                again.hello(id, format!("player{id}"), voxmar_protocol::PROTOCOL_VERSION, content, None);
+                assert!(again.players[&id].joined);
+                client
+            })
+            .into();
+        again.save();
+        let second = saved_files(&dir);
+        drop(clients);
+        let mut wrong = Vec::new();
+        for (name, bytes) in &first {
+            let now = second.get(name).unwrap_or_else(|| panic!("seed {seed}: {name} is gone"));
+            if now != bytes {
+                let lines = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("),(", "),\n(").lines().map(str::to_owned).collect::<Vec<_>>();
+                let (was, is) = (lines(bytes), lines(now));
+                let gone: Vec<_> = was.iter().filter(|l| !is.contains(l)).take(12).collect();
+                let new: Vec<_> = is.iter().filter(|l| !was.contains(l)).take(12).collect();
+                wrong.push(format!("seed {seed}: {name}:\n  was {gone:#?}\n  now {new:#?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "opening the world changed it:\n{}", wrong.join("\n"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// Days of play by the spawn's village, as quick as the machine goes: what a tick costs as
+/// they pass, and how much there is about (`cargo test --profile iter -p voxmar_server --lib
+/// days_by_a_village -- --ignored --nocapture`; `VOXMAR_FUZZ` for more days).
+#[test]
+#[ignore = "a measurement: minutes of server time"]
+fn days_by_a_village() {
+    let mut server = crate::test_server();
+    let (client, connection) = voxmar_protocol::local_pair();
+    let limits = server.config.limits.clone();
+    server.players.insert(1, crate::player::Player::new(1, connection, server.spawn, 16, server.tick, server.survival.max_health, &limits));
+    let content = server.content.fingerprint();
+    server.hello(1, "stayer".into(), voxmar_protocol::PROTOCOL_VERSION, content, None);
+    let spawn = server.spawn.floor().as_ivec3();
+    let town = server.overworld.nearest_settlement(voxmar_engine::glam::IVec2::new(spawn.x, spawn.z), 3000, |_| true).expect("a town near spawn");
+    let player = server.players.get_mut(&1).unwrap();
+    player.position = Vec3::new(town.centre.x as f32 + 0.5, town.centre.y as f32 + 1.0, town.centre.z as f32 + 0.5);
+    player.view_distance = 16;
+    println!("spawn {spawn}, in {} ({} buildings, {} people)", player.position, town.buildings.len(), town.people.len());
+    let hour = (voxmar_protocol::TICKS_PER_DAY / 24) as u64;
+    for h in 0..times(24) {
+        let mut spent: Vec<f32> = Vec::with_capacity(hour as usize);
+        for _ in 0..hour {
+            // The land comes from other threads at its own pace.
+            while !server.generating.is_empty() {
+                std::thread::sleep(Duration::from_millis(1));
+                server.receive_generated();
+            }
+            server.players.get_mut(&1).unwrap().health.heal(u8::MAX);
+            let started = Instant::now();
+            server.tick();
+            spent.push(started.elapsed().as_secs_f32() * 1000.0);
+            while let Ok(Some(_)) = client.try_recv() {}
+        }
+        spent.sort_by(f32::total_cmp);
+        let at = |q: f32| spent[((spent.len() - 1) as f32 * q) as usize];
+        println!(
+            "hour {h}: median {:.3} ms, p99 {:.2}, worst {:.2}; {} creatures, {} items, {} columns ({} edited), {} placed, {} tallies",
+            at(0.5), at(0.99), at(1.0), server.creatures.live.len(), server.items.saved(|_| String::new()).len(), server.world.columns().count(), server.dirty.len(), server.placed.len(), server.players[&1].tallies.len()
+        );
+    }
+}
+
+/// No command stops the server either, whatever words follow it.
+#[test]
+fn no_command_stops_the_server() {
+    const WORDS: [&str; 46] = [
+        "~", "~1", "~-3", "~1e30", "0", "1", "-1", "8", "105", "3.5", "-0", "1e9", "-1e30", "NaN", "inf", "18446744073709551615", "99999999999999999999", "-2147483648", "~2147483647", "player1", "player2", "nobody", "set", "add", "speed", "noon",
+        "30s", "2h", "9999999d", "storm", "natural", "list", "heavy", "creative", "survival", "stone", "chest", "base:water", "wolf", "all", "mining", "tame", "hold", "nw", "", "日本",
+    ];
+    for seed in 0..times(3) {
+        let mut dice = Dice(mix(0xc033, seed), 0);
+        let (mut server, _clients) = flat();
+        server.players.get_mut(&1).unwrap().admin = true;
+        // Not the searches, minutes of world generation each.
+        let names: Vec<String> = server.content.commands.iter().map(|c| c.short_name().to_owned()).filter(|n| n != "locate").collect();
+        for _ in 0..600 {
+            let mut line = format!("/{}", names[dice.below(names.len())]);
+            for _ in 0..dice.below(8) {
+                line = format!("{line} {}", dice.one(&WORDS));
+            }
+            // A teleport may go anywhere; the rest of the run is played here.
+            server.command(1, &line);
+            server.console(&line);
+            sound(&server, &line);
+            if dice.below(4) == 0 {
+                server.players.values_mut().for_each(|p| p.position = Vec3::new(9.5, (FLOOR + 1) as f32, 8.5));
+                server.tick();
+                sound(&server, &format!("{line}, then a tick"));
+            }
+        }
+    }
 }
