@@ -7,10 +7,26 @@
 (
     quests: [
         // First Steps: the first tools, the table, twine and the stone kit.
+        // The first minute: what lies about where the player wakes, and the first tool from it.
+        (
+            name: "flint_and_stick", age: "nomad", branch: "start", title: "Flint and Stick",
+            why: "You wake with nothing but an empty purse, and the day is young. Dark flint lies loose in the grass around you: strike it and it is yours. The dead grey trunk standing near breaks by hand, a stick a block. (Leaves give a stick one break in five, and gravel a flint one in eight.) Gather two flint and a stick.",
+            tasks: [[Have("flint", 2), Have("stick", 1)]],
+            rewards: [Xp("crafting", 15.0), Item("bread", 1)],
+        ),
+        (
+            name: "the_first_edge", age: "nomad", branch: "start", title: "The First Edge",
+            why: "Bare hands cannot fell a tree, but an edge can. Open your inventory: in its 2×2 grid, two flint over a stick make a flint axe. The two flint and two sticks this pays are a flint pickaxe in the making (two flint over two sticks), and that opens the stone.",
+            tasks: [[Craft("flint_axe", 1)]],
+            after: ["flint_and_stick"],
+            rewards: [Xp("engineering", 20.0), Item("flint", 2), Item("stick", 2)],
+        ),
         (
             name: "timber", age: "nomad", branch: "start", title: "Timber",
-            why: "You start with nothing, and bare hands cannot fell a tree. Flint lies loose on the ground near where you wake, and a dead grey snag breaks by hand to a stick a block. Leaves give sticks too (one break in five), and gravel gives flint (one in eight). In the 2×2 grid, two flint over a stick make a flint axe, and two flint over two sticks a flint pickaxe. Fell four logs with the axe (hold the left mouse button on it); woods have the most trees, and plains have a few in groves. A log splits into four planks; four planks make a crafting table, and two planks four sticks.",
+            why: "Hold the left mouse button on a trunk, axe in hand, and cut four logs. Woods have the most trees, and plains have a few in groves. In the 2×2 grid a log splits into four planks, and two planks make four sticks. One log at a time for now: a stone axe will bring the whole tree down.",
             tasks: [[Have("tag:log", 4)]],
+            after: ["the_first_edge"],
+            then: ["crafting_table"],
             rewards: [Xp("engineering", 30.0)],
         ),
         (
@@ -18,13 +34,14 @@
             why: "Four planks in the 2×2 grid of your inventory make a crafting table: a log splits into four planks there. Hold it and right-click the ground to set it down, then right-click the table; its three-by-three grid makes every tool and weapon.",
             tasks: [[Craft("crafting_table", 1)]],
             after: [],
+            then: ["first_night", "stone_in_hand"],
             rewards: [Xp("engineering", 18.0)],
         ),
         (
             name: "an_axe_to_it", age: "nomad", branch: "start", title: "An Axe to It",
             why: "A spare axe: two flint over a stick in the 2×2 grid make another flint axe, so one lost to a fall or a fight never leaves you unable to fell a tree. Make it and chop eight logs; the campfire, planks and sticks ahead all want them. A stone axe, hafted from heads ground at a grindstone, chops twice as fast.",
             tasks: [[Craft("flint_axe", 2), Have("tag:log", 8)]],
-            after: ["crafting_table"],
+            after: ["crafting_table", "timber"],
             rewards: [Xp("engineering", 20.0), Item("stick", 4)],
         ),
         (
@@ -107,7 +124,7 @@
         ),
         (
             name: "first_night", age: "nomad", branch: "main", title: "First Night",
-            why: "Make a campfire: put two logs or Wood blocks above two Cobblestones in the 2×2 crafting grid. No stripped wood is needed. Stone lies a few blocks under the dirt or bare on hillsides; a flint pickaxe breaks it into two loose stones, and four loose stones knock together into two cobblestone in the grid. Place the fire, select raw small game or an egg in your hotbar, and right-click the fire. Rabbits and junglefowl roam open grassland; both give small game, and a junglefowl sometimes an egg. Fists are slow at the hunt too: swing an axe instead; a stone one hits three times as hard as a fist (a stone sword, two cobblestone over a stick, does as well). Wait two seconds; the cooked food goes into your inventory. If it burns, try again. Cooked food heals more than raw food.",
+            why: "A fire cooks, warms you and keeps the wild back. Two logs over two cobblestone in the 2×2 grid make a campfire: stone lies a few blocks under the dirt or bare on hillsides, a flint pickaxe breaks it into two loose stones, and four loose stones knock together into two cobblestone. Set it down, then hunt: rabbits and junglefowl roam open grassland, both give raw small game, and an axe hits harder than a fist. Hold the meat, or an egg, and right-click the fire: in two seconds it is cooked, though now and then it burns. A hot meal heals far more than a raw one.",
             tasks: [[Craft("campfire", 1), CookAt("tag:edible", "campfire", 1)]],
             rewards: [Xp("cooking", 93.0), Item("torch", 4)],
         ),
@@ -133,7 +150,7 @@
             name: "stone_in_hand", age: "nomad", branch: "main", title: "Stone in Hand",
             why: "Soft stone will not take an edge. Find hard rock (granite, diorite, andesite or basalt near the surface, deepslate deep down) and break it with your flint pickaxe. Sand beside cobblestone over two sticks makes a grindstone in the 2×2 grid: set it down, and beside it one hard rock in the grid becomes a stone head. At the crafting table, three heads over two sticks make a stone pickaxe, and three heads with two sticks a stone axe (the recipe viewer shows the shape). Stone tools mine twice as fast and reach coal for torches.",
             tasks: [[Craft("grindstone", 1), Craft("stone_pickaxe", 1), Craft("stone_axe", 1)]],
-            after: ["crafting_table"],
+            after: ["crafting_table", "timber"],
             rewards: [Xp("engineering", 51.0), Xp("mining", 31.0)],
         ),
         (
@@ -141,6 +158,7 @@
             why: "Until you sleep somewhere, death sends you back to world spawn. Two feathers and two hides make a sleeping bag, no table needed; wool and hide, or pelts, make one at Crafting 5. Junglefowl on warm grassland drop feathers, and rabbits in the grass drop hides. Set the bag down where you mean to stay and right-click it: you wake there after dying.",
             tasks: [[Craft("sleeping_bag", 1)]],
             after: ["first_night"],
+            then: ["coal_and_cinders", "black_flecks"],
             rewards: [Xp("crafting", 82.0)],
         ),
         (
@@ -469,6 +487,23 @@
             after: ["something_to_swing"],
             rewards: [Xp("attack", 30.0)],
         ),
+        // How to fight, not only with what: the dash, then the stronger kinds it is for.
+        (
+            name: "light_on_your_feet", age: "nomad", branch: "combat", title: "Light on Your Feet",
+            why: "Every creature shows a blow before it lands: it coils, lowers its head or rears. That is your moment. Press Left Alt with a direction to dash that way, clean through a blow, and a quick swing right after it strikes at full strength. A wild boar gives a fair lesson: strike it once and it fights back. Dodge two blows.",
+            tasks: [[Dodged(2)]],
+            after: ["something_to_swing"],
+            side: true,
+            rewards: [Xp("defence", 40.0), Xp("hitpoints", 20.0), Item("bread", 1)],
+        ),
+        (
+            name: "head_of_the_pack", age: "nomad", branch: "combat", title: "Head of the Pack",
+            why: "Now and then something stronger leads the rest: a scarred wolf with a pack, a bristleback among boar, a brood crawler over its nest, a hollow warden where shamblers walk. Each is half as big again, and each has one blow no guard will stop. A scarred wolf flattens itself and springs, a bristleback paws the ground and charges, the other two rear up tall. Dodge that one, and strike while it gets its breath back. Bring down one of them.",
+            tasks: [[Kill("scarred_wolf", 1)], [Kill("bristleback", 1)], [Kill("brood_crawler", 1)], [Kill("hollow_warden", 1)]],
+            after: ["something_hostile"],
+            side: true,
+            rewards: [Xp("attack", 90.0), Xp("hitpoints", 60.0), Item("gold_coin", 12)],
+        ),
         (
             name: "sharpening_up", age: "nomad", branch: "combat", title: "Sharpening Up",
             why: "Every blow you land trains Attack, and a higher level hits harder and truer. Hunt until you reach Attack 4. Five kills along the way.",
@@ -492,15 +527,15 @@
         ),
         (
             name: "hide_wraps", age: "nomad", branch: "combat", title: "Hide Wraps",
-            why: "Armour turns blows aside and trains Defence. Hide gloves (two hide) and boots (three hide) are the cheapest pieces. Make both at the crafting table.",
+            why: "Armour turns blows aside and trains Defence. Hide gloves (two hide) and boots (three hide) are the cheapest pieces. Make both at the crafting table. A good pair of boots teaches the feet, too: from then on you stride up a block without jumping.",
             tasks: [[Craft("hide_gloves", 1), Craft("hide_boots", 1)]],
             after: ["hide_and_seek", "hung_to_dry"],
             rewards: [Xp("crafting", 50.0), Xp("defence", 40.0)],
         ),
         (
             name: "raise_your_guard", age: "nomad", branch: "combat", title: "Raise Your Guard",
-            why: "A shield blocks blows: right-click to raise your guard as a swing lands. A hide buckler (four hide and a stick) is the easy one; a wooden shield (planks) needs Crafting 3.",
-            tasks: [[Craft("hide_buckler", 1)], [Craft("wooden_shield", 1)]],
+            why: "A shield takes most of a blow in front of you: hold right-click to raise your guard as a swing comes down, and raise it at the very last moment to take none of it and leave the creature reeling. A hide buckler (four hide and a stick) is the easy one; a wooden shield (planks) needs Crafting 3. Make one and guard three blows.",
+            tasks: [[Craft("hide_buckler", 1), Blocked(3)], [Craft("wooden_shield", 1), Blocked(3)]],
             after: ["hide_wraps"],
             rewards: [Xp("defence", 80.0), Xp("hitpoints", 100.0)],
         ),
@@ -539,7 +574,7 @@
             name: "black_flecks", age: "nomad", branch: "mining", title: "Black Flecks",
             why: "Coal shows on the surface before you dig. A small black-flecked stone lying on open ground, a coal ore sample, marks a coal seam below it; they lie most often over limestone, sandstone and chalk, around sea level. Break one with your flint pickaxe: the first sample you find over each seam teaches you Mining, and any ore's sample does the same for its vein. The seam itself wants a stone pickaxe (Stone in Hand); coal ore mined from a cliff or a shaft counts here too.",
             tasks: [[Mine("coal_ore_sample", 1)], [Mine("coal_ore", 1)]],
-            after: ["crafting_table"],
+            after: ["crafting_table", "timber"],
             rewards: [Xp("mining", 30.0)],
         ),
         (

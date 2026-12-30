@@ -16,14 +16,24 @@ impl Server {
     /// `agent` found `name` on `page`, and did it `times` more (0 for only seeing it): the
     /// journal records it, and the player hears of anything that changed.
     pub(crate) fn discover(&mut self, agent: PlayerId, page: Page, name: &str, times: u32) {
-        let rules = &self.content.journal;
+        let rules = self.content.journal.clone();
         let tick = self.tick;
         let Some(player) = self.players.get_mut(&agent) else { return };
+        let new = player.journal.get(page, name).is_none();
         let news = player.journal.record(&rules, page, name, times, tick).is_some();
         if (news || times > 0)
             && let Some(entry) = player.journal.get(page, name)
         {
             player.connection.send(ServerMessage::Journal { entries: vec![entry.clone()] });
+        }
+        // The first of a kind teaches a little; the same again never does, nor does the land
+        // they woke in.
+        let new = new && (page != Page::Biomes || player.journal.found(Page::Biomes) > 1);
+        if new
+            && let Some((skill, xp)) = rules.pays(page)
+            && let Some(skill) = self.content.skills.id(&if skill.contains(':') { skill.to_owned() } else { format!("core:{skill}") })
+        {
+            self.grant_xp(agent, skill, xp);
         }
     }
 
@@ -90,6 +100,12 @@ impl Server {
         for player in self.players.values().filter(|p| p.joined && p.health.alive()) {
             let feet = player.position.floor().as_ivec3();
             found.push((player.id, Page::Biomes, self.overworld.biome_at(feet.x, feet.z).name.clone()));
+            // A town walked into, by its place in the world: the client knows its name.
+            if self.overworld.in_settlement(feet.x, feet.z)
+                && let Some(town) = self.overworld.settlement_holding(voxmar_engine::glam::IVec2::new(feet.x, feet.z))
+            {
+                found.push((player.id, Page::Places, format!("settlement:{}", town.id)));
+            }
             let eye = player.position + Vec3::Y * EYE;
             for creature in self.creatures.live.values() {
                 // A cheap test first: nothing past the widest page's reach is looked at.

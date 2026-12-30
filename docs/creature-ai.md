@@ -275,6 +275,30 @@ are let be. One who strikes a young one she goes for at once, from anywhere abou
 gives the young room gets her usual warning if they come near her instead. A kept one guards
 nothing. A wild boar guards within 6 blocks and huffs 1 second, a brown bear 8 and 1.2.
 
+## Leaders
+
+Dec 29. Now and then something stronger comes at the head of a wild group: a kind of its own
+(`creatures_leaders.ron`), half as big again as its lesser kin and marked so it is told from
+afar, in place of the first of the group (`leader: (creature, chance)` on the lesser kind;
+`Server::spawn_near`). It never comes by itself (`party_only`, load-checked), never with a
+litter, and never on a new world's first day or night, when a new player has 20 health and
+flint in hand.
+
+| Leader | Leads | Its trick, which no guard stops | How it is told | The moment after |
+| --- | --- | --- | --- | --- |
+| Scarred wolf (level 16) | wolves, 22 groups in 100 | springs from 2.5 blocks off or more | flattens itself, 0.95 s | 1.4 s spent, 1.6 s dazed if it met a wall |
+| Bristleback (8) | wild boar, 16 | charges, as Old Tusk does, slower and shorter: his lesson early | paws, crouched, 1.1 s | 1 s, 3 s dazed at a tree or a braced spear |
+| Brood crawler (11) | cave crawlers, 12 | rears over you and comes down; kept away from, it spits | rears up tall, 1.1 s | 1.3 s |
+| Hollow warden (10) | shamblers, 12 | both arms overhead | rears up tall, 1.2 s | 1.5 s |
+
+Their other blows are their kin's, and a guard takes them. Each pays a drop its kin gives only
+sometimes, coins for the monsters, now and then a weapon or lockpicks, and a page in the
+journal. The reckoning `a_leader_is_lost_by_trading_blows_and_won_by_dodging_the_heavy_ones`
+(engine/tests/first_fights.rs) holds the shape for a player a day or two in: trading blows
+loses or nearly, dodging the heavy ones wins with 20% to 85% of their health, in 8 to 32 s.
+Tests: `a_leader_comes_at_the_head_of_its_kind_after_the_first_day` (server); `leaders_probe`
+prints what spawns by biome on the first night, later nights and by day.
+
 ## Roaming
 
 Every creature has a home (where it appeared; a den, nest or pen later) and a leash

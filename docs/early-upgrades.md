@@ -19,7 +19,8 @@ gathering quests is itself the upgrade:
 
 | Quest | Perk (base/effects.ron) | What changes |
 | --- | --- | --- |
-| Stone in Hand (24 s into a fresh game) | Steady hands | every tool bites a tenth faster |
+| Stone in Hand (24 s into a fresh game) | Steady hands | a stone axe fells a whole tree (up to 24 logs), and every tool bites a tenth faster |
+| Hide Wraps | Sure-footed | stride up a whole block without jumping (`step_up`; Shift treads as before) |
 | A Full Stone Kit | Practised hands | a fifth faster, an extra piece 3 times in 100 |
 | Copper Kit (Farm) | Copper hands | nearly a third faster, an extra piece 6 times in 100 |
 | A Pile of Stone | Stonewise (mountain biomes) | an extra piece 5 times in 100 more |

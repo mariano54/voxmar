@@ -1,4 +1,5 @@
-//! The HUD's moments: a quest finished and a level reached each get a banner at the top of
+//! The HUD's moments: a quest finished, its reward claimed, a level reached, something new
+//! for the journal and something found in ordinary work (`finds.ron`) each get a banner at the top of
 //! the screen, a burst of motes around the player and their jingle (`ui::sound`), and a
 //! milestone level (every tenth, as data says) a grander one of each. How each looks is
 //! every package's `celebrations.ron`, read and checked at launch.
@@ -6,7 +7,7 @@
 //! Moments take turns: one arriving while another shows waits until that one has held the
 //! stage for its `hold`, then cuts in. A quest goes ahead of levels still waiting (a quest
 //! finished by reaching a level is the bigger news; its level often arrives first, the
-//! server checking quests once a second). Levels reached together in one skill show once,
+//! server checking quests once a second), and what is discovered comes behind both. Levels reached together in one skill show once,
 //! as the highest. Nothing here takes the pointer or the keys: play goes on underneath.
 
 use std::collections::VecDeque;
@@ -14,7 +15,9 @@ use std::collections::VecDeque;
 use bevy::prelude::*;
 use serde::Deserialize;
 use voxmar_engine::content::ContentFile;
+use voxmar_engine::journal::Page;
 use voxmar_engine::quest::QuestState;
+use voxmar_engine::lang::{Words, title_from_id};
 use voxmar_engine::skill::SkillId;
 
 use super::skills::SkillToasts;
@@ -42,7 +45,7 @@ impl Plugin for CelebratePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Stage>()
             .add_systems(PostStartup, spawn)
-            .add_systems(Update, ((take_levels, take_quests), advance, burst, draw).chain().run_if(in_state(Screen::InGame)))
+            .add_systems(Update, ((take_levels, take_quests, take_found), advance, burst, draw).chain().run_if(in_state(Screen::InGame)))
             .add_systems(OnExit(Screen::InGame), leave);
     }
 }
@@ -55,6 +58,13 @@ pub struct Celebrations {
     pub quest: Look,
     pub level: Look,
     pub milestone: Look,
+    /// A finished quest's rewards taken.
+    pub reward: Look,
+    /// Something new for the journal, and the pages whose new entries are marked.
+    pub discovery: Look,
+    pub discoveries: Vec<Page>,
+    /// Something that turned up in ordinary work.
+    pub find: Look,
 }
 
 /// One moment's look.
@@ -107,6 +117,10 @@ struct CelebrationsFile {
     quest: Option<Look>,
     level: Option<Look>,
     milestone: Option<Look>,
+    reward: Option<Look>,
+    discovery: Option<Look>,
+    discoveries: Option<Vec<Page>>,
+    find: Option<Look>,
 }
 
 impl Celebrations {
@@ -121,6 +135,10 @@ impl Celebrations {
             all.quest = given.quest.or(all.quest);
             all.level = given.level.or(all.level);
             all.milestone = given.milestone.or(all.milestone);
+            all.reward = given.reward.or(all.reward);
+            all.discovery = given.discovery.or(all.discovery);
+            all.discoveries = given.discoveries.or(all.discoveries);
+            all.find = given.find.or(all.find);
         }
         let missing = |what: &str| format!("no package's {FILE} gives {what}");
         let celebrations = Celebrations {
@@ -128,8 +146,12 @@ impl Celebrations {
             quest: all.quest.ok_or_else(|| missing("quest"))?,
             level: all.level.ok_or_else(|| missing("level"))?,
             milestone: all.milestone.ok_or_else(|| missing("milestone"))?,
+            reward: all.reward.ok_or_else(|| missing("reward"))?,
+            discovery: all.discovery.ok_or_else(|| missing("discovery"))?,
+            discoveries: all.discoveries.unwrap_or_default(),
+            find: all.find.ok_or_else(|| missing("find"))?,
         };
-        for (name, look) in [("quest", &celebrations.quest), ("level", &celebrations.level), ("milestone", &celebrations.milestone)] {
+        for (name, look) in [("quest", &celebrations.quest), ("level", &celebrations.level), ("milestone", &celebrations.milestone), ("reward", &celebrations.reward), ("discovery", &celebrations.discovery), ("find", &celebrations.find)] {
             look.check().map_err(|why| format!("{FILE}: {name}: {why}"))?;
         }
         Ok(celebrations)
@@ -143,8 +165,11 @@ impl Celebrations {
     fn look(&self, moment: &Moment) -> &Look {
         match moment {
             Moment::Quest(_) => &self.quest,
+            Moment::Reward(_) => &self.reward,
             Moment::Level(_, level) if self.milestone_at(*level) => &self.milestone,
             Moment::Level(..) => &self.level,
+            Moment::Found { page: Page::Discoveries, .. } => &self.find,
+            Moment::Found { .. } => &self.discovery,
         }
     }
 }
@@ -187,8 +212,13 @@ impl Look {
 enum Moment {
     /// A quest, by name, finished.
     Quest(String),
+    /// A finished quest's rewards, by its name, taken.
+    Reward(String),
     /// A skill reached a level.
     Level(SkillId, u8),
+    /// Something new for the journal, or found in ordinary work: its page, what the content
+    /// calls it, and its name as shown.
+    Found { page: Page, name: String, title: String },
 }
 
 /// The moment showing, since when (seconds), and those waiting their turn.
@@ -244,10 +274,14 @@ impl Stage {
             }
             Some(_) => {}
             None => {
-                let at = match moment {
-                    Moment::Quest(_) => self.waiting.iter().position(|w| matches!(w, Moment::Level(..))).unwrap_or(self.waiting.len()),
-                    Moment::Level(..) => self.waiting.len(),
+                // What the player just asked for, a quest, then levels, then what was found.
+                let rank = |m: &Moment| match m {
+                    Moment::Reward(_) => 0,
+                    Moment::Quest(_) => 1,
+                    Moment::Level(..) => 2,
+                    Moment::Found { .. } => 3,
                 };
+                let at = self.waiting.iter().position(|w| rank(w) > rank(&moment)).unwrap_or(self.waiting.len());
                 self.waiting.insert(at, moment);
                 if self.waiting.len() > WAITING {
                     self.waiting.pop_back();
@@ -296,10 +330,54 @@ fn take_quests(player: Res<LocalPlayer>, mut stage: ResMut<Stage>) {
         return;
     }
     let done: Vec<String> = finished(&stage.quests_seen.1, &player.quests).into_iter().map(str::to_owned).collect();
+    let paid: Vec<String> = claimed(&stage.quests_seen.1, &player.quests).into_iter().map(str::to_owned).collect();
     for name in done {
         stage.ask(Moment::Quest(name));
     }
+    for name in paid {
+        // Its rewards taken while it still says so: the one gives way to the other.
+        if matches!(&stage.showing, Some((Moment::Quest(quest), _)) if *quest == name) {
+            stage.showing = None;
+        }
+        stage.waiting.retain(|m| !matches!(m, Moment::Quest(quest) if *quest == name));
+        stage.ask(Moment::Reward(name));
+    }
     stage.quests_seen = (player.quests_rev, player.quests.clone());
+}
+
+/// What the journal just took in for the first time, on the pages that are marked, and what
+/// turned up in ordinary work.
+fn take_found(mut player: ResMut<LocalPlayer>, launch: Res<Launch>, locale: Res<Locale>, generator: Res<crate::render::lod::WorldGenerator>, celebrations: Res<Celebrations>, mut stage: ResMut<Stage>) {
+    if player.found.is_empty() {
+        return;
+    }
+    let at = player.position.floor().as_ivec3();
+    for (page, name) in std::mem::take(&mut player.found) {
+        if page != Page::Discoveries && !celebrations.discoveries.contains(&page) {
+            continue;
+        }
+        let title = found_title(&locale, &launch, &generator, page, &name, IVec2::new(at.x, at.z));
+        stage.ask(Moment::Found { page, name, title });
+    }
+}
+
+/// What a journal entry is called, in the player's language; a settlement's by the world's
+/// own map, where the player stands (`at`).
+fn found_title(locale: &Locale, launch: &Launch, generator: &crate::render::lod::WorldGenerator, page: Page, name: &str, at: IVec2) -> String {
+    let content = &launch.content;
+    match page {
+        Page::Biomes => super::journal::biome_words(locale, name),
+        Page::Animals | Page::Monsters | Page::Bosses => content.creatures.id(name).map_or_else(|| title_from_id(name), |id| locale.creature(&content.creatures.get(id).def)),
+        Page::Places => {
+            let town = generator.get().and_then(|world| world.settlement_holding(at));
+            town.map_or_else(|| title_from_id(name), |town| locale.render(&Words::Name(vec![("en".into(), town.name.0), ("ja".into(), town.name.1)]), &content.blocks))
+        }
+        Page::Discoveries => {
+            let (package, own) = name.split_once(':').unwrap_or(("base", name));
+            locale.get_or(&format!("find.{package}.{own}"), &title_from_id(name)).to_owned()
+        }
+        _ => content.blocks.id(name).map_or_else(|| title_from_id(name), |id| locale.block(content.blocks.def(id))),
+    }
 }
 
 /// The quests done in `now` that were not in `before`; none for the first states of a
@@ -311,25 +389,37 @@ fn finished<'a>(before: &[QuestState], now: &'a [QuestState]) -> Vec<&'a str> {
     now.iter().filter(|s| s.done && before.iter().find(|w| w.name == s.name).is_some_and(|w| !w.done)).map(|s| s.name.as_str()).collect()
 }
 
+/// The quests whose rewards were taken between `before` and `now`: not those that pay
+/// nothing, claimed as they are done, nor the first states of a session.
+fn claimed<'a>(before: &[QuestState], now: &'a [QuestState]) -> Vec<&'a str> {
+    now.iter().filter(|s| s.claimed && before.iter().find(|w| w.name == s.name).is_some_and(|w| w.done && !w.claimed)).map(|s| s.name.as_str()).collect()
+}
+
 /// Starts the next moment when its turn comes: its jingle, and its bursts around the
 /// player.
 fn advance(time: Res<Time>, celebrations: Res<Celebrations>, launch: Res<Launch>, mut stage: ResMut<Stage>, mut sounds: MessageWriter<UiSound>) {
     let now = time.elapsed_secs();
     let Some(moment) = stage.next(now, &celebrations).cloned() else { return };
-    sounds.write(jingle(&moment, &celebrations, |name| launch.content.quests.get(name).is_some_and(|q| q.capstone)));
+    if let Some(tune) = jingle(&moment, &celebrations, |name| launch.content.quests.get(name).is_some_and(|q| q.capstone)) {
+        sounds.write(tune);
+    }
     let bursts: Vec<_> = celebrations.look(&moment).bursts.iter().map(|burst| (now + burst.delay, burst.clone())).collect();
     stage.bursts.extend(bursts);
 }
 
 /// A moment's jingle: a path's capstone (`capstone`, by the quest's name) its own, a
 /// milestone level its own.
-fn jingle(moment: &Moment, celebrations: &Celebrations, capstone: impl Fn(&str) -> bool) -> UiSound {
-    match moment {
+fn jingle(moment: &Moment, celebrations: &Celebrations, capstone: impl Fn(&str) -> bool) -> Option<UiSound> {
+    Some(match moment {
+        // Its coins are heard the moment the server pays, a screen open or not (`quests`).
+        Moment::Reward(_) => return None,
         Moment::Quest(name) if capstone(name) => UiSound::CapstoneDone,
         Moment::Quest(_) => UiSound::QuestDone,
         Moment::Level(_, level) if celebrations.milestone_at(*level) => UiSound::Milestone,
         Moment::Level(..) => UiSound::LevelUp,
-    }
+        Moment::Found { page: Page::Discoveries, .. } => UiSound::Find,
+        Moment::Found { .. } => UiSound::Discovery,
+    })
 }
 
 /// Bursts whose time has come throw their motes, around where the player is then (a later
@@ -433,14 +523,20 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
 }
 
 /// The words of a moment's banner, by line, and the icon beside them.
-fn words(moment: &Moment, celebrations: &Celebrations, locale: &Locale, launch: &Launch, images: Option<&super::HudImages>) -> ([String; 4], Handle<Image>) {
+fn words(moment: &Moment, celebrations: &Celebrations, locale: &Locale, launch: &Launch, images: Option<&super::HudImages>, claim_key: &str) -> ([String; 4], Handle<Image>) {
     let content = &launch.content;
     match moment {
         Moment::Quest(name) => {
             let Some(quest) = content.quests.get(name) else { return Default::default() };
-            let claim = if quest.pays() { locale.get("celebrate.quest.claim").to_owned() } else { String::new() };
+            let claim = if quest.pays() { locale.format("celebrate.quest.claim", &[("key", &claim_key)]) } else { String::new() };
             let icon = images.map(|images| super::quests::quest_icon(content, images, quest)).unwrap_or_default();
             ([locale.get("celebrate.quest").to_owned(), super::quests::title(locale, quest), claim, String::new()], icon)
+        }
+        Moment::Reward(name) => {
+            let Some(quest) = content.quests.get(name) else { return Default::default() };
+            let gives = super::quests::reward_words(locale, content, quest).join(locale.get("language.comma"));
+            let icon = images.map(|images| super::quests::quest_icon(content, images, quest)).unwrap_or_default();
+            ([super::quests::title(locale, quest), locale.get("celebrate.reward").to_owned(), gives, String::new()], icon)
         }
         Moment::Level(skill, level) => {
             let heading = if celebrations.milestone_at(*level) { locale.get("celebrate.milestone").to_owned() } else { String::new() };
@@ -452,6 +548,17 @@ fn words(moment: &Moment, celebrations: &Celebrations, locale: &Locale, launch: 
             };
             let icon = images.and_then(|images| images.skills.get(skill.0 as usize)).cloned().unwrap_or_default();
             ([heading, locale.skill(content.skills.get(*skill)), locale.format("skills.level_up", &[("level", level)]), opens], icon)
+        }
+        Moment::Found { page, title, .. } => {
+            let heading = locale.get(match page {
+                Page::Biomes => "celebrate.found.biome",
+                Page::Places => "celebrate.found.place",
+                Page::Animals => "celebrate.found.animal",
+                Page::Monsters | Page::Bosses => "celebrate.found.monster",
+                Page::Discoveries => "celebrate.found.find",
+                _ => "celebrate.found.other",
+            });
+            ([heading.to_owned(), title.clone(), String::new(), String::new()], Handle::default())
         }
     }
 }
@@ -504,7 +611,7 @@ fn draw(
     if new {
         *drawn = Some(moment.clone());
     }
-    let (texts, image) = if new || locale.is_changed() { words(moment, &celebrations, &locale, &launch, images.as_deref()) } else { Default::default() };
+    let (texts, image) = if new || locale.is_changed() { words(moment, &celebrations, &locale, &launch, images.as_deref(), &settings.claim_key.name(&locale)) } else { Default::default() };
     if let Ok((mut backing, mut transform)) = plate.single_mut() {
         backing.color = Color::WHITE.with_alpha(alpha);
         transform.scale = Vec2::splat(scale);
@@ -592,10 +699,10 @@ mod tests {
         let looks = base();
         let rite = content.quests.iter().find(|q| q.capstone).expect("a capstone");
         let plain = content.quests.iter().find(|q| !q.capstone).expect("a quest");
-        assert_eq!(jingle(&Moment::Quest(rite.name.clone()), &looks, capstone), UiSound::CapstoneDone, "{}", rite.name);
-        assert_eq!(jingle(&Moment::Quest(plain.name.clone()), &looks, capstone), UiSound::QuestDone, "{}", plain.name);
-        assert_eq!(jingle(&Moment::Level(SkillId(2), looks.milestone_every), &looks, capstone), UiSound::Milestone);
-        assert_eq!(jingle(&Moment::Level(SkillId(2), looks.milestone_every + 1), &looks, capstone), UiSound::LevelUp);
+        assert_eq!(jingle(&Moment::Quest(rite.name.clone()), &looks, capstone), Some(UiSound::CapstoneDone), "{}", rite.name);
+        assert_eq!(jingle(&Moment::Quest(plain.name.clone()), &looks, capstone), Some(UiSound::QuestDone), "{}", plain.name);
+        assert_eq!(jingle(&Moment::Level(SkillId(2), looks.milestone_every), &looks, capstone), Some(UiSound::Milestone));
+        assert_eq!(jingle(&Moment::Level(SkillId(2), looks.milestone_every + 1), &looks, capstone), Some(UiSound::LevelUp));
     }
 
     /// A quest finished by reaching a level shows first, even when the level was told first;

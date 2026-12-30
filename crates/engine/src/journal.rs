@@ -110,6 +110,9 @@ pub struct PageRule {
     /// to it (a kill, a catch).
     #[serde(default)]
     pub seen_within: Option<f32>,
+    /// The skill a new entry teaches, and how much: once each, for the first of its kind.
+    #[serde(default)]
+    pub pays: Option<(String, f32)>,
 }
 
 impl JournalRules {
@@ -119,12 +122,20 @@ impl JournalRules {
         if let Some(rule) = rules.pages.iter().find(|r| r.seen_within.is_some_and(|d| !(d.is_finite() && d > 0.0 && d <= 64.0))) {
             return Err(RegistryError(format!("{namespace}/journal.ron: {:?}'s seen_within must be more than 0 and at most 64 blocks", rule.page)));
         }
+        if let Some(rule) = rules.pages.iter().find(|r| r.pays.as_ref().is_some_and(|(_, xp)| !(xp.is_finite() && *xp > 0.0 && *xp <= 1000.0))) {
+            return Err(RegistryError(format!("{namespace}/journal.ron: what {:?} pays must be more than 0 and at most 1000", rule.page)));
+        }
         Ok(rules)
     }
 
     /// How near a creature on `page` must be, in plain view, to be found (see `PageRule`).
     pub fn seen_within(&self, page: Page) -> Option<f32> {
         self.pages.iter().find(|r| r.page == page).and_then(|r| r.seen_within)
+    }
+
+    /// What a new entry on `page` teaches (see `PageRule`).
+    pub fn pays(&self, page: Page) -> Option<(&str, f32)> {
+        self.pages.iter().find(|r| r.page == page).and_then(|r| r.pays.as_ref()).map(|(skill, xp)| (skill.as_str(), *xp))
     }
 
     /// Several packages' rules (with their package's name): a later package's rule for a

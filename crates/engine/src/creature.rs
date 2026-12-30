@@ -952,6 +952,20 @@ pub struct CreatureDef {
     /// Whether its young fight back as its grown do; unset, they run (a piglet).
     #[serde(default)]
     pub young_fight: bool,
+    /// The kind that now and then comes at the head of a group of it (`Leader`).
+    #[serde(default)]
+    pub leader: Option<Leader>,
+}
+
+/// A stronger kind that now and then comes in place of the first of a wild group, with the
+/// rest about it: a scarred old wolf with a pack. It never comes by itself (`party_only`),
+/// nor on a new world's first day and night.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Leader {
+    pub creature: String,
+    /// How many of the groups it leads, 0 to 0.5.
+    pub chance: f32,
 }
 
 /// How a creature falls when it dies, as the client draws it: it tips over onto its side
@@ -1291,6 +1305,8 @@ pub struct Creature {
     pub scraps: Vec<crate::block::BlockId>,
     /// What it trades at a stall, its items found (`CreatureDef::trades`).
     pub trades: Vec<Trade>,
+    /// The kind that may lead a group of it, and how often (`CreatureDef::leader`).
+    pub leader: Option<(CreatureId, f32)>,
 }
 
 impl Creature {
@@ -1357,6 +1373,9 @@ impl CreatureRegistry {
                 def.diet.eats.iter_mut().chain(&mut def.diet.favourite).for_each(qualify);
                 def.loot.iter_mut().for_each(|loot| qualify(&mut loot.item));
                 def.products.iter_mut().for_each(|p| qualify(&mut p.item));
+                if let Some(leader) = &mut def.leader {
+                    qualify(&mut leader.creature);
+                }
                 for trade in &mut def.trades {
                     qualify(&mut trade.wants.0);
                     trade.gives.iter_mut().for_each(|(item, _)| qualify(item));
@@ -1560,7 +1579,19 @@ impl CreatureRegistry {
             if registry.by_name.insert(def.name.clone(), id).is_some() {
                 return Err(error("defined twice".into()));
             }
-            registry.creatures.push(Creature { def, behaviours, modules, parts, reach, head, layout, loot, eats, favourite, xp_skill, tame_food, breed_food, products, scraps, trades });
+            registry.creatures.push(Creature { def, behaviours, modules, parts, reach, head, layout, loot, eats, favourite, xp_skill, tame_food, breed_food, products, scraps, trades, leader: None });
+        }
+        for i in 0..registry.creatures.len() {
+            let Some(leader) = registry.creatures[i].def.leader.clone() else { continue };
+            let error = |message: String| RegistryError(format!("creature `{}`: {message}", registry.creatures[i].def.name));
+            let id = registry.id(&leader.creature).ok_or_else(|| error(format!("led by `{}`, which does not exist", leader.creature)))?;
+            if !registry.get(id).def.habitat.party_only {
+                return Err(error(format!("led by `{}`, which also comes by itself: a leader's habitat is `party_only`", leader.creature)));
+            }
+            if !(leader.chance > 0.0 && leader.chance <= 0.5) {
+                return Err(error(format!("is led {} of the time: more than 0, at most 0.5", leader.chance)));
+            }
+            registry.creatures[i].leader = Some((id, leader.chance));
         }
         Ok(registry)
     }
