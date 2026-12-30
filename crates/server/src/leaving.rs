@@ -1,0 +1,155 @@
+//! Tests of what a player leaving, a failed save and an unreadable file do with what the
+//! player and the world hold.
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use voxmar_engine::action::ActionTarget;
+use voxmar_engine::block::BlockId;
+use voxmar_engine::coords::{ColumnPos, Face};
+use voxmar_engine::glam::{IVec3, Vec3};
+use voxmar_engine::inventory::{ItemStack, STORE};
+use voxmar_protocol::{ClientConnection, PROTOCOL_VERSION, PlayerId};
+
+use crate::Server;
+use crate::save::WorldSave;
+
+/// A server saving to a directory of its own, a chest standing three blocks from spawn.
+fn saved_world(name: &str) -> (Server, PathBuf, IVec3) {
+    let mut server = crate::test_server();
+    let dir = std::env::temp_dir().join(format!("voxmar-leaving-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let save = WorldSave::new(&dir);
+    save.create(&server.meta).unwrap();
+    server.save = Some(save);
+    let chest = (server.spawn + Vec3::new(2.0, 1.0, 0.0)).floor().as_ivec3();
+    server.set_block(chest, server.content.blocks.expect("base:chest"));
+    (server, dir, chest)
+}
+
+fn join(server: &mut Server, id: PlayerId, name: &str) -> ClientConnection {
+    let (client, connection) = voxmar_protocol::local_pair();
+    let limits = server.config.limits.clone();
+    server.players.insert(id, crate::player::Player::new(id, connection, server.spawn, 2, server.tick, server.survival.max_health, &limits));
+    let content = server.content.fingerprint();
+    server.hello(id, name.into(), PROTOCOL_VERSION, content, None);
+    assert!(server.players[&id].joined, "{name} was turned away");
+    client
+}
+
+fn act(server: &mut Server, action: &str, target: ActionTarget) {
+    let action = server.content.actions.expect(action);
+    server.propose(1, action, target, Instant::now());
+}
+
+/// How many of `item` the first player and the machines hold.
+fn held(server: &Server, item: BlockId) -> (u32, u32) {
+    let count = |stacks: &[Option<ItemStack>]| stacks.iter().flatten().filter(|s| s.item == item).map(|s| u32::from(s.count)).sum::<u32>();
+    let pack = server.players.values().next().map_or(0, |p| count(&p.inventory.slots) + count(&p.inventory.craft) + count(&[p.inventory.cursor]));
+    (pack, server.factory.iter().map(|(_, _, state)| count(&state.bin)).sum())
+}
+
+/// Makes the next `n` saves fail, as a full disk would: where each would write the dropped
+/// items there is a directory.
+fn fail_saves(server: &Server, dir: &std::path::Path, n: u64) {
+    for generation in 1..=n {
+        std::fs::create_dir_all(dir.join(format!("items.ron.{}.tmp", server.generation + generation))).unwrap();
+    }
+}
+
+/// A player fills a chest and leaves while the disk takes no save: the next save that counts
+/// holds them as they left, not only the chest, so the ore is not in both.
+#[test]
+fn one_who_leaves_as_a_save_fails_is_saved_by_the_next() {
+    let (mut server, dir, chest) = saved_world("failed");
+    let ore = server.content.blocks.expect("base:iron_ore");
+    let _bob = join(&mut server, 1, "Bob");
+    server.players.get_mut(&1).unwrap().inventory.slots[3] = Some(ItemStack::new(ore, 64));
+    server.save();
+    act(&mut server, "base:open_store", ActionTarget::Block { block: chest, face: Face::NegX });
+    act(&mut server, "core:transfer", ActionTarget::Slots { from: 3, to: STORE as u8, count: 64 });
+    assert_eq!(held(&server, ore), (0, 64), "the ore is in the chest");
+    fail_saves(&server, &dir, 1);
+    server.last_save = 0;
+    server.leave(1);
+    server.save();
+    let bob = server.save.as_ref().unwrap().read_player("bob", &server.content.blocks).unwrap().expect("a file");
+    assert!(bob.inventory.slots.iter().flatten().all(|s| s.item != ore), "the chest was saved with the ore and Bob's file still held it");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Joining again before any save since has counted takes them as they left.
+#[test]
+fn one_who_rejoins_before_a_save_counts_is_as_they_left() {
+    let (mut server, dir, _) = saved_world("rejoin");
+    let ore = server.content.blocks.expect("base:iron_ore");
+    let _bob = join(&mut server, 1, "Bob");
+    server.save();
+    server.players.get_mut(&1).unwrap().inventory.slots[3] = Some(ItemStack::new(ore, 64));
+    fail_saves(&server, &dir, 1);
+    server.last_save = 0;
+    server.leave(1);
+    let _bob = join(&mut server, 1, "bob");
+    assert_eq!(server.players[&1].name, "Bob");
+    assert_eq!(held(&server, ore), (64, 0), "what Bob gained since the last save that counted is gone");
+    server.save();
+    assert!(server.leavers.is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// One who left with a chest open comes back without it: the slots they saw were the
+/// chest's, and taking from a copy of them would double what it holds.
+#[test]
+fn a_store_open_as_one_leaves_is_not_theirs_when_they_join_again() {
+    let (mut server, dir, chest) = saved_world("open-store");
+    let ore = server.content.blocks.expect("base:iron_ore");
+    let _bob = join(&mut server, 1, "Bob");
+    let machines = server.content.machines.clone();
+    server.factory.put(chest, ItemStack::new(ore, 64), &machines);
+    act(&mut server, "base:open_store", ActionTarget::Block { block: chest, face: Face::NegX });
+    fail_saves(&server, &dir, 1);
+    server.last_save = 0;
+    server.leave(1);
+    let _bob = join(&mut server, 1, "Bob");
+    act(&mut server, "core:quick_move", ActionTarget::Slot(STORE as u8));
+    assert_eq!(held(&server, ore), (0, 64), "ore came out of a chest nobody has open");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Many leaving together share saves: one at once and one for the rest.
+#[test]
+fn many_leaving_together_share_a_save() {
+    let (mut server, dir, _) = saved_world("together");
+    let clients: Vec<_> = (1..=6).map(|id| join(&mut server, id, &format!("guest{id}"))).collect();
+    let before = server.generation;
+    for id in 1..=6 {
+        server.leave(id);
+    }
+    assert_eq!(server.generation - before, 1, "each of six leaving together saved the world");
+    server.tick += crate::SAVE_AFTER_LEAVING;
+    server.save_leavers();
+    assert_eq!(server.generation - before, 2);
+    server.save_leavers();
+    assert_eq!(server.generation - before, 2, "saved again with nobody left to save");
+    for id in 1..=6 {
+        assert!(dir.join(format!("players/guest{id}.ron")).is_file(), "guest{id} was never saved");
+    }
+    drop(clients);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Land made in place of a column file that cannot be read says nothing of the chest that
+/// stands there: it keeps what it holds, instead of spilling it over land never saved.
+#[test]
+fn a_column_that_cannot_be_read_spills_no_chest() {
+    let (mut server, dir, chest) = saved_world("unreadable");
+    let ore = server.content.blocks.expect("base:iron_ore");
+    let machines = server.content.machines.clone();
+    server.factory.put(chest, ItemStack::new(ore, 64), &machines);
+    let column = ColumnPos::of_block(chest);
+    server.world.remove(column);
+    let made = server.generator.generate(column);
+    server.insert_column(column, crate::Loaded { column: made, saved: false, keep_file: true });
+    assert_eq!(held(&server, ore).1, 64, "the chest was emptied onto the ground");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

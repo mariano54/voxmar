@@ -357,7 +357,9 @@ impl Player {
             mode: Some(self.mode()),
             flying: self.flying,
             health: self.health,
-            inventory: self.inventory.clone(),
+            // Without the open store: what it shows is the store's, not theirs, and one who
+            // joined again with it could take from the copy what the store still holds.
+            inventory: Inventory { store: None, ..self.inventory.clone() },
             skills: skills.ids().map(|id| (skills.get(id).name.clone(), self.skills.xp(id))).filter(|(_, xp)| *xp > 0).collect(),
             effects: self.timed_effects.iter().map(|&(id, left)| (effects.get(id).name.clone(), left)).collect(),
             home: self.home.map(|h| h.to_array()),
@@ -555,6 +557,8 @@ impl Server {
             self.leave(earlier);
             (held, spelling)
         });
+        // Nor is the file of one who left while no save since has counted.
+        let carried = carried.or_else(|| self.leavers.get(&crate::player_key(&name)).map(|(spelling, held)| (held.clone(), spelling.clone())));
         let name = carried.as_ref().map_or(name, |(_, spelling)| spelling.clone());
         // A save that is not a player file is moved aside rather than replaced by a new
         // player's at the next save. One that could not be read at all (no permission, a
@@ -587,6 +591,8 @@ impl Server {
         // everything that compares names (animals kept, drops left, machines owned) agrees.
         // Read it only after their full save has passed the checks above.
         let name = self.canonical_name(name, saved.is_some());
+        // Back in play: they are saved with the players from now on.
+        self.leavers.remove(&crate::player_key(&name));
         // A new player gets the starting kit, but an address gets only so many in a while
         // (`survival.ron`), so fresh names do not farm it.
         let kit = saved.is_none() && self.players[&id].connection.peer().is_none_or(|address| self.grant_kit(address));

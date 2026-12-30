@@ -21,6 +21,8 @@ mod doors;
 #[cfg(test)]
 mod fuzz;
 #[cfg(test)]
+mod leaving;
+#[cfg(test)]
 mod seats;
 mod guests;
 mod hearth;
@@ -78,7 +80,7 @@ use voxmar_worldgen::{ContentError, Generator, Overworld, WorldContent};
 use crate::actions::Executor;
 use crate::player::Player;
 use crate::process::Process;
-use crate::save::{GameMode, WorldMeta, WorldSave};
+use crate::save::{GameMode, SavedPlayer, WorldMeta, WorldSave};
 use crate::weather::WeatherState;
 
 pub struct ServerConfig {
@@ -284,6 +286,9 @@ impl GameMode {
 
 /// How often edited columns, players and the time of day are saved.
 const SAVE_INTERVAL: u64 = 30 * TICKS_PER_SECOND as u64;
+/// The least time after a save before a player leaving brings another: a save is the whole
+/// world, so many leaving together (or one joining and leaving over and over) share one.
+const SAVE_AFTER_LEAVING: u64 = TICKS_PER_SECOND as u64;
 /// Time a new world starts at: early morning.
 const FIRST_TICK: u64 = 2000;
 
@@ -744,6 +749,14 @@ pub(crate) struct Server {
     /// files a failed save left can never pass for a later one's.
     generation: u64,
     save: Option<WorldSave>,
+    /// The tick the last save was begun at, and whether someone left since who is still to
+    /// be saved (`SAVE_AFTER_LEAVING`).
+    last_save: u64,
+    save_wanted: bool,
+    /// Those who left, by `player_key`, as they were and under the name they played: kept
+    /// until a save holding them counts, since until then their file is older than what they
+    /// left in chests and on the ground. One who joins again before then takes this.
+    leavers: FxHashMap<String, (String, SavedPlayer)>,
     content: Content,
     generator: Arc<dyn Generator>,
     /// The same generator, for what commands ask about the land.
@@ -948,6 +961,9 @@ impl Server {
             generation: meta.generation,
             meta,
             save,
+            last_save: 0,
+            save_wanted: false,
+            leavers: FxHashMap::default(),
             content,
             generator,
             overworld,
@@ -1148,7 +1164,11 @@ impl Server {
         self.world.insert(pos, Arc::new(loaded.column));
         self.fluids.column_loaded(&self.content.blocks, &self.world, pos, self.tick, loaded.saved);
         self.show_grown_crops(pos);
-        self.reconcile_machines(pos, loaded.saved);
+        // Land made in place of a file that could not be read says nothing of what stood
+        // there: the machines keep what they hold until the file can be read again.
+        if !loaded.keep_file {
+            self.reconcile_machines(pos, loaded.saved);
+        }
         self.flames_loaded(pos);
     }
 
@@ -1188,16 +1208,29 @@ impl Server {
     /// Lets a player go. Leaving dead buries first, or rejoining would revive them with
     /// everything they carried. One who had joined is saved with the whole world: what they
     /// hold is saved as one with what machines and the ground hold, or a crash could double
-    /// it. A connection that never said hello holds nothing, and opening and closing sockets
-    /// must not make the server save.
+    /// it. Should that save fail, or come too soon after the last, they are kept as they left
+    /// (`leavers`) for the next. A connection that never said hello holds nothing, and opening
+    /// and closing sockets must not make the server save.
     fn leave(&mut self, id: PlayerId) {
         self.bury_if_dead(id);
         let player = &self.players[&id];
         if player.joined {
             tracing::info!("{} left", player.name);
-            self.save();
+            if self.save.is_some() {
+                let saved = player.saved(&self.content.skills, &self.content.effects);
+                self.leavers.insert(player_key(&player.name), (player.name.clone(), saved));
+                self.save_wanted = true;
+            }
         }
         self.players.remove(&id);
+        self.save_leavers();
+    }
+
+    /// Saves the world for those who left, unless it was just saved: then a later tick does.
+    fn save_leavers(&mut self) {
+        if self.save_wanted && self.tick.saturating_sub(self.last_save) >= SAVE_AFTER_LEAVING {
+            self.save();
+        }
     }
 
     /// The dropped items to save, and loot still waiting for a creature's body to fall,
@@ -1258,6 +1291,7 @@ impl Server {
         if self.tick.is_multiple_of(SAVE_INTERVAL) {
             self.save();
         }
+        self.save_leavers();
         if self.tick.is_multiple_of(60 * TICKS_PER_SECOND as u64) {
             self.forget_old_kits();
         }
@@ -1279,6 +1313,8 @@ impl Server {
         // the last whole one, and what a player holds never also stays in a machine.
         let generation = self.generation.max(self.meta.generation) + 1;
         self.generation = generation;
+        self.last_save = self.tick;
+        self.save_wanted = false;
         save.begin(generation);
         let mut ok = true;
         let mut failed = |what: &str, e: std::io::Error| {
@@ -1318,6 +1354,11 @@ impl Server {
         for player in self.players.values().filter(|p| p.joined) {
             if let Err(e) = save.write_player(&player.name, &player.saved(&self.content.skills, &self.content.effects), registry) {
                 failed(&format!("player {}", player.name), e);
+            }
+        }
+        for (name, player) in self.leavers.values() {
+            if let Err(e) = save.write_player(name, player, registry) {
+                failed(&format!("player {name}"), e);
             }
         }
         if let Err(e) = save.write_items(&self.saved_items()) {
@@ -1372,8 +1413,10 @@ impl Server {
         match save.commit(&meta) {
             Ok(moved) => {
                 self.meta = meta;
-                // Columns saved are clean; any not moved into place are written again next time.
+                // Columns saved are clean, and those who left are in their files; any not moved
+                // into place are written again next time.
                 if moved {
+                    self.leavers.clear();
                     self.dirty.retain(|pos| !written.contains(pos));
                 }
             }
