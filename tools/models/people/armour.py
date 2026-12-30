@@ -463,7 +463,7 @@ def _disc(m, r, dome=0.030, thick=0.018, n=12, outline=None, at=V(-0.372, 0.855,
     round."""
     turn = [(np.sin(a), np.cos(a), r) for a in (np.arange(n) + 0.5) * 2 * np.pi / n] if outline is None else [(z, y, 1.0) for z, y in outline]
     ring = lambda k, out: np.array([at + V(-out, y * q * k, z * q * k) for z, y, q in turn])
-    m.ring_loft("face", [ring(0.86, 0.010 + 0.004), ring(0.45, dome * 0.8), ring(0.16, dome)], [ON_ARM] * 3, (False, True), axis="x-")
+    m.ring_loft("face", [ring(0.90, 0.006), ring(0.45, dome * 0.8), ring(0.16, dome)], [ON_ARM] * 3, (False, True), axis="x-")
     m.ring_loft("rim", [ring(1.0, -thick * 0.6), ring(1.0, 0.012), ring(0.86, 0.016)], [ON_ARM] * 3, (False, False))
     m.ring_loft("back", [ring(1.0, -thick * 0.6), ring(0.4, -thick)], [ON_ARM] * 2, (False, True), axis="x+")
     return at

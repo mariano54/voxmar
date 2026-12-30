@@ -193,6 +193,10 @@ def plate(m, part, corners, thick, w, bulge=0.0, axis=None):
         m.tri(low[i], low[j], top[j], m.name(part))
         m.tri(low[i], top[j], top[i], m.name(part))
     _outward(m, 12, np.mean(c, axis=0) - n * 0.03)
+    # And its inside, for where it stands off what it covers.
+    m.tri(low[0], low[1], low[2], m.name(part))
+    m.tri(low[0], low[2], low[3], m.name(part))
+    _outward(m, 2, np.mean(c, axis=0) + n * 0.03)
 
 
 def _outward(m, count, inside):
