@@ -56,6 +56,8 @@ holding the button (reporting frame times, as `--flight` does), and `--mine` min
 the view that far (0..1, cracks and chips showing; 1 breaks it just before the screenshot).
 `--clip SECONDS` saves every frame of that much game time at 30 fps instead; `--clip-join` starts
 it the moment the player joins (to see what joining shows) rather than once the world settled, and
+`--clip-rate N` records N frames a second, `--play "0.1 left, 0.7 left, 1.5 dodge-left, 2 parry 6"` plays a fight through it
+(`left`, `right`, `dodge`, `dodge-left`, `dodge-right`, `parry`, each at its second and for as long as it says), and
 `--clip-command LINE` runs a console line as it starts (`--clip-command "/weather clear"` to watch
 the weather change); `--clip-open SCREEN` (`inventory`, `character`, `journal`, `quests` or
 `menu`) opens a screen a third of the way through and closes it two thirds through. Still shots also wait for the weather and the place's air to show.

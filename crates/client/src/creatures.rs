@@ -2131,13 +2131,14 @@ fn show(
             }
         }
         // Lit as the ground it stands on is (`creature_light.wgsl`), a glowing creature by
-        // itself; red when struck, after the white of the moment of a blow, which shows
-        // through the freeze and a moment after. Written only when it changes: a changed
+        // itself; white the moment a blow lands and red as that goes, through the freeze and
+        // after it. Written only when it changes: a changed
         // material is uploaded again.
         let cell = (shown.position + Vec3::Y * 0.5).floor().as_ivec3();
         let red = (shown.flash / red_seconds * 12.0).ceil() / 12.0;
-        let mut light = BodyLight::new(sky_light(&world, cell), block_light(&world, cell), def.body.glows).struck(red, shown.white > 0.0);
-        shown.white = (shown.white - dt).max(0.0);
+        let white = (shown.white / fx.map_or(FLASH, |fx| fx.hit.white.max(1e-3)) * 6.0).ceil() / 6.0;
+        let mut light = BodyLight::new(sky_light(&world, cell), block_light(&world, cell), def.body.glows).struck(red, white);
+        shown.white = (shown.white - frame).max(0.0);
         if let Some(model) = &shown.model {
             // No two of a herd quite alike: a little lighter or darker, warmer or cooler.
             let (tone, warmth) = (creature::unit_from(creature::mix(shown.view.seed as u64, 31)) - 0.5, creature::unit_from(creature::mix(shown.view.seed as u64, 32)) - 0.5);

@@ -123,6 +123,10 @@ pub struct Clip {
     /// The seconds round the blow its ribbon is drawn for: from (before it, negative), to.
     #[serde(default)]
     pub trail: Option<(f32, f32)>,
+    /// Which way it goes, for its sound: its class's swing with this after it
+    /// (`swing.sword.left`).
+    #[serde(default)]
+    pub heard: Option<String>,
 }
 
 impl Clip {

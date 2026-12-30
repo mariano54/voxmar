@@ -160,6 +160,9 @@ struct Options {
     clip_join: bool,
     clip_open: Option<hud::screens::GameScreen>,
     clip_commands: Vec<String>,
+    /// `--clip-rate N`: its frames a second; `--play SCRIPT`: what to do through it.
+    clip_rate: u32,
+    play: Vec<capture::Act>,
     /// `--press left|right`: hold a mouse button at the start of the clip.
     press: Option<MouseButton>,
     /// `--claim`: take a finished quest's rewards a second into the clip.
@@ -227,6 +230,8 @@ fn parse_options() -> Result<Options, String> {
         flicker: None,
         clip: None,
         clip_join: false,
+        clip_rate: capture::CLIP_RATE,
+        play: Vec::new(),
         clip_open: None,
         clip_commands: Vec::new(),
         press: None,
@@ -310,6 +315,8 @@ fn parse_options() -> Result<Options, String> {
             "--coat" => options.coat = Some(value()?.parse().map_err(|e| format!("--coat: {e}"))?),
             "--clip" => options.clip = Some(value()?.parse().map_err(|e| format!("--clip: {e}"))?),
             "--clip-join" => options.clip_join = true,
+            "--clip-rate" => options.clip_rate = value()?.parse().ok().filter(|rate| (1..=240).contains(rate)).ok_or("--clip-rate must be from 1 to 240")?,
+            "--play" => options.play = capture::Act::parse(&value()?)?,
             "--clip-open" => {
                 let screen = value()?;
                 options.clip_open = Some(hud::screens::GameScreen::from_name(&screen).ok_or_else(|| format!("--clip-open: `{screen}` is no screen"))?);
@@ -667,6 +674,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             flicker: options.flicker,
             clip: options.clip,
             clip_join: options.clip_join,
+            clip_rate: options.clip_rate,
+            play: options.play,
             clip_open: options.clip_open,
             clip_commands: options.clip_commands,
             press: options.press,
