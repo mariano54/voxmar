@@ -5,8 +5,8 @@
 //! Each tick moves the items that are moving (resting ones sleep, see
 //! [`Loose::step`]), draws in and picks up those near a player with room for them,
 //! merges neighbouring stacks of the same item now and then, and tells each player about
-//! the items within sight that changed. Items in columns that are not loaded wait, as
-//! Minecraft's do, timer and all.
+//! the items within sight that changed. Items in columns that are not loaded wait where they
+//! are, though their time runs on.
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use voxmar_engine::block::BlockId;

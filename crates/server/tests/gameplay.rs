@@ -930,6 +930,8 @@ fn falling_hurts() {
 /// Falls from as high as the open sky above spawn allows, so the player lands hurt, and
 /// returns the height fallen.
 fn fall_from_open_sky(client: &mut Client) -> i32 {
+    // (In creative a fall hurts no one.)
+    client.ok("/gamemode survival");
     let start = client.position;
     let feet = start.floor().as_ivec3();
     // Rise as high as the open air (or grass) above spawn allows (at most 11 blocks), by a
@@ -5550,6 +5552,7 @@ fn lava_burns_by_the_survival_rules_and_the_void_kills() {
     let mut client = on_a_test_floor();
     let rules = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/content/core/survival.ron")).unwrap();
     assert!(rules.contains("burn: 4,"), "the test reads lava's burn as 4");
+    client.ok("/gamemode survival");
     let feet = client.position.floor().as_ivec3();
     client.ok(&format!("/setblock {} {} {} lava", feet.x, feet.y, feet.z));
     client.pump_until(|c| c.health < 20);
@@ -5571,6 +5574,7 @@ fn what_is_lost_in_the_void_or_lava_waits_where_the_player_last_stood() {
     // A pit of lava two deep at x+3..x+5, walled in stone.
     client.fill(at, IVec3::new(2, -3, -2), IVec3::new(6, -1, 2), "stone");
     client.fill(at, IVec3::new(3, -2, -1), IVec3::new(5, -1, 1), "lava");
+    client.ok("/gamemode survival");
     let deaths = [
         format!("/tp {} -20 {}", start.x, start.z),
         // Into the lava in one step from where they stand.

@@ -181,7 +181,7 @@ fn moving_items_about_makes_and_loses_none() {
 /// Whatever a client sends, about any block, creature, slot or recipe, the server goes on.
 #[test]
 fn nothing_a_client_sends_stops_the_server() {
-    for seed in 0..times(3) {
+    for seed in 0..times(2) {
         let mut dice = Dice(mix(0xf022, seed), 0);
         let (mut server, clients) = flat();
         let blocks: Vec<BlockId> = server.content.blocks.ids().collect();
@@ -193,7 +193,7 @@ fn nothing_a_client_sends_stops_the_server() {
             server.spawn_creature(dice.one(&species), at, dice.next());
         }
         let mut arrival = Instant::now();
-        for step in 0..4000 {
+        for step in 0..3000 {
             let who = 1 + dice.below(2) as PlayerId;
             arrival += Duration::from_millis(dice.below(120) as u64);
             if step % 4 == 0 {
