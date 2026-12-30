@@ -10765,7 +10765,9 @@ fn tracked(world: &World) -> (u32, u32) {
 /// What the tracker says of a quest finished and not yet claimed, or finished and paying
 /// nothing.
 fn done_words(world: &World, quest: &voxmar_engine::quest::QuestDef) -> String {
-    world.resource::<Locale>().get(if quest.pays() { "quest.tracker.ready" } else { "quest.tracker.done" }).to_owned()
+    let locale = world.resource::<Locale>();
+    let key = world.resource::<crate::settings::Settings>().claim_key.name(locale);
+    locale.format(if quest.pays() { "quest.tracker.ready" } else { "quest.tracker.done" }, &[("key", &key)])
 }
 
 /// The words the tracker shows for the torch quest at `have` torches, or done.

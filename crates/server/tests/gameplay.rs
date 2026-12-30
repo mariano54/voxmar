@@ -2494,7 +2494,7 @@ fn quests_finish_from_what_was_done_and_reward_it() {
     // Finished, it waits to be claimed: the chat line points to the quest screen, and its
     // Engineering is not given with it.
     let paid = quest_xp(&client, "base:crafting_table");
-    client.pump_until(|c| done(c, "base:crafting_table") && c.chat.iter().any(|(_, t)| t.contains("Quest done: Crafting Table. Claim its reward in the quest book")));
+    client.pump_until(|c| done(c, "base:crafting_table") && c.chat.iter().any(|(_, t)| t.contains("Quest done: Crafting Table. Its reward is waiting")));
     client.settle();
     assert!(!client.earned.contains(&paid), "finishing paid before it was claimed: {:?}", client.earned);
     assert!(!client.claimed("base:crafting_table"));
@@ -10717,7 +10717,7 @@ fn first_age_fights_balanced() {
         _ => vec![false, true],
     };
     let mut lines = Vec::new();
-    for name in ["wild_boar", "badger", "fox", "aurochs", "wolf", "brown_bear"].into_iter().filter(|n| only.as_deref().is_none_or(|o| o == *n)) {
+    for name in ["wild_boar", "badger", "fox", "aurochs", "wolf", "brown_bear", "scarred_wolf", "bristleback", "brood_crawler", "hollow_warden"].into_iter().filter(|n| only.as_deref().is_none_or(|o| o == *n)) {
         for &guarding in &modes {
             let mut results: Vec<Run> = Vec::new();
             for run in 0..runs {

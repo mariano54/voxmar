@@ -1069,5 +1069,5 @@
     ],
     // A new player's book opens with these pinned (a book with nothing done or pinned), so
     // the first thing on screen is what to do.
-    tracker: (start_pins: ["timber", "look_it_up", "first_night"]),
+    tracker: (start_pins: ["flint_and_stick"]),
 )

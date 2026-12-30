@@ -52,6 +52,7 @@ Goals:
 | `Prayed(prayer, n)` | prayers turned on (`prayed:<prayer>`); one already on is not turned on again |
 | `Offered(item, n)` | what was offered at an altar (`offered:<item>`), an item, `any` or a `tag:TAG` |
 | `Ate(food, n)` | food eaten (`ate:<item>`), an item, `any` or a `tag:TAG` |
+| `Dodged(n)`, `Blocked(n)` | creatures' blows dashed through, and taken on a raised guard, perfectly or not (`defended:dodged`, `defended:blocked`, tallied as a blow comes down) |
 | `Felt(effect)` | whether the player has ever been under an effect, whatever gave it (`felt:<effect>`, set once by the survival tick) |
 
 Items and creatures may be `any` or `tag:TAG`. Rewards are `Xp(skill, xp)` and
@@ -79,6 +80,12 @@ experience and the items. The server then gives the items and the experience onc
 that pays nothing is claimed as it finishes. If the pack cannot hold every item, nothing
 is given, the player is told, and the quest stays claimable; the reward never drops on the
 ground. A quest that is not done, was claimed, or does not exist is ignored.
+
+They can be taken where the player stands, too (Dec 29, `hud/hand_in.rs`): while any wait, a
+line over the pinned quests says how many and the key (`claim_key`, Y), one quest a press,
+those pinned first. What came shows as a moment of its own with a burst of coins, in place of
+the quest's banner if that is still up. Opening the book, finding the gold quest and pressing
+Claim is still there, but no longer the price of every reward.
 
 Unclaimed rewards persist: the save lists the claimed quests (`quests_claimed`). A save
 from before claiming has no list, and counts everything it finished as claimed, since all of
@@ -116,6 +123,13 @@ live fire. Removing a required piece quenches it; rebuilding requires a new char
 Completed quests in older saves stay completed. Older `cooked` and `built` tallies do
 not establish which station cooked food or whether fuel was paid, so they cannot
 complete these stricter goals for an unfinished quest.
+
+A quest may name the ones to follow it on screen (`then`), whether they wait on it or not:
+when it drops off the tracker they are pinned in its place, before the quests that come after
+it, the age's main path before the rest and side quests last (`follow_ons`). So the tracker is
+one thread from waking (Flint and Stick, The First Edge, Timber, Crafting Table, First Night
+and Stone in Hand) rather than three quests at once, and never runs out of main path. Until
+Dec 29 finishing Timber left nothing pinned that said to make a table.
 
 A package's `tracker` may name `start_pins`: quests pinned for a player whose book is new
 (nothing done, nothing pinned), once per install (remembered in the settings). A later package replaces the list.

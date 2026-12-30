@@ -371,6 +371,8 @@ pub(crate) fn receive(
                 player.seed = seed;
                 player.joined = true;
                 player.journal = Default::default();
+                player.journal_known = false;
+                player.found.clear();
                 player.quests.clear();
             }
             ServerMessage::Rejected { reason } => {
@@ -508,7 +510,19 @@ pub(crate) fn receive(
             }
             ServerMessage::Lightning { at, seed, cloud } => weather.lightning(at, seed, at.distance(player.eye()), cloud),
             ServerMessage::Died => player.dead = true,
-            ServerMessage::Journal { entries } => player.journal.merge(entries),
+            ServerMessage::Journal { entries } => {
+                // The first is the journal as it stood; after it, whatever is new is news,
+                // and of the things found in ordinary work every one is.
+                if std::mem::replace(&mut player.journal_known, true) {
+                    let news = entries.iter().filter(|e| {
+                        let had = player.journal.get(e.page, &e.name).map(|e| e.count);
+                        had.is_none_or(|had| e.page == voxmar_engine::journal::Page::Discoveries && e.count > had)
+                    });
+                    let news: Vec<_> = news.map(|e| (e.page, e.name.clone())).collect();
+                    player.found.extend(news);
+                }
+                player.journal.merge(entries);
+            }
             ServerMessage::Quests { states } => {
                 player.quests = states;
                 player.quests_rev = player.quests_rev.wrapping_add(1);

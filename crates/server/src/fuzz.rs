@@ -313,7 +313,11 @@ fn a_player_going_about_is_not_put_back() {
                 }
             }
         }
-        let tuning = server.content.movement.clone();
+        // Every fourth has learnt to stride up whole blocks.
+        let stride = if seed % 4 == 3 { 1.0 } else { 0.0 };
+        server.players.get_mut(&1).unwrap().modifiers.step_up = stride;
+        let tuning = server.content.movement.clone().stepping(stride);
+        let step = tuning.step_up.max(tuning.stride);
         let start = Vec3::new(8.5, (FLOOR + 8) as f32, 8.5);
         server.players.get_mut(&1).unwrap().teleport(start);
         let mut body = Body { position: start, ..Body::default() };
@@ -341,7 +345,7 @@ fn a_player_going_about_is_not_put_back() {
                     .map(|i| before.floor().as_ivec3() + IVec3::new(i % 3 - 1, i / 9 - 1, i / 3 % 3 - 1))
                     .filter_map(|p| server.block(p).filter(|b| !b.is_air()).map(|b| format!("{p}: {}", server.content.blocks.def(b).name)))
                     .collect();
-                let clear = server.clear_between(before, body.position);
+                let clear = server.clear_between(before, body.position, step);
                 wrong.push(format!("seed {seed} tick {tick}: from {before} to {} put back to {} (clear {clear}, support {:?}, standing {:?}, budgets {:?}), {was:?}, {controls:?}, among {near:?}", body.position, player.position, player.support.y, server.standing(before), player.budgets));
                 break;
             }

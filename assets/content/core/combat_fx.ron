@@ -356,6 +356,19 @@
         // Every other creature that strikes: its own, else its style's (`style.<style>`).
         // Only a boss's dips the music; these are fainter further off.
         "wolf": (sound: "tell.snarl", peak: 0.44, ducks: false),
+        // The leaders of packs, sounders, nests and the dead: their own blow as their kin's,
+        // the one no guard stops deeper and louder.
+        "scarred_wolf": (sound: "tell.snarl", peak: 0.44, ducks: false),
+        "scarred_wolf.spring": (sound: "tell.charge", peak: 0.6, ducks: false),
+        "scarred_wolf.bite": (sound: "tell.snarl", peak: 0.44, ducks: false),
+        "bristleback": (sound: "tell.gore", peak: 0.36, ducks: false),
+        "bristleback.charge": (sound: "tell.charge", peak: 0.62, ducks: false),
+        "bristleback.gore": (sound: "tell.gore", peak: 0.36, ducks: false),
+        "brood_crawler.slam": (sound: "tell.grasp", peak: 0.6, ducks: false),
+        "brood_crawler.bite": (sound: "tell.hiss", peak: 0.3, ducks: false),
+        "brood_crawler.spit": (sound: "tell.volley", peak: 0.45, ducks: false),
+        "hollow_warden.overhead": (sound: "tell.grasp", peak: 0.66, ducks: false),
+        "hollow_warden.backhand": (sound: "tell.growl", peak: 0.3, ducks: false),
         "badger": (sound: "tell.hiss", peak: 0.3, ducks: false),
         "fox": (sound: "tell.yip", peak: 0.3, ducks: false),
         // A wild boar gores as Old Tusk does, smaller and further off.

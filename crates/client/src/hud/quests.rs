@@ -137,6 +137,8 @@ fn open_start(
     commands.remove_resource::<StartQuest>();
 }
 
+/// The branch every age's main path is on (quest_paths.ron).
+const MAIN: &str = "main";
 /// What `Settings::tips_seen` remembers once a new player's pins have been looked at.
 const START_PINS_SEEN: &str = "start_pins";
 
@@ -344,6 +346,15 @@ fn skill_words(locale: &Locale, content: &Content, name: &str) -> String {
     }
 }
 
+/// What a quest gives, each reward in words.
+pub(crate) fn reward_words(locale: &Locale, content: &Content, quest: &QuestDef) -> Vec<String> {
+    let words = |reward: &Reward| match reward {
+        Reward::Item(item, count) => locale.format("quest.reward.item", &[("count", count), ("item", &item_words(locale, content, package(quest), item))]),
+        Reward::Xp(skill, xp) => locale.format("quest.reward.xp", &[("xp", &(*xp as u32)), ("skill", &skill_words(locale, content, skill))]),
+    };
+    quest.rewards.iter().map(words).collect()
+}
+
 /// What a quest is drawn with: the item it gives, else the item it asks for, else the
 /// skill it trains.
 pub(crate) fn quest_icon(content: &Content, images: &HudImages, quest: &QuestDef) -> Handle<Image> {
@@ -421,6 +432,8 @@ pub fn goal_words(locale: &Locale, content: &Content, quest: &QuestDef, goal: &G
         Goal::Stocked(item, store, _) => locale.format("quest.goal.stocked", &[("item", &item_words(locale, content, package, item)), ("store", &item_words(locale, content, package, store))]),
         Goal::CraftNear(item, near, _) => locale.format("quest.goal.craft_near", &[("item", &item_words(locale, content, package, item)), ("near", &item_words(locale, content, package, near))]),
         Goal::Trapped(creature, _) => locale.format("quest.goal.trapped", &[("creature", &creature_words(locale, content, package, creature))]),
+        Goal::Dodged(_) => locale.get("quest.goal.dodged").to_owned(),
+        Goal::Blocked(_) => locale.get("quest.goal.blocked").to_owned(),
         Goal::Felt(effect) => {
             let words = qualified(package, effect).iter().find_map(|name| content.effects.find(name)).map(|id| content.effects.get(id)).map_or_else(|| title_from_id(effect), |def| locale.get_or(&def_key("effect", &def.name), &def.title).to_owned());
             return locale.format("quest.goal.felt", &[("effect", &words)]);
@@ -1854,10 +1867,11 @@ pub(crate) fn goal_ways(content: &Content, book: &RecipeBook, package: &str, goa
     all
 }
 
-/// The ways a player works first, the least skilled first; a chest's find, a party's gift
+/// The ways a player works first, the least skilled first and, of those, what always gives it
+/// (loose flint) before what now and then does (gravel); a chest's find, a party's gift
 /// or a quest's reward, which no one can set out to do, after them, whatever their levels.
 fn order_ways(ways: &mut [Entry]) {
-    ways.sort_by_key(|way| (matches!(way.method, Method::Chest { .. } | Method::Trade { .. } | Method::Reward { .. }), level(&way.method)));
+    ways.sort_by_key(|way| (matches!(way.method, Method::Chest { .. } | Method::Trade { .. } | Method::Reward { .. }), level(&way.method), matches!(way.method, Method::Break { chance, .. } if chance < 1.0)));
 }
 
 /// The level in its skill a way takes, 1 for one that takes none.
@@ -1971,13 +1985,20 @@ fn retire(time: Res<Time>, player: Res<LocalPlayer>, launch: Res<Launch>, tracke
 }
 
 /// What to pin after the quests `gone` drop off done, beside those still `pinned`, as far
-/// as the tracker has room: the open quests that come after one of them, in the book's
-/// order; opening none, and leaving nothing pinned, the first open quest of the age the
+/// as the tracker has room: the open quests they name to follow them (`QuestDef::then`),
+/// then those that come after one of them, the main path's first and side quests last, in
+/// the book's order; opening none, and leaving nothing pinned, the first open quest of the age the
 /// first of them is in, so the next step is always on screen.
 pub(crate) fn follow_ons(content: &Content, pinned: &[String], gone: &[String], done: &dyn Fn(&str) -> bool) -> Vec<String> {
     let room = content.quests.tracker().pins.saturating_sub(pinned.len());
     let open = |quest: &&QuestDef| !done(&quest.name) && content.quests.open(quest, done) && !pinned.contains(&quest.name);
-    let mut next: Vec<String> = content.quests.iter().filter(open).filter(|quest| before(content, quest).iter().any(|first| gone.contains(&first.name))).map(|quest| quest.name.clone()).take(room).collect();
+    // What a quest gone names to follow it, in its order, comes first.
+    let named: Vec<&String> = gone.iter().filter_map(|name| content.quests.get(name)).flat_map(|quest| &quest.then).collect();
+    let place = |quest: &QuestDef| named.iter().position(|name| **name == quest.name);
+    let mut opened: Vec<&QuestDef> = content.quests.iter().filter(open).filter(|quest| place(quest).is_some() || before(content, quest).iter().any(|first| gone.contains(&first.name))).collect();
+    // Then the age's main path, and side quests last, so what is on screen is the way on.
+    opened.sort_by_key(|quest| (place(quest).unwrap_or(usize::MAX), quest.side, quest.branch != MAIN));
+    let mut next: Vec<String> = opened.into_iter().map(|quest| quest.name.clone()).take(room).collect();
     if next.is_empty()
         && pinned.is_empty()
         && let Some(age) = gone.first().and_then(|name| content.quests.get(name)).map(|quest| quest.age.clone())
@@ -2116,7 +2137,8 @@ fn track(
                 });
                 if done {
                     let key = if claimable(&player, name) { "quest.tracker.ready" } else { "quest.tracker.done" };
-                    card.spawn((shadowed(font, locale.get(key).to_owned(), BODY, GOLD), TrackerLine));
+                    let claim_key = settings.claim_key.name(&locale);
+                    card.spawn((shadowed(font, locale.format(key, &[("key", &claim_key)]), BODY, GOLD), TrackerLine));
                     // What finishing it opened, before the tracker moves on to it: open now, and
                     // not before it was done.
                     let without = |n: &str| n != name.as_str() && self::state(&player, n).is_some_and(|s| s.done);

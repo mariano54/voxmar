@@ -397,6 +397,8 @@ pub struct Draws {
     pub greets: u64,
     /// Shots that missed, each of which may land to pick up again (`recover_miss`).
     pub strays: u64,
+    /// Natural blocks broken that might have hidden a find, and each draw of one's things.
+    pub finds: u64,
 }
 
 /// A kind of roll a player's draws number (`Draws`).
@@ -421,6 +423,7 @@ pub enum Draw {
     Kill,
     Greet,
     Stray,
+    Find,
 }
 
 impl Draw {
@@ -446,6 +449,7 @@ impl Draw {
             Draw::Kill => 0xb10d,
             Draw::Greet => 0x6e37,
             Draw::Stray => 0x57a7,
+            Draw::Find => 0xf1d5,
         }
     }
 }
@@ -473,6 +477,7 @@ impl Draws {
             Draw::Kill => &mut self.kills,
             Draw::Greet => &mut self.greets,
             Draw::Stray => &mut self.strays,
+            Draw::Find => &mut self.finds,
         };
         let draws = numbered_draws(key, kind.salt(), *count);
         *count += 1;
@@ -1568,7 +1573,7 @@ mod tests {
             tallies: vec![("crafted:base:torch".into(), 8)],
             prayer_points: Some(7.5),
             casts: 12,
-            draws: Draws { strikes: 31, blows: 9, feeds: 4, cooks: 17, recovers: 5, flourishes: 2, mines: 40, yields: 3, forages: 6, harvests: 11, locks: 1, catches: 8, wakes: 2, rewards: 7, frees: 3, kills: 12, greets: 4, strays: 6, wears: 12 },
+            draws: Draws { strikes: 31, blows: 9, feeds: 4, cooks: 17, recovers: 5, flourishes: 2, mines: 40, yields: 3, forages: 6, harvests: 11, locks: 1, catches: 8, wakes: 2, rewards: 7, frees: 3, kills: 12, greets: 4, strays: 6, finds: 12, wears: 12 },
             home_steps: Vec::new(),
             home_anchor: None,
             traded_on: Some(41),

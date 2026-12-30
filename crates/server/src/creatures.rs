@@ -2143,6 +2143,9 @@ impl Server {
             // A kind that guards its young (`creature::Guards`) comes now and then with them:
             // all but the first are young, at least one.
             let litter = def.guards.is_some_and(|g| unit_from(mix(seed, 5)) < g.young);
+            // Now and then a stronger kind comes at its head (`creature::Leader`), but not on
+            // a new world's first day and night.
+            let leader = self.content.creatures.get(species).leader.filter(|&(_, chance)| !litter && self.day >= TICKS_PER_DAY as f64 && !first_night(self.day, daylight) && unit_from(mix(seed, 6)) < chance).map(|(id, _)| id);
             let count = if litter { count.max(2) } else { count };
             let count = count.min(room.max(1).min(self.wild_room()).min(u8::MAX as usize) as u8);
             let mut mother = false;
@@ -2160,7 +2163,8 @@ impl Server {
                 if !self.nearby_room(position, of, cap) {
                     continue;
                 }
-                if let Some(id) = self.spawn_unseen(species, position, seed ^ i as u64, limits.spawn_unseen_angle) {
+                let kind = leader.filter(|_| i == 0).unwrap_or(species);
+                if let Some(id) = self.spawn_unseen(kind, position, seed ^ i as u64, limits.spawn_unseen_angle) {
                     if litter && i > 0 {
                         self.make_young(id);
                     }
@@ -2899,7 +2903,7 @@ mod density_tests {
         let mut server = crate::test_server();
         let species = server.content.creatures.find("base:shambler").unwrap();
         let mut def = server.content.creatures.get(species).def.clone();
-        (def.supernatural, def.habitat, def.group.size) = (false, Default::default(), (6, 6));
+        (def.supernatural, def.habitat, def.group.size, def.leader) = (false, Default::default(), (6, 6), None);
         let rules = creature::Rules { limits: creature::Limits { spawn_unseen_angle: 0.0, empty_for_monsters: 0.0, ..Default::default() }, ..Default::default() };
         server.content.creatures = std::sync::Arc::new(creature::CreatureRegistry::new(vec![def], rules, &server.content.blocks, &server.content.skills).unwrap());
         let y = 200;
@@ -3084,6 +3088,62 @@ mod density_tests {
         assert!(animals >= 10 && near >= 3, "{animals} animals within 64 blocks, {near} within 32, after three minutes by day");
         let [_, _, _, monsters, _] = density(&mut server, spot, midnight + LATER, 3, false);
         assert!(monsters >= 7, "{monsters} monsters within 64 blocks after three minutes of night");
+    }
+
+    /// Now and then a stronger kind comes at the head of a group of its lesser kin, its kin
+    /// about it: never alone of its kind, never twice in a group, and never on a new world's
+    /// first day or night. `leaders_probe` prints how often.
+    #[test]
+    fn a_leader_comes_at_the_head_of_its_kind_after_the_first_day() {
+        let mut server = crate::test_server();
+        let spot = find_biome(&server, "forest").expect("a forest");
+        let midnight = (0..24_000u64).step_by(100).min_by(|a, b| creature::daylight(*a).total_cmp(&creature::daylight(*b))).unwrap();
+        let [.., before, _] = density(&mut server, spot, midnight, 1, false);
+        assert!(before <= 3, "the first night brings few");
+        let groups = |server: &mut Server, day: u64, tries: u64| -> (usize, usize) {
+            server.day = day as f64;
+            let (mut led, mut all) = (0, 0);
+            for salt in 0..tries {
+                server.creatures.live.clear();
+                server.spawn_near(1, salt);
+                let kinds: Vec<CreatureId> = server.creatures.live.values().map(|c| c.species).collect();
+                let leads = |id: &CreatureId| server.content.creatures.iter().any(|(_, c)| c.leader.is_some_and(|(leader, _)| leader == *id));
+                let leaders = kinds.iter().filter(|id| leads(id)).count();
+                assert!(leaders <= 1, "two leaders in a group: {kinds:?}");
+                all += usize::from(kinds.iter().any(|id| server.content.creatures.get(*id).leader.is_some()) || leaders > 0);
+                led += leaders;
+            }
+            (led, all)
+        };
+        assert_eq!(groups(&mut server, midnight, 400).0, 0, "a leader on the first night");
+        let (led, all) = groups(&mut server, midnight + LATER, 1500);
+        assert!(all > 60 && led * 25 > all && led * 3 < all, "{led} of {all} groups led");
+    }
+
+    /// What a player meets in the open on their first nights, by kind, and how often a leader
+    /// comes: `cargo test --profile iter -p voxmar_server leaders_probe -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "prints a table; minutes of server time per row"]
+    fn leaders_probe() {
+        let mut server = crate::test_server();
+        let midnight = (0..24_000u64).step_by(100).min_by(|a, b| creature::daylight(*a).total_cmp(&creature::daylight(*b))).unwrap();
+        for biome in ["plains", "forest", "maple_forest", "taiga", "swamp"] {
+            let Some(spot) = find_biome(&server, biome) else { continue };
+            for (label, day) in [("first night", midnight), ("later night", midnight + LATER), ("later noon", 6_000 + LATER)] {
+                density(&mut server, spot, day, 0, false);
+                let mut met: std::collections::BTreeMap<String, usize> = Default::default();
+                for salt in 0..1200 {
+                    server.creatures.live.clear();
+                    server.spawn_near(1, salt);
+                    for creature in server.creatures.live.values() {
+                        *met.entry(server.content.creatures.get(creature.species).def.name.replace("base:", "")).or_default() += 1;
+                    }
+                }
+                let mut met: Vec<_> = met.into_iter().collect();
+                met.sort_by_key(|&(_, n)| std::cmp::Reverse(n));
+                println!("{biome:>14} {label:>12}: {}", met.iter().take(14).map(|(name, n)| format!("{name} {n}")).collect::<Vec<_>>().join(", "));
+            }
+        }
     }
 
     /// The first night of a new world brings 3 at most (docs/creatures.md); torches keep

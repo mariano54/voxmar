@@ -871,6 +871,10 @@
     "block.base.hollow_floor": "うろのゆか",
     "creature.base.rootmother": "ねのはは",
     "creature.base.old_tusk": "ふるきば",
+    "creature.base.hollow_warden": "うつろなばんにん",
+    "creature.base.brood_crawler": "すのぬしぐも",
+    "creature.base.bristleback": "ごうもうのおおいのしし",
+    "creature.base.scarred_wolf": "きずだらけのおおかみ",
     "quest.base.the_rootmother": "ねのはは",
     "quest.base.old_tusk": "ふるきば",
     "quest.base.light_in_the_window": "まどのあかり",
@@ -917,4 +921,5 @@
     "effect.base.dooryard": "とぐちのにわ",
     "block.base.beeswax": "みつろう",
     "block.base.bee_nest": "やせいのみつばちのす",
+    "effect.base.sure_footed": "けんきゃく",
 }

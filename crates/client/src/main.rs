@@ -153,6 +153,8 @@ struct Options {
     clip_commands: Vec<String>,
     /// `--press left|right`: hold a mouse button at the start of the clip.
     press: Option<MouseButton>,
+    /// `--claim`: take a finished quest's rewards a second into the clip.
+    claim: bool,
     /// `--hold ITEM`: select the hotbar slot holding an item, once it is there.
     hold: Option<String>,
     /// `--wear ITEM` (again for each piece): put armour on, once it is in the inventory.
@@ -214,6 +216,7 @@ fn parse_options() -> Result<Options, String> {
         clip_join: false,
         clip_commands: Vec::new(),
         press: None,
+        claim: false,
         hold: None,
         wear: Vec::new(),
         repeat: false,
@@ -280,6 +283,7 @@ fn parse_options() -> Result<Options, String> {
             "--hold" => options.hold = Some(value()?),
             "--wear" => options.wear.push(value()?),
             "--repeat" => options.repeat = true,
+            "--claim" => options.claim = true,
             "--face-creature" => options.face_creature = true,
             "--clip" => options.clip = Some(value()?.parse().map_err(|e| format!("--clip: {e}"))?),
             "--clip-join" => options.clip_join = true,
@@ -632,6 +636,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             clip_join: options.clip_join,
             clip_commands: options.clip_commands,
             press: options.press,
+            claim: options.claim,
             hold: options.hold,
             wear: options.wear,
             repeat: options.repeat,
