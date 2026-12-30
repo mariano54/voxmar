@@ -133,6 +133,8 @@ pieces! {
     CheckOn => "ui/check_on", (9, 9), Slicing::Whole;
     /// Where a blow came from: an arc, pale to be tinted.
     Hurt => "ui/hurt", (48, 14), Slicing::Whole;
+    /// Something that turned up in ordinary work.
+    Find => "ui/find", (16, 16), Slicing::Whole;
     /// The game's name (tools/ui/logo.py).
     Logo => "ui/logo", (383, 78), Slicing::Whole;
     /// Rays behind what a banner marks, pale to be tinted.

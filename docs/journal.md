@@ -29,6 +29,8 @@ player file.
 | Plants | a flower, herb or fungus picked, a crop harvested | each pick or harvest |
 | Ores | an ore, gem or natural rock mined | each block |
 | Biomes | standing in it | |
+| Places | standing in a settlement | |
+| Discoveries | a find in ordinary work | each time |
 | Collection | a creature's drop on a kill | each item dropped |
 
 `seen_within` is a page rule in `core/journal.ron` (Animals, Monsters and Fish: 3.0;
@@ -36,8 +38,17 @@ load-checked to more than 0 and at most 64): a creature counts as seen only when
 straight line from the player's eyes to the middle of its body is that short and passes
 no solid block, so a quest that asks to find animals means getting right up to them.
 
+A new entry may teach a little, once (`pays` in `core/journal.ron`, a skill and its
+experience): an animal 8 Hunter, a monster 12 Attack, a biome 12 Hunter (not the first, where
+they woke), a town 25 Hunter. **Places** has the settlements a player has walked into
+(`settlement:ID`; the client names them from the world's own map), and **Discoveries** the
+finds of ordinary work (`finds.ron`, docs/first-days.md), counted each time. The client marks a
+new entry on the pages `celebrations.ron` lists, and every find, with a short moment
+(`hud/celebrate.rs`): the server's first Journal message after joining is what they had, and
+what comes after it is news (`LocalPlayer::found`).
+
 Bosses are seen and slain as creatures are, on their own page (docs/bosses.md).
-Breeds, places, sky, music, books and discoveries have pages and rules but no events yet; `Server::discover(player, page, name, times)` and `Journal::study` are the
+Breeds, sky, music and books have pages and rules but no events yet; `Server::discover(player, page, name, times)` and `Journal::study` are the
 hooks for the systems that will fill them.
 
 ## Stages

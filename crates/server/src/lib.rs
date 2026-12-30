@@ -30,6 +30,8 @@ mod blaze;
 mod coat;
 mod regrow;
 mod farm;
+mod felling;
+pub mod finds;
 mod husbandry;
 mod inspect;
 mod fluids;
@@ -367,6 +369,7 @@ pub fn load_content(assets: &Path) -> Result<Content, Box<dyn std::error::Error>
     sources_known(&content, &world)?;
     wear::WearRules::load(&content.files, &content.blocks, 0)?;
     spawn_kit::SpawnKit::load(&content.files, &content.blocks)?;
+    finds::Finds::load(&content.files, &content)?;
     let mut notes = Vec::new();
     let survival = rules::SurvivalRules::load(&content.files, &content.blocks, &mut notes)?;
     heal_most_below_food(&content, survival.heal_most)?;
@@ -829,6 +832,10 @@ pub(crate) struct Server {
     survival: Arc<rules::SurvivalRules>,
     /// Swings, guards, dodges and creatures' wind-ups (`fight`).
     fights: fight::Fights,
+    /// Trees on their way down (`felling`).
+    felled: Vec<felling::Felled>,
+    /// What turns up in ordinary work (`finds`).
+    finds: Arc<finds::Finds>,
     processes: Vec<Box<dyn Process>>,
     /// `core:temperature`, mean air temperature in °C, baseline from the climate generator.
     temperature: Field,
@@ -868,6 +875,8 @@ pub(crate) struct Server {
     players: FxHashMap<PlayerId, Player>,
     next_player: PlayerId,
     spawn: Vec3,
+    /// The way a new player wakes facing, once asked for (`Server::spawn_view`).
+    spawn_view: Option<Vec3>,
     /// Simulation ticks since the world began.
     tick: u64,
     /// The time of day, in ticks since the first sunrise; it runs `day_speed` ticks per
@@ -937,6 +946,7 @@ impl Server {
         let smoulders = smoulder::restore(&meta.smoulders, |name| content.multiblocks.get(name).is_some_and(|m| m.smoulder.is_some()));
         let news_waiting = meta.news_waiting.clone();
         let survival = Arc::new(rules::SurvivalRules::load(&content.files, &content.blocks, &mut Vec::new()).expect("checked by load_content"));
+        let finds = Arc::new(finds::Finds::load(&content.files, &content).expect("checked by load_content"));
         let mut server = Self {
             config,
             land_missing: Default::default(),
@@ -981,6 +991,8 @@ impl Server {
             lairs,
             survival,
             fights: fight::Fights::default(),
+            felled: Vec::new(),
+            finds,
             processes,
             temperature,
             wear_rules,
@@ -1002,6 +1014,7 @@ impl Server {
             players: FxHashMap::default(),
             next_player: 1,
             spawn,
+            spawn_view: None,
         };
         server.show_grown_crops(spawn_column);
         server.lay_spawn_kit();
@@ -1036,8 +1049,9 @@ impl Server {
                 fresh.insert(pos, Arc::new(self.generator.generate(pos)));
             }
         }
+        let ahead = self.spawn_view();
         let touched = |p: IVec3| self.placed.contains(&p) || fresh.contains(ColumnPos::of_block(p)) && fresh.block(p) != self.world.block(p);
-        let laid = kit.plan(&self.world, &self.content.blocks, self.spawn, self.meta.seed, touched);
+        let laid = kit.plan(&self.world, &self.content.blocks, self.spawn, Some(ahead), self.meta.seed, touched);
         for (name, laid, least) in kit.short(&self.content.blocks, &laid) {
             let older = if self.meta.generator_version != Overworld::VERSION { " (the save is from an older world generator, so its land rarely matches what is generated now)" } else { "" };
             tracing::warn!("the spawn kit laid {laid} {name} by the spawn, short of its {least}: no more untouched ground in reach{older}");
@@ -1046,6 +1060,50 @@ impl Server {
             self.set_block(at, block);
         }
         self.meta.spawn_kit = true;
+        // A world just made opens fair, with a stranger's fire ahead; an older save keeps
+        // its land and sky.
+        if self.save.as_ref().is_none_or(|save| !save.has_column(ColumnPos::of_block(self.spawn.floor().as_ivec3()))) && self.tick <= FIRST_TICK {
+            self.leave_camp(&kit, ahead);
+            if let Some((name, minutes)) = &kit.fair
+                && let Some(preset) = self.content.weather.preset(name)
+            {
+                let preset = preset.at(preset.intensity);
+                self.weather.force(preset, voxmar_engine::glam::Vec2::new(self.spawn.x, self.spawn.z), (minutes * 60.0) as u32, self.tick);
+            }
+        }
+    }
+
+    /// The way a new player wakes facing (`spawn_kit::view`), worked out once.
+    fn spawn_view(&mut self) -> Vec3 {
+        let (land, spawn) = (&self.overworld, self.spawn);
+        *self.spawn_view.get_or_insert_with(|| spawn_kit::view(land, spawn))
+    }
+
+    /// Sets the spawn kit's camp down ahead of the spawn, on the first site that takes all of
+    /// it, and fills its chest. None fit, and there is none: it is a gift, not a need.
+    fn leave_camp(&mut self, kit: &spawn_kit::SpawnKit, ahead: Vec3) {
+        let today = wear::day(self.day);
+        for middle in kit.camp_sites(&self.overworld, self.spawn, ahead).into_iter().take(12) {
+            let corners = [(-3, -3), (3, -3), (-3, 3), (3, 3)].map(|(x, z)| ColumnPos::of_block(IVec3::new(middle.x + x, 0, middle.y + z)));
+            for pos in corners {
+                if !self.world.contains(pos) {
+                    let loaded = load_column(self.save.as_ref(), &*self.generator, &self.content.blocks, &self.wear_rules, today, pos);
+                    self.insert_column(pos, loaded);
+                }
+            }
+            let Some(laid) = kit.plan_camp(&self.world, &self.content.blocks, &self.overworld, middle, |p| self.placed.contains(&p)) else { continue };
+            for &(at, block) in &laid {
+                self.set_block(at, block);
+            }
+            let (camp, machines) = (kit.camp.as_ref().expect("it has a site"), self.content.machines.clone());
+            if let Some(&(store, _)) = laid.iter().find(|&&(at, _)| self.factory.get(at).is_some()) {
+                for &(item, count) in &camp.holds {
+                    self.factory.put(store, voxmar_engine::inventory::ItemStack::new(item, count), &machines);
+                }
+            }
+            tracing::info!("a camp left at {middle}, ahead of the spawn");
+            return;
+        }
     }
 
     /// Runs fixed-rate ticks until `stop` is set, then saves. Between ticks, messages are
@@ -1225,6 +1283,7 @@ impl Server {
         self.run_processes();
         self.bury_the_dead();
         self.regrow();
+        self.tick_felled();
         self.look_around();
         self.check_quests();
         self.tick_items();

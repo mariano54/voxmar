@@ -527,6 +527,27 @@
                 ".kkkkkkk.",
             ]),
         ]),
+        // Something that turned up in ordinary work: a crystal with a glint.
+        "ui/find": (size: (16, 16), palettes: {"glow": "ui_teal", "brass": "ui_brass"}, layers: [
+            Grid(legend: {'w': "#ffffff"}, rows: [
+                "...........w....",
+                "...........w....",
+                "......kk.wwwww..",
+                ".....kTTk..w....",
+                "....kTTttk.w....",
+                "....kTttrk......",
+                "...kTTttrqk.....",
+                "...kTtttrqk.kk..",
+                "...kTtttrqkkTtk.",
+                "...kTttrrqkTtrk.",
+                "..kkTttrrqkTtrk.",
+                ".k43kttrrqkTrqk.",
+                ".k3322krqqkkqk..",
+                ".k322211kkk112k.",
+                "..kk2111001110k.",
+                "....kkkkkkkkkk..",
+            ]),
+        ]),
         // Where a blow came from: an arc round the crosshair, turned toward it and tinted.
         "ui/hurt": (size: (48, 14), layers: [
             Grid(legend: {'w': "#ffffff", 's': "#ffffff90"}, rows: [

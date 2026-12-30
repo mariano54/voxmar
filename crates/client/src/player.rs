@@ -53,6 +53,12 @@ pub struct LocalPlayer {
     pub sprinting: bool,
     /// Seconds until a held jump may jump again (see `movement::Body`).
     pub jump_delay: f32,
+    /// A jump pressed and not yet made, and the edge just run off (see `movement::Body`).
+    pub jump_held: bool,
+    pub jump_wanted: f32,
+    pub footing: f32,
+    /// How far the view trails the feet as they go up a step, and dips on landing.
+    pub gait: Gait,
     pub allow_flight: bool,
     pub admin: bool,
     /// Flight speed multiplier, as last agreed with the server.
@@ -85,6 +91,10 @@ pub struct LocalPlayer {
     pub seed: u64,
     /// What the player has discovered, as the server tells it (the journal screen's data).
     pub journal: voxmar_engine::journal::Journal,
+    /// Whether the server has sent the journal as it stood on joining: what comes after is
+    /// news, kept in `found` for the HUD to mark (`hud::celebrate`).
+    pub journal_known: bool,
+    pub found: Vec<(voxmar_engine::journal::Page, String)>,
     /// Every quest's state, as the server tells it (the quest book's data).
     pub quests: Vec<voxmar_engine::quest::QuestState>,
     /// The last teleport applied, which inputs echo (`PlayerInput::teleport`).
@@ -106,6 +116,10 @@ impl Default for LocalPlayer {
             flying: false,
             sprinting: false,
             jump_delay: 0.0,
+            jump_held: false,
+            jump_wanted: 0.0,
+            footing: 0.0,
+            gait: Gait::default(),
             allow_flight: false,
             admin: false,
             fly_speed: 1.0,
@@ -124,10 +138,64 @@ impl Default for LocalPlayer {
             joined: false,
             seed: 0,
             journal: Default::default(),
+            journal_known: false,
+            found: Vec::new(),
             quests: Vec::new(),
             teleports: 0,
             quests_rev: 0,
         }
+    }
+}
+
+/// How the view rides over the feet: a step up (a slab, or a whole block once the player
+/// strides them) is climbed smoothly rather than in a jerk, and a landing gives at the
+/// knees. Only the view: where the player stands and aims from is not touched.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Gait {
+    /// Blocks the view still trails under the eye after a step up.
+    step: f32,
+    /// How far the view has dipped since landing, and how fast it is going.
+    dip: f32,
+    dipping: f32,
+}
+
+impl Gait {
+    /// How quickly the view catches up a step, per second: most of a block in a tenth.
+    const CLIMB: f32 = 14.0;
+    /// The knees' spring and damping, and how much of a landing's speed over a hop's
+    /// they take.
+    const SPRING: f32 = 260.0;
+    const DAMPING: f32 = 26.0;
+    const GIVE: f32 = 0.22;
+    /// Blocks a second a landing goes unfelt under: a step down.
+    const SOFT: f32 = 5.0;
+    /// The furthest the view dips, however long the fall.
+    const DEEPEST: f32 = 0.35;
+
+    /// Carries the view on by `dt` seconds in which the feet rose `rose` blocks in a step,
+    /// or came down at `landed` blocks a second (0 for neither).
+    fn update(&mut self, rose: f32, landed: f32, dt: f32) {
+        self.step = (self.step + rose).min(1.0) * (-Self::CLIMB * dt).exp();
+        if self.step < 1e-3 {
+            self.step = 0.0;
+        }
+        self.dipping += (landed - Self::SOFT).max(0.0) * Self::GIVE;
+        // Stepped finely, so a slow frame does not throw the spring.
+        let steps = (dt / 0.004).ceil().max(1.0);
+        for _ in 0..steps as u32 {
+            let dt = dt / steps;
+            self.dipping -= (self.dip * Self::SPRING + self.dipping * Self::DAMPING) * dt;
+            self.dip = (self.dip + self.dipping * dt).min(Self::DEEPEST);
+        }
+        if self.dip.abs() < 1e-4 && self.dipping.abs() < 1e-3 {
+            (self.dip, self.dipping) = (0.0, 0.0);
+        }
+    }
+
+    /// How far under the eye the view is; the dip only if the view may be moved
+    /// (`Settings::screen_shake`).
+    fn under(&self, moves: bool) -> f32 {
+        self.step + if moves { self.dip } else { 0.0 }
     }
 }
 
@@ -463,7 +531,8 @@ fn movement(
         wish: wish.normalize_or_zero(),
         forward: pressed(KeyCode::KeyW) && !pressed(KeyCode::KeyS),
         sprint: guard_speed.is_none() && (pressed(settings.sprint_key.0) || double_tap),
-        jump: pressed(KeyCode::Space),
+        // A tap within one frame is a press too.
+        jump: pressed(KeyCode::Space) || ui.cursor_locked && keys.just_pressed(KeyCode::Space),
         descend: pressed(KeyCode::ShiftLeft),
     };
     let mut body = Body {
@@ -476,16 +545,27 @@ fn movement(
         against_wall: player.against_wall,
         sprinting: player.sprinting,
         jump_delay: player.jump_delay,
+        jump_held: player.jump_held,
+        jump_wanted: player.jump_wanted,
+        footing: player.footing,
     };
     // Quicker or slower on foot as the player's effects say (fruit, a gale).
-    let speed = launch.content.effects.modifiers(&player.vitals.effects).speed * guard_speed.unwrap_or(1.0) * drawing_speed.unwrap_or(1.0);
-    let tuning = launch.content.movement.on_foot(speed);
+    let modifiers = launch.content.effects.modifiers(&player.vitals.effects);
+    let speed = modifiers.speed * guard_speed.unwrap_or(1.0) * drawing_speed.unwrap_or(1.0);
+    // One who has learnt to stride goes up whole blocks, unless treading softly (Shift).
+    let stride = if pressed(KeyCode::ShiftLeft) { 0.0 } else { modifiers.step_up };
+    let tuning = launch.content.movement.on_foot(speed).stepping(stride);
     let dt = time.delta_secs().min(0.25);
     let around = Around { world: &world };
+    let before = body;
     match fighting.dash {
         Some(under_way) => fighting.dash = dash(&mut body, under_way, &around, &tuning, controls, dt),
         None => movement::advance(&mut body, &around, &tuning, controls, dt),
     }
+    let stepped = before.on_ground && body.on_ground && !body.flying;
+    let rose = if stepped { (body.position.y - before.position.y).max(0.0) } else { 0.0 };
+    let landed = if !before.on_ground && body.on_ground && !body.in_water { -before.velocity.y } else { 0.0 };
+    player.gait.update(rose, landed.max(0.0), dt);
     // A creature's body is not walked into: the player is put back out of it, a little
     // clear, so the view never ends up inside its model.
     let clearance = combat.feel.creature_clearance;
@@ -504,6 +584,7 @@ fn movement(
     player.against_wall = body.against_wall;
     player.sprinting = body.sprinting;
     player.jump_delay = body.jump_delay;
+    (player.jump_held, player.jump_wanted, player.footing) = (body.jump_held, body.jump_wanted, body.footing);
 }
 
 /// A dash under way, `(direction, speed, seconds left)`, carries the body `dt` further: at
@@ -600,7 +681,7 @@ pub(crate) fn follow_camera(
     *rocking = rocks.map(|at| rocking.filter(|(was, _)| *was == at).unwrap_or((at, now)));
     let (pitch, lift) = rocking.map_or((0.0, 0.0), |(_, since)| voxmar_engine::vitals::rock(now - since));
     if let Ok(mut transform) = camera.single_mut() {
-        transform.translation = player.eye() + Vec3::Y * lift;
+        transform.translation = player.eye() + Vec3::Y * (lift - player.gait.under(settings.screen_shake));
         transform.rotation = player.rotation() * Quat::from_rotation_x(pitch);
     }
     // Under water when the eye is below the surface of the water around it.
@@ -675,7 +756,7 @@ mod tests {
         // The light dodge: 3 blocks in 0.25 s.
         for fps in [20.0, 30.0, 60.0, 144.0, 240.0] {
             let start = Vec3::new(0.5, 0.0, 0.5);
-            let mut body = Body { position: start, velocity: Vec3::ZERO, on_ground: true, in_water: false, flying: false, fly_speed: 1.0, against_wall: false, sprinting: false, jump_delay: 0.0 };
+            let mut body = Body { position: start, velocity: Vec3::ZERO, on_ground: true, in_water: false, flying: false, fly_speed: 1.0, against_wall: false, sprinting: false, ..Body::default() };
             let mut under_way = Some((Vec3::X, 3.0 / 0.25, 0.25));
             let mut frames = 0;
             while let Some(d) = under_way {
@@ -714,7 +795,7 @@ mod tests {
         let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
         let tuning = content.movement.on_foot(1.0);
         let start = Vec3::new(-5.5, 0.5, 0.5);
-        let mut body = Body { position: start, velocity: Vec3::ZERO, on_ground: true, in_water: false, flying: false, fly_speed: 1.0, against_wall: false, sprinting: false, jump_delay: 0.0 };
+        let mut body = Body { position: start, velocity: Vec3::ZERO, on_ground: true, in_water: false, flying: false, fly_speed: 1.0, against_wall: false, sprinting: false, ..Body::default() };
         let mut under_way = Some((Vec3::X, 3.0 / 0.25, 0.25));
         while let Some(d) = under_way {
             under_way = dash(&mut body, d, &Slabs, &tuning, Controls::default(), 1.0 / 60.0);
@@ -762,12 +843,37 @@ mod tests {
     fn a_dash_stops_at_an_edge_beside_a_post_it_is_not_over() {
         let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
         let tuning = content.movement.on_foot(1.0);
-        let mut body = Body { position: Vec3::new(1.0, 0.0, 0.3), velocity: Vec3::ZERO, on_ground: true, in_water: false, flying: false, fly_speed: 1.0, against_wall: false, sprinting: false, jump_delay: 0.0 };
+        let mut body = Body { position: Vec3::new(1.0, 0.0, 0.3), velocity: Vec3::ZERO, on_ground: true, in_water: false, flying: false, fly_speed: 1.0, against_wall: false, sprinting: false, ..Body::default() };
         let mut under_way = Some((Vec3::X, 3.0 / 0.25, 0.25));
         while let Some(d) = under_way {
             under_way = dash(&mut body, d, &PostBeyond, &tuning, Controls::default(), 1.0 / 60.0);
         }
         assert!(body.position.x < 2.0 && body.position.y == 0.0, "dashed off the edge past the post to {}", body.position);
+    }
+
+    /// A step up is climbed by the view over a moment, and a landing dips it and lets it up
+    /// again, the harder the deeper, a walk's step down not at all; at any frame rate.
+    #[test]
+    fn the_view_climbs_steps_and_gives_on_landing() {
+        for fps in [20.0f32, 60.0, 240.0] {
+            let run = |rose: f32, landed: f32| -> Vec<Gait> {
+                let mut gait = Gait::default();
+                (0..fps as usize)
+                    .map(|i| {
+                        gait.update(if i == 0 { rose } else { 0.0 }, if i == 0 { landed } else { 0.0 }, 1.0 / fps);
+                        gait
+                    })
+                    .collect()
+            };
+            let climb = run(1.0, 0.0);
+            assert!(climb[0].under(false) > 0.4 && climb[(fps * 0.3) as usize].under(false) < 0.02, "{fps} fps: {climb:?}");
+            let deepest = |landed: f32| run(0.0, landed).iter().map(|g| g.under(true)).fold(0.0, f32::max);
+            let (step, hop, fall) = (deepest(4.0), deepest(9.0), deepest(24.0));
+            assert_eq!(step, 0.0, "{fps} fps: a step down dips the view");
+            assert!((0.01..0.08).contains(&hop) && fall > hop * 2.0 && fall <= Gait::DEEPEST, "{fps} fps: a hop dips {hop}, a fall {fall}");
+            assert_eq!(run(0.0, 24.0).last().unwrap().under(true), 0.0, "{fps} fps: still down a second later");
+            assert_eq!(run(0.0, 24.0)[1].under(false), 0.0, "the view kept still dips");
+        }
     }
 
     #[test]

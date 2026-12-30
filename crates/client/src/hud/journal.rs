@@ -99,7 +99,7 @@ pub struct Findable {
 }
 
 /// A biome's name (or a biome tag's), in the player's language.
-fn biome_words(locale: &Locale, name: &str) -> String {
+pub(crate) fn biome_words(locale: &Locale, name: &str) -> String {
     let local = name.strip_prefix("tag:").unwrap_or(name);
     locale.get_or(&def_key("biome", local), &title_from_id(local)).to_owned()
 }

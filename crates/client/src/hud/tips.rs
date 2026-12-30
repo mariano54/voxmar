@@ -37,7 +37,7 @@ const APART: f32 = 90.0;
 const WIDTH: f32 = 150.0 * PX;
 
 /// Every tip, by name: its words are `tip.<name>`.
-pub const TIPS: [&str; 11] = ["quests", "inventory", "recipes", "character", "effect", "seed", "food", "creature", "level", "table", "catalogue"];
+pub const TIPS: [&str; 12] = ["quests", "fight", "inventory", "recipes", "character", "effect", "seed", "food", "creature", "level", "table", "catalogue"];
 
 /// The tip showing, since when and whether its moment still lasts; when the last went; and
 /// each mechanic's moment as last seen, to tell when one begins.
@@ -100,6 +100,7 @@ fn notice(
     launch: Res<Launch>,
     target: Res<Target>,
     hovered: Res<super::recipes::HoveredItem>,
+    fighting: Res<crate::fight::Fighting>,
     mut settings: ResMut<Settings>,
     mut tips: ResMut<Tips>,
 ) {
@@ -110,9 +111,12 @@ fn notice(
     if player.skills_known {
         tips.levels = Some(levels);
     }
-    let met: [(&'static str, bool); 11] = [
+    let since = time.elapsed_secs_f64();
+    let met: [(&'static str, bool); 12] = [
         // The first thing a new player needs: where the quests are. It lasts until the book opens.
         ("quests", player.skills_known && !ui.quests_open),
+        // A creature's blow just came at them: how not to take the next.
+        ("fight", fighting.hurt.iter().any(|&(.., at)| since - at < 4.0)),
         ("inventory", ui.inventory_open),
         ("recipes", ui.inventory_open && hovered.0.is_some()),
         ("character", ui.character_open),
@@ -195,8 +199,8 @@ fn show_tip(
 }
 
 /// The keys a tip may name (`{character}` in its words), as bound.
-fn bound_keys(settings: &Settings) -> [(&'static str, crate::keys::Key); 5] {
-    [("character", settings.character_key), ("recipes", settings.recipes_key), ("uses", settings.uses_key), ("quests", settings.quests_key), ("inventory", settings.inventory_key)]
+fn bound_keys(settings: &Settings) -> [(&'static str, crate::keys::Key); 6] {
+    [("character", settings.character_key), ("recipes", settings.recipes_key), ("uses", settings.uses_key), ("quests", settings.quests_key), ("inventory", settings.inventory_key), ("dodge", settings.dodge_key)]
 }
 
 #[cfg(test)]

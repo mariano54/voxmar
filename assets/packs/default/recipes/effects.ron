@@ -571,6 +571,19 @@
             ".......kwk",
             "........kk",
         ])]),
+        // A boot stepping up.
+        "ui/effect/sure_footed": (size: (10, 10), layers: [Grid(legend: {'k': "#1a1410", 'b': "#8a5a34", 'B': "#c08850", 's': "#4a3020", 'g': "#7a9a50"}, rows: [
+            "..kkkk....",
+            "..kBbk....",
+            "..kBbk....",
+            "..kBbk....",
+            "..kBbkkk..",
+            "..kBBbbbk.",
+            "..ksssssk.",
+            "..kkkkkkk.",
+            "....gggggg",
+            "gggggg....",
+        ])]),
         // A blade with a glint along its edge.
         "ui/effect/keen_edge": (size: (10, 10), layers: [Grid(legend: {'k': "#1a1a22", 's': "#8a92a0", 'S': "#e0e8f0", 'W': "#ffffff", 'w': "#8a5a30"}, rows: [
             "........W.",

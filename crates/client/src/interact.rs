@@ -10,7 +10,7 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 use voxmar_engine::action::{ActionContext, ActionId, ActionTarget, Effect, Rejection, Requirement, placed_block, placement_cell, supported_by};
-use voxmar_engine::block::{BlockId, BlockInfo, BlockRegistry};
+use voxmar_engine::block::{BlockId, BlockInfo, BlockRegistry, RenderKind};
 use voxmar_engine::content::Content;
 use voxmar_engine::crop::CropRegistry;
 use voxmar_engine::skill::SkillId;
@@ -253,6 +253,10 @@ impl ActionContext for ClientContext<'_> {
 
     fn actor_mining_speed(&self) -> f32 {
         self.content.effects.modifiers(&self.player.vitals.effects).mining
+    }
+
+    fn actor_fells(&self) -> u8 {
+        self.content.effects.modifiers(&self.player.vitals.effects).fells
     }
 
     fn occupied(&self, cell: IVec3) -> bool {
@@ -857,10 +861,23 @@ fn hide_target_outline(mut outline: Query<&mut Transform, With<TargetOutline>>) 
     }
 }
 
-fn draw_target(target: Res<Target>, mut outline: Query<&mut Transform, With<TargetOutline>>) {
+/// The box the outline draws round a block, from its cell's lower corner: what its shape
+/// spans, the whole cell for a cube, and nothing for a plant, whose blades fill no box (the
+/// readout names it).
+fn outlined(registry: &BlockRegistry, block: BlockId) -> Option<(Vec3, Vec3)> {
+    match registry.info(block).render {
+        RenderKind::Plant | RenderKind::Invisible => None,
+        RenderKind::Model => registry.shape(block).and_then(|shape| shape.bounds.iter().copied().reduce(|(a, b), (from, to)| (a.min(from), b.max(to)))),
+        _ => Some((Vec3::ZERO, Vec3::ONE)),
+    }
+}
+
+fn draw_target(target: Res<Target>, world: Res<ClientWorld>, mut outline: Query<&mut Transform, With<TargetOutline>>) {
     let Ok(mut transform) = outline.single_mut() else { return };
-    let next = match target.hit {
-        Some(hit) => Transform::from_translation(hit.block.as_vec3() + 0.5).with_scale(Vec3::splat(1.004)),
+    let span = target.hit.and_then(|hit| Some((hit.block, outlined(&world.registry, world.block(hit.block)?)?)));
+    let next = match span {
+        // A hair off its faces, so the lines are not lost in them.
+        Some((block, (from, to))) => Transform::from_translation(block.as_vec3() + (from + to) / 2.0).with_scale(to - from + 0.004),
         None => Transform::from_scale(Vec3::ZERO),
     };
     if *transform != next {
@@ -878,6 +895,18 @@ mod tests {
 
     use super::*;
     use crate::render::terrain::Terrain;
+
+    /// The outline is the block's own size: a slab's half, a cube's cell, and none round a
+    /// plant.
+    #[test]
+    fn the_outline_fits_the_block() {
+        let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
+        let of = |name: &str| outlined(&content.blocks, content.blocks.id(name).unwrap_or_else(|| panic!("no {name}")));
+        assert_eq!(of("base:stone"), Some((Vec3::ZERO, Vec3::ONE)));
+        assert_eq!(of("base:tall_grass"), None);
+        let (from, to) = of("base:oak_slab").expect("a slab has an outline");
+        assert!((to.y - from.y - 0.5).abs() < 1e-4 && from.y == 0.0, "{from} to {to}");
+    }
 
     /// The middle button on cobblestone: the slot holding cobblestone if any; else the
     /// carried pickaxe that breaks it fastest (stone over flint, a log is no tool), the hotbar

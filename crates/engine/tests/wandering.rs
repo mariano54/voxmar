@@ -58,8 +58,10 @@ fn party_only_species_come_with_some_party() {
     let cast: BTreeSet<_> = content.wandering.iter().flat_map(|(_, e)| e.groups.iter().map(|(species, _)| *species)).collect();
     for (id, creature) in content.creatures.iter() {
         let def = &creature.def;
-        // A boss comes from its lairs instead (worldgen's `every_boss_has_a_lair`).
-        if def.habitat.party_only && !def.boss {
+        // A boss comes from its lairs instead (worldgen's `every_boss_has_a_lair`), and a leader
+        // at the head of its lesser kin (`creature::Leader`).
+        let leads = content.creatures.iter().any(|(_, c)| c.leader.is_some_and(|(leader, _)| leader == id));
+        if def.habitat.party_only && !def.boss && !leads {
             assert!(cast.contains(&id), "`{}` only comes with a wandering party, and no event casts it", def.name);
         }
     }
