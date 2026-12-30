@@ -32,8 +32,9 @@ struct Item {
 @group(2) @binding(0) var block_textures: texture_2d_array<f32>;
 @group(2) @binding(1) var block_sampler: sampler;
 @group(2) @binding(2) var<storage, read> items: array<Item>;
-// Each texture layer's overlay (render/mod.rs, `layer_table`; voxel.wgsl draws it alike).
-@group(2) @binding(7) var block_layers: texture_2d<f32>;
+// Each block texture's layer, overlay and dye (render/mod.rs, `layer_table`; voxel.wgsl draws
+// it alike).
+@group(2) @binding(7) var block_layers: texture_2d<u32>;
 
 const SHAPE_SPRITE: u32 = 1u;
 // The item in the player's hand (see `Held` in items.rs).
@@ -199,6 +200,11 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
 }
 
+// The colour a texture is dyed, from its entry in the layer table (render/mod.rs, `layer_table`).
+fn dye(bits: u32) -> vec3<f32> {
+    return srgb_to_linear(vec3(f32(bits & 31u) / 31.0, f32((bits >> 5u) & 63u) / 63.0, f32(bits >> 11u) / 31.0));
+}
+
 // An icon is ringed in near black to read on a slot; given thickness and held, that ring is a
 // heavy border. So a dark texel at the outline takes a deep shade of what it borders instead.
 fn unringed(texel: vec4<f32>, at: vec2<i32>, layer: i32, n: i32) -> vec3<f32> {
@@ -302,7 +308,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let item = items[in.instance];
     let pose = pose_of(item);
     let sprite = (item.flags & 15u) == SHAPE_SPRITE;
-    let layer = layer_of(in.instance, select(in.face, 0u, sprite));
+    // The texture's entry in the layer table (render/mod.rs, `layer_table`): the layer it shows
+    // and its overlay's.
+    let entry = textureLoad(block_layers, vec2(layer_of(in.instance, select(in.face, 0u, sprite)), 0), 0);
+    let layer = i32(entry.r);
     // Sampled before any branch, where derivatives are defined.
     let uv = face_uv(in.local, in.face);
     let sampled = textureSample(block_textures, block_sampler, uv, layer);
@@ -332,11 +341,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         discard;
     }
 
+    texel = vec4(texel.rgb * dye(entry.a), texel.a);
     let color = srgb_to_linear(unpack4x8unorm(item.tint).rgb);
     let tint = select(vec3(1.0), color, tinted);
     var albedo = texel.rgb * tint;
-    let entry = textureLoad(block_layers, vec2(layer, 0), 0);
-    let overlay = u32(entry.r * 255.0 + 0.5) | (u32(entry.g * 255.0 + 0.5) << 8u);
+    let overlay = entry.g;
     if overlay != 0u {
         // The colour is the overlay's: a grass block's side keeps its dirt.
         let over = textureSampleGrad(block_textures, block_sampler, overlay_uv, i32(overlay - 1u), uv_dx, uv_dy);

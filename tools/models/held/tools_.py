@@ -248,13 +248,26 @@ def pail():
 
 
 def flame(m, y, scale=1.0):
-    """A flame of a few tongues, brightest at its heart."""
-    def fire(t):
-        return "glow", 6.6 - 4.2 * t.v + (noise(t.i * 0.9, t.j * 0.6, 0, 351) - 0.5) * 2.6
+    """A flame: one tall tongue that swells, narrows and leans as it rises, and lower ones that
+    lick away from it, so its outline is broken and never a cone. Deep yellow at its heart,
+    orange to its tips (the pack's flames: assets/packs/default/recipes, `torch_lit`)."""
+    # Each tongue: how high it reaches, how wide, the way it leans and how far, and its lean's
+    # sway back; it leaves the head a little off the middle on that side.
+    tongues = [(0.128, 0.0230, 0.6, 0.010, 0.012), (0.082, 0.0150, 2.5, 0.021, 0.006), (0.070, 0.0140, 4.6, 0.023, 0.006), (0.052, 0.0125, 0.2, 0.024, 0.004)]
+    # Up the tongue: how high, how wide, how much of its lean.
+    shape = [(-0.10, 0.62, 0.35), (0.12, 1.0, 0.42), (0.30, 0.98, 0.55), (0.50, 0.70, 0.70), (0.70, 0.42, 0.95), (0.86, 0.20, 1.35), (1.0, 0.01, 1.60)]
 
-    for k, (x, z, high, wide) in enumerate(((0.0, 0.0, 0.105, 0.030), (0.014, 0.010, 0.070, 0.019), (-0.015, -0.006, 0.078, 0.018), (0.002, -0.016, 0.058, 0.017))):
-        s = scale
-        m.tube([(y - 0.012, wide * 0.65 * s, wide * 0.65 * s, x * s, z * s), (y + high * 0.22 * s, wide * s, wide * s, x * 1.2 * s, z * 1.2 * s), (y + high * 0.60 * s, wide * 0.62 * s, wide * 0.62 * s, x * 0.9 * s, z * 0.9 * s), (y + high * s, 0.0008, 0.0008, x * 0.4 * s, z * 0.4 * s)], fire, sides=5, turn=k * 0.7)
+    for k, (high, wide, way, lean, sway) in enumerate(tongues):
+        def fire(t, k=k):
+            return "glow", 6.4 - 5.4 * t.v ** 1.15 + (noise(t.i * 0.8, t.j * 0.45, k, 351) - 0.5) * 1.6
+
+        stops = []
+        for up, broad, out in shape:
+            bend = math.sin(up * 5.2 + k) * sway
+            x = math.cos(way) * lean * out - math.sin(way) * bend
+            z = math.sin(way) * lean * out + math.cos(way) * bend
+            stops.append((y + high * up * scale, wide * broad * scale, wide * broad * scale, x * scale, z * scale))
+        m.tube(stops, fire, sides=6, turn=k * 0.7)
 
 
 def torch():

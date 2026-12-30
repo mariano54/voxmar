@@ -30,7 +30,7 @@ use voxmar_engine::content::Content;
 use voxmar_engine::coords::{CHUNK_SIZE, Face};
 use voxmar_worldgen::{BiomeColors, Overworld, WorldContent};
 
-use super::LayerInfo;
+use crate::block_layers::BlockLayers;
 use super::terrain::Terrain;
 use crate::textures::Rgba;
 
@@ -77,9 +77,8 @@ pub struct LodPalette {
 }
 
 impl LodPalette {
-    pub fn new(registry: &BlockRegistry, textures: &[Rgba], layers: &[LayerInfo]) -> Self {
-        let average = |layer: u16| {
-            let texture = &textures[layer as usize];
+    pub fn new(registry: &BlockRegistry, blocks: &BlockLayers) -> Self {
+        let average = |texture: &Rgba| {
             // Average in sRGB space, as the texture mipmaps do, so distant terrain has the
             // same colour as far-away real chunks.
             let (mut sum, mut weight) = ([0.0f32; 3], 0.0f32);
@@ -96,13 +95,13 @@ impl LodPalette {
         let ids = (0..registry.len()).map(|i| registry.info(BlockId(i as u16)));
         let (mut top, mut side, mut overlay, mut opacity, mut tints) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for info in ids {
-            let (color, alpha) = average(info.layers[Face::PosY as usize]);
+            let (color, alpha) = average(&blocks.texture(info.layers[Face::PosY as usize]));
             top.push(color);
             opacity.push(alpha);
             let layer = info.layers[Face::PosX as usize];
-            side.push(average(layer).0);
-            overlay.push(layers.get(layer as usize).and_then(|l| l.overlay).map(|(over, tint)| {
-                let (color, cover) = average(over);
+            side.push(average(&blocks.texture(layer)).0);
+            overlay.push(blocks.layers[layer as usize].overlay.map(|(over, tint)| {
+                let (color, cover) = average(&blocks.textures[over as usize]);
                 (color, cover, tint)
             }));
             tints.push((info.tints[Face::PosY as usize], info.tints[Face::PosX as usize]));
@@ -716,7 +715,7 @@ mod tests {
         let registry = content.blocks.clone();
         let layers = (0..registry.len()).flat_map(|i| registry.info(BlockId(i as u16)).layers).max().unwrap_or(0) as usize + 1;
         let textures: Vec<Rgba> = (0..layers).map(|_| Rgba { width: 1, height: 1, pixels: vec![128, 128, 128, 255] }).collect();
-        let palette = LodPalette::new(&registry, &textures, &[]);
+        let palette = LodPalette::new(&registry, &BlockLayers::plain(textures));
         let seed = 1;
         let fresh = || {
             let generator = Overworld::with_content(seed, registry.clone(), &world);

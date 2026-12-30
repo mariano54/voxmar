@@ -93,8 +93,8 @@
             // some run on into the next block, others end at a joint pinned either side.
             "block/{name}_planks": (seed: 14, layers: [
                 Paint(palette: "wood", base: 0.6, shade: [
-                    Boards(height: 4, seam: -0.55, joint: -0.42, value: 0.18, bevel: 0.13, nails: -0.18, through: 0.5),
-                    Noise(cells: (3, 16), octaves: 1, amount: 0.24),
+                    Boards(height: 4, seam: -0.36, joint: -0.34, value: 0.12, bevel: 0.1, through: 0.68),
+                    Noise(cells: (2, 16), octaves: 1, amount: 0.09),
                 ], clean: true),
             ]),
             // Clumps of leaves heaped over dark depths, the last laid lit the most, with the sky
@@ -111,7 +111,6 @@
             "block/{name}_planks_3": (base: "block/{name}_planks", variant: 2),
             "block/{name}_leaves_2": (base: "block/{name}_leaves", variant: 1),
             "block/{name}_leaves_3": (base: "block/{name}_leaves", variant: 2),
-            "block/{name}_leaves_4": (base: "block/{name}_leaves", variant: 3),
             // As Better Leaves Lite bakes them (MIT; the technique, not its images): the
             // leaf tile 3×3 on a canvas twice its size, so the pattern runs on past every
             // edge, cut to a ragged round cluster whose middle is the tile itself.
@@ -353,7 +352,7 @@
             Paint(palette: "bark", base: 0.45, shade: [Noise(cells: (16, 16), amount: 0.6)], mask: [Border(width: 1, amount: 1.0)], above: 0.5),
         ]),
         // Autumn leaves, untinted.
-        "block/golden_birch_leaves": (base: "block/birch_leaves", palettes: {"leaves": ["#8e6f38", "#a5843c", "#b99843", "#caab4e", "#d6ba5c", "#e0c86e"]}),
+        "block/golden_birch_leaves": (base: "block/oak_leaves", palettes: {"leaves": ["#9d7d3e", "#af8f42", "#be9f48", "#caac50", "#d3b85b", "#dbc26a"]}),
         "block/olive_leaves": (base: "block/oak_leaves", palettes: {"leaves": ["#4b5647", "#5f6d58", "#76856b", "#8f9d80", "#a9b597", "#c6cfb2"]}),
         "block/larch_leaves": (base: "block/spruce_leaves", palettes: {"leaves": ["#36552e", "#476b34", "#5c823c", "#739a48", "#8db25a", "#abc974"]}),
         "block/russet_oak_leaves": (base: "block/oak_leaves", palettes: {"leaves": ["#5a2a1e", "#7b3b22", "#9c5029", "#b86934", "#cf8544", "#e2a45c"]}),
