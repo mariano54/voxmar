@@ -109,8 +109,9 @@ fn foliage_facing(cosine: f32) -> f32 {
 
 // The colour sunlight takes passing through a leaf: a warmer, more vivid green.
 const THROUGH_LEAF = vec3(1.15, 1.2, 0.45);
-// How much of it still comes through a whole crown.
-const THROUGH_CROWN: f32 = 0.3;
+// How much of it still comes through a whole crown, and how high the sun stands where it no
+// longer does, and where it does whole: from high up a crown is lit on top, not black against it.
+const THROUGH_CROWN = vec3(0.3, 0.5, 0.35);
 
 fn sun_direction() -> vec3<f32> {
     return lights.directional_lights[0].direction_to_light;
@@ -210,9 +211,9 @@ fn shade_normal(
                     cloud = cloud_light(atmosphere, view.world_position, world, to_sun);
                 }
                 glow = through * cloud;
-            } else if glow <= 0.0 {
-                // Its heart keeps a little of the sun beyond the whole crown.
-                glow = THROUGH_CROWN * open * sun_shadow(world + to_sun * 5.0, to_sun, false);
+            } else if glow <= 0.0 && to_sun.y < THROUGH_CROWN.y {
+                // Its heart keeps a little of a low sun beyond the whole crown.
+                glow = THROUGH_CROWN.x * smoothstep(THROUGH_CROWN.y, THROUGH_CROWN.z, to_sun.y) * open * sun_shadow(world + to_sun * 5.0, to_sun, false);
             }
         }
         if glow > 0.0 {
