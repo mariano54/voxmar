@@ -67,6 +67,7 @@ bevy = { workspace = true, features = [
 crossbeam-channel.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+half = "2"
 bytemuck.workspace = true
 ron.workspace = true
 serde.workspace = true

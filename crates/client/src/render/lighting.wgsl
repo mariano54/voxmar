@@ -7,7 +7,7 @@
 #define_import_path voxmar::lighting
 
 #import bevy_pbr::mesh_view_bindings::{view, lights, globals}
-#import voxmar::atmosphere::{Atmosphere, Aerial, aerial, cloud_across, cloud_light, cloud_seen, dusk_glow, dusk_tint, far_color, water_glow}
+#import voxmar::atmosphere::{Atmosphere, Aerial, aerial, cloud_across, cloud_light, cloud_seen, dusk_glow, dusk_tint, lamp_shade, far_color, water_glow}
 #import voxmar::clouds::value_noise
 #ifdef CLOUD_MAP
 #import voxmar::atmosphere::cloud_map_sampler
@@ -20,6 +20,8 @@
 // The colours of the light of the lamps around (render/lamps.rs), and the clamping sampler the
 // cloud maps bind.
 @group(2) @binding(18) var lamp_colours: texture_3d<f32>;
+// And where the lamp that lights a place stands from it, and its level over 15.
+@group(2) @binding(19) var lamp_places: texture_3d<f32>;
 #endif
 
 // Per face index: the six cube faces, then a plant's two diagonal quads, which are lit
@@ -43,27 +45,62 @@ fn light_curve(level: f32) -> f32 {
     return level / (2.5 - 1.5 * level);
 }
 
-// The light a block light level gives: a bright, warm pool by a flame that deepens through
-// orange to a dull ember at the edge of the dark (render/mod.rs `block_light` is the same).
-fn block_light(level: f32) -> vec3<f32> {
-    return mix(BLOCK_LIGHT_FAR, BLOCK_LIGHT_COLOR, smoothstep(0.2, 0.95, level)) * light_curve(level) * 1.4;
+// The hue of block light by its level: a flame's gold by it, deepening through orange to a dull
+// ember at the edge of the dark (render/mod.rs `SceneLight` is the same).
+fn flame_hue(level: f32) -> vec3<f32> {
+    return mix(BLOCK_LIGHT_FAR, BLOCK_LIGHT_COLOR, smoothstep(0.2, 0.95, level));
 }
 
-// `block_light` at `world`, in the colour of the lamps that light it where they are no flames:
-// the teal of a glowcap grove, a crystal's violet.
-fn lamp_light(level: f32, world: vec3<f32>) -> vec3<f32> {
-    var light = block_light(level);
+// The lamp that lights a place (render/lamps.rs): where it stands from there and its level (0
+// for none), and the hue of its light where that is no flame's, times how much of it is not.
+struct Lamp {
+    to: vec3<f32>,
+    level: f32,
+    hue: vec4<f32>,
+};
+
+fn lamp_at(world: vec3<f32>) -> Lamp {
 #ifdef CLOUD_MAP
     if atmosphere.lamps.w > 0.0 {
         let at = (world - atmosphere.lamps.xyz) / (atmosphere.lamps.w * vec3<f32>(textureDimensions(lamp_colours)));
         if all(at > vec3(0.0)) && all(at < vec3(1.0)) {
-            let hue = textureSampleLevel(lamp_colours, cloud_map_sampler, at, 0.0);
-            // Premultiplied by how much of the light there is coloured.
-            light = light * (1.0 - hue.a) + hue.rgb * light_curve(level) * 1.4;
+            let place = textureSampleLevel(lamp_places, cloud_map_sampler, at, 0.0);
+            return Lamp(place.xyz, place.w, textureSampleLevel(lamp_colours, cloud_map_sampler, at, 0.0));
         }
     }
 #endif
+    return Lamp(vec3(0.0), 0.0, vec4(0.0));
+}
+
+// The light of the lamps around on a face at `world` with block light `level`: theirs as the
+// light engine spread it, shaded from where they stand and in their colour (the teal of a
+// glowcap grove, a crystal's violet), or the light held in the hand where that is more.
+fn lamp_light(level: f32, world: vec3<f32>, normal: vec3<f32>, soft: bool) -> vec3<f32> {
+    var light = vec3(0.0);
+    if level > 0.0 {
+        let lamp = lamp_at(world);
+        light = (flame_hue(level) * (1.0 - lamp.hue.a) + lamp.hue.rgb) * lamp_shade(level, lamp.to, lamp.level, normal, soft);
+    }
+    let held = atmosphere.held;
+    if held.w > 0.0 {
+        let to_held = held.xyz - world;
+        let left = held.w - length(to_held) / 15.0;
+        if left > 0.0 {
+            light = max(light, flame_hue(left) * lamp_shade(left, to_held, held.w, normal, soft));
+        }
+    }
     return light;
+}
+
+// What a polished thing at `world` mirrors of the lamp that lights it, to add to its colour by
+// how much it shines.
+fn lamp_glint(world: vec3<f32>, normal: vec3<f32>, to_eye: vec3<f32>, level: f32) -> vec3<f32> {
+    let lamp = lamp_at(world);
+    if level <= 0.0 || lamp.level <= 0.0 {
+        return vec3(0.0);
+    }
+    let seen = max(dot(reflect(-to_eye, normal), normalize(lamp.to + vec3(0.0, 1e-3, 0.0))), 0.0);
+    return (flame_hue(level) * (1.0 - lamp.hue.a) + lamp.hue.rgb) * level * level * (0.12 * seen + 0.9 * pow(seen, 24.0));
 }
 
 // How much lighter or darker the grass is at `xz`, in patches from a couple of blocks to a few
@@ -80,6 +117,8 @@ fn foliage_facing(cosine: f32) -> f32 {
 
 // The colour sunlight takes passing through a leaf: a warmer, more vivid green.
 const THROUGH_LEAF = vec3(1.15, 1.2, 0.45);
+// How much of it still comes through a whole crown.
+const THROUGH_CROWN: f32 = 0.3;
 
 fn sun_direction() -> vec3<f32> {
     return lights.directional_lights[0].direction_to_light;
@@ -110,19 +149,6 @@ fn shade(
     soft: bool,
 ) -> vec3<f32> {
     return shade_normal(albedo, world, NORMALS[face], FACE_SHADE[face], sky, block, ao, foliage, soft);
-}
-
-// The block light a light held in the hand gives `world` (`atmosphere.held`): its level less
-// one a block, as light spreads, on faces turned towards it (none through a wall's back).
-fn held_light(world: vec3<f32>, normal: vec3<f32>) -> f32 {
-    let held = atmosphere.held;
-    if held.w <= 0.0 {
-        return 0.0;
-    }
-    let to_light = held.xyz - world;
-    let reach = held.w - length(to_light) / 15.0;
-    let facing = smoothstep(-0.25, 0.25, dot(normal, normalize(to_light + vec3(0.0, 1e-4, 0.0))));
-    return max(reach, 0.0) * facing;
 }
 
 // Lit colour of any surface with a normal and an ambient shading factor, its shadows
@@ -168,16 +194,16 @@ fn shade_normal(
     let ambient = lights.ambient_color.rgb * dusk_tint(atmosphere, normal * 0.5) * sky_factor * ambient_shade * occlusion;
     var torch = vec3(0.0);
     if block > 0.0 || atmosphere.held.w > 0.0 {
-        torch = lamp_light(max(block, held_light(world, normal)), world) * mix(ambient_shade, 1.0, 0.5) * ao;
+        torch = lamp_light(block, world, normal, foliage) * ao * mix(ao, 1.0, 0.5);
     }
-    let floor = vec3(0.010, 0.010, 0.014) * ao;
+    let floor = least_light(world, normal, sky) * ao;
     // Sunlight bounced off the sunlit ground around: a wall sees half ground, an underside
     // all of it. Without it the shaded side of a one-block step was lit by the sky alone,
     // several times darker than the sunlit ground beside it, and the corners of terraced
     // beaches and grass ledges stood out as dark teeth.
     let bounce = sun_col * max(to_sun.y, 0.0) * GROUND_ALBEDO * 0.5 * (1.0 - normal.y) * open * ao
         * atmosphere.ground.w;
-    var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + torch + floor;
+    var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + torch + floor + strike_light(normal, foliage, sky) * ao;
     if foliage && open > 0.0 && atmosphere.surface.z > 0.0 {
         // Sunlight through leaves and blades, brightest looking towards the sun. A leaf in
         // the shade of the crown it belongs to still glows where only a leaf or so lies
@@ -192,6 +218,9 @@ fn shade_normal(
                     cloud = cloud_light(atmosphere, view.world_position, world, to_sun);
                 }
                 glow = through * cloud;
+            } else if glow <= 0.0 {
+                // Its heart keeps a little of the sun beyond the whole crown.
+                glow = THROUGH_CROWN * open * sun_shadow(world + to_sun * 5.0, to_sun, false);
             }
         }
         if glow > 0.0 {
@@ -203,6 +232,34 @@ fn shade_normal(
     }
     return albedo * light;
 }
+
+// Lightning's light on a face turned `normal`, in the open: hard and blue-white from the bolt's
+// side, so for an instant every trunk and wall stands out from its own dark.
+fn strike_light(normal: vec3<f32>, foliage: bool, sky: f32) -> vec3<f32> {
+    let strike = atmosphere.strike;
+    if strike.w <= 0.0 {
+        return vec3(0.0);
+    }
+    let facing = dot(normal, strike.xyz);
+    return STRIKE_LIGHT * strike.w * select(max(facing, 0.0), 0.7, foliage) * smoothstep(0.3, 0.9, sky);
+}
+
+const STRIKE_LIGHT = vec3(2.1, 2.4, 3.1);
+
+// The light no place goes below. Under the ground, where no sky reaches, the eye makes out a
+// little more of what is near: tops from walls, a pillar from the wall behind it, fading into
+// the dark within a couple of dozen blocks.
+fn least_light(world: vec3<f32>, normal: vec3<f32>, sky: f32) -> vec3<f32> {
+    let least = vec3(0.010, 0.010, 0.014);
+    if sky > 0.3 {
+        return least;
+    }
+    let away = distance(world, view.world_position);
+    let turned = 0.62 + 0.38 * normal.y + 0.16 * abs(normal.x);
+    return least + CAVE_LIGHT * turned * exp(-away / 26.0) * (1.0 - sky / 0.3);
+}
+
+const CAVE_LIGHT = vec3(0.072, 0.08, 0.108);
 
 // Per-fragment lighting terms shared across multiple faces at the same world position
 // (distant terrain steps/crowns, water surface + glint), so cloud shadows, sky falloff
@@ -274,7 +331,7 @@ fn shade_surface(
     let ambient = s.ambient_sky * dusk_tint(atmosphere, normal * 0.5) * ambient_shade * occlusion;
     let floor = vec3(0.010, 0.010, 0.014) * ao;
     let bounce = s.sun_col * max(s.to_sun.y, 0.0) * GROUND_ALBEDO * 0.5 * (1.0 - normal.y) * s.open * ao * atmosphere.ground.w;
-    var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + floor;
+    var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + floor + strike_light(normal, foliage, 1.0) * s.open;
     if foliage && s.foliage_back > 0.0 {
         var glow = sunlit;
         if sunlit < 0.5 {
@@ -288,9 +345,26 @@ fn shade_surface(
 
 // How much darker soaked ground is than dry (it reads darker and a little glossier, never
 // paler).
-const WET_DARKENING: f32 = 0.3;
+const WET_DARKENING: f32 = 0.38;
 // How much brighter than the soaked ground its gloss may make it, at most.
 const WET_GLOSS: f32 = 1.15;
+
+const SNOW: vec3<f32> = vec3<f32>(0.86, 0.9, 0.96);
+
+// The middle of the ground's texel at `xz`.
+fn texel_centre(xz: vec2<f32>) -> vec2<f32> {
+    return (floor(xz * 16.0) + 0.5) / 16.0;
+}
+
+// How thick the snow lying around covers a surface there (0 or nearly all): in drifts on level
+// tops, their edges ragged along the texels, thinning drift by drift as the cover falls and
+// never all at once; on slopes, as a crown's clumps are, less the steeper they are.
+fn snow_on(world: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let at = texel_centre(world.xz);
+    let drifts = value_noise(at * 0.37 + 3.1) * 0.62 + value_noise(at * 1.9) * 0.26 + value_noise(at * 9.7) * 0.12;
+    let lies = atmosphere.ground.z * 1.15 * smoothstep(0.15, 0.85, normal.y);
+    return smoothstep(1.0 - lies, 1.02 - lies, drifts) * 0.94;
+}
 
 // A surface after the weather: darker where rain has wet it, darker still in puddles on
 // open level ground (which rise and dry with the wetness), whitened by frost, and dusted
@@ -307,9 +381,11 @@ fn weathered(albedo: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, sky: f32) -
     let exposed = smoothstep(0.8, 1.0, sky);
     var wet = wetness * exposed * saturate(0.35 + 0.65 * normal.y);
     if normal.y > 0.9 && wetness > 0.0 {
-        let patches = value_noise(world.xz * 0.21) * 0.65 + value_noise(world.xz * 0.53 + 7.3) * 0.35;
+        // Their edges run along the ground's texels.
+        let at = texel_centre(world.xz);
+        let patches = value_noise(at * 0.21) * 0.6 + value_noise(at * 0.53 + 7.3) * 0.32 + value_noise(at * 2.9) * 0.08;
         let level = 0.75 - 0.3 * wetness;
-        wet = max(wet, smoothstep(level, level + 0.04, patches) * smoothstep(0.3, 0.6, wetness) * exposed);
+        wet = max(wet, smoothstep(level, level + 0.02, patches) * smoothstep(0.3, 0.6, wetness) * exposed);
     }
     // Wet ground is darker, as soaked soil, sand and stone are (the saturation lift here
     // goes back into the gloss `wet_sheen` lays in the ground's own colour).
@@ -320,11 +396,9 @@ fn weathered(albedo: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, sky: f32) -
         let rime = frost * exposed * saturate(normal.y * 0.8 + 0.2) * smoothstep(0.35, 0.6, value_noise(world.xz * 1.7 + world.y));
         color = mix(color, vec3(0.78, 0.84, 0.9), rime * 0.6);
     }
-    // The dusting thins drift by drift as the cover falls, never all at once.
-    if snow > 0.0 && normal.y > 0.9 {
-        let drifts = value_noise(world.xz * 0.37 + 3.1) * 0.7 + value_noise(world.xz * 1.9) * 0.3;
-        let dusting = smoothstep(1.0 - snow, 1.15 - snow, drifts) * exposed;
-        color = mix(color, vec3(0.9, 0.93, 0.96), dusting * 0.85);
+    if snow > 0.0 {
+        color = mix(color, SNOW, snow_on(world, normal) * exposed);
+        wet *= 1.0 - snow;
     }
     return vec4(color, wet);
 }
@@ -334,7 +408,7 @@ fn weathered(albedo: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, sky: f32) -
 // to pixel and breaks up; it mirrors the clouds as well as the sky. A flat mirror of the
 // sky's colour alone made every puddle one even tint, the same at every point
 // (Mariano's playtest, 2026-10-06).
-fn wet_sheen(color: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, wet: f32, sky: f32) -> vec3<f32> {
+fn wet_sheen(color: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, wet: f32, sky: f32, block: f32) -> vec3<f32> {
     if wet <= 0.0 {
         return color;
     }
@@ -348,7 +422,9 @@ fn wet_sheen(color: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, wet: f32, sk
     }
     let f1 = 1.0 - max(dot(surface, to_eye), 0.0);
     let f2 = f1 * f1;
-    let fresnel = 0.02 + 0.98 * f2 * f2 * f1;
+    // A puddle mirrors more than water does by the book, as the sea does (water.wgsl), so it
+    // reads as one from a standing height.
+    let fresnel = mix(0.02 + 0.98 * f2 * f2 * f1, 0.07 + 0.93 * f2 * f1, puddle);
     let mirrored = reflect(-to_eye, surface);
     var reflection = far_color(atmosphere, view.world_position, mirrored, sun_direction());
     if puddle > 0.0 {
@@ -361,13 +437,32 @@ fn wet_sheen(color: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, wet: f32, sk
     let luminance = vec3(0.2126, 0.7152, 0.0722);
     let in_own_colour = dot(reflection, luminance) * color / max(dot(color, luminance), 1e-4);
     reflection = mix(in_own_colour, reflection, 0.5 * puddle);
-    let sheened = mix(color, reflection * smoothstep(0.5, 0.9, sky), fresnel * mix(0.35 * wet, 0.6, puddle));
+    let sheened = mix(color, reflection * smoothstep(0.5, 0.9, sky), fresnel * mix(0.35 * wet, 0.9, puddle));
     // Never pale: a glancing sheen of bright sky over sand or gravel read as frost. What it
     // mirrors still shows, as a gloss a little brighter than the soaked ground, which keeps
     // its colour.
     let soaked = dot(color, vec3(0.2126, 0.7152, 0.0722)) * WET_GLOSS;
     let bright = dot(sheened, vec3(0.2126, 0.7152, 0.0722));
-    return sheened * min(1.0, soaked / max(bright, 1e-4));
+    let kept = sheened * mix(min(1.0, soaked / max(bright, 1e-4)), 1.0, puddle);
+    return kept + wet_glints(world, surface, to_eye, wet, puddle, sky, block);
+}
+
+// The highlights on wet ground: lamps, lightning and what sun there is caught in the film of
+// water, broken up over the block textures' texels, whole in a puddle.
+fn wet_glints(world: vec3<f32>, surface: vec3<f32>, to_eye: vec3<f32>, wet: f32, puddle: f32, sky: f32, block: f32) -> vec3<f32> {
+    let texel = floor(world * 16.0 + surface * 0.5);
+    let h = fract(sin(dot(texel, vec3(127.1, 311.7, 74.7))) * vec3(43758.5453, 22578.1459, 19642.3490)) - 0.5;
+    let rough = normalize(surface + h * mix(0.35, 0.03, puddle));
+    var glints = lamp_glint(world, rough, to_eye, block) * 1.3;
+    let mirrored = reflect(-to_eye, rough);
+    let open = smoothstep(0.5, 0.95, sky);
+    if open > 0.0 {
+        glints += sun_color() * pow(max(dot(mirrored, sun_direction()), 0.0), 60.0) * 0.9 * open;
+        if atmosphere.strike.w > 0.0 {
+            glints += STRIKE_LIGHT * atmosphere.strike.w * pow(max(dot(mirrored, atmosphere.strike.xyz), 0.0), 10.0) * 0.5 * open;
+        }
+    }
+    return glints * min(wet, 1.0) * mix(0.45, 1.0, puddle);
 }
 
 // The slope rings that falling rain spreads over a puddle at `xz`, `rain` 0..1: on a grid of
@@ -384,7 +479,7 @@ fn raindrop_rings(xz: vec2<f32>, rain: f32) -> vec2<f32> {
     let d = within - offset;
     let r = length(d);
     let ring = sin((r - t * 0.45) * 40.0) * smoothstep(0.08, 0.0, abs(r - t * 0.45)) * (1.0 - t);
-    return select(vec2(0.0), d / max(r, 1e-3) * ring * 0.25 * rain, h < rain);
+    return select(vec2(0.0), d / max(r, 1e-3) * ring * 0.45 * rain, h < rain);
 }
 
 // Light a glowing block gives off by itself (`glow` 0..1, from its light level): its bright

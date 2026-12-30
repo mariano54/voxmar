@@ -147,11 +147,11 @@ impl CloudNoise {
 
 /// The bindings in group 2 of the cloud maps (8 and 10, sampled with 9) and of the cloud
 /// noise's lattice textures (11 to 13), and of the colours of the light of the lamps around
-/// (18, `lamps`), for every pipeline whose shaders set `CLOUD_MAP` and
+/// and their places (18 and 19, `lamps`), for every pipeline whose shaders set `CLOUD_MAP` and
 /// `NOISE_TEXTURES`: those built like the terrain's (`terrain::mesh_like`) and the
 /// volumetric pass. Kept in one place so no pipeline leaves one out: the particles once
 /// did, and their first frame failed validation and quit.
-pub fn layout_entries(visibility: ShaderStages) -> [BindGroupLayoutEntry; 7] {
+pub fn layout_entries(visibility: ShaderStages) -> [BindGroupLayoutEntry; 8] {
     let filterable = TextureSampleType::Float { filterable: true };
     [
         texture_2d(filterable).build(8, visibility),
@@ -161,6 +161,7 @@ pub fn layout_entries(visibility: ShaderStages) -> [BindGroupLayoutEntry; 7] {
         texture_3d(filterable).build(12, visibility),
         sampler_binding(SamplerBindingType::Filtering).build(13, visibility),
         texture_3d(filterable).build(18, visibility),
+        texture_3d(filterable).build(19, visibility),
     ]
 }
 
@@ -181,7 +182,8 @@ pub struct CloudMap {
     pub shade: TextureView,
     pub sampler: Sampler,
     pub noise: CloudNoise,
-    pub lamps: TextureView,
+    /// The lamps' hues and places.
+    pub lamps: [TextureView; 2],
     /// The body map's and the shade map's compute pipelines.
     pipelines: [CachedComputePipelineId; 2],
     layouts: [BindGroupLayoutDescriptor; 2],
@@ -220,7 +222,7 @@ fn init(
         min_filter: FilterMode::Linear,
         ..default()
     });
-    let lamps = super::lamps::texture(&device);
+    let lamps = super::lamps::LampTextures::new(&device);
     let layouts = [
         BindGroupLayoutDescriptor::new(
             "cloud_map_layout",
@@ -269,24 +271,24 @@ fn init(
     };
     let pipelines =
         [pipeline("cloud_map", &layouts[0], "body"), pipeline("cloud_shade_map", &layouts[1], "shade")];
-    commands.insert_resource(super::lamps::LampTexture(lamps.clone()));
     commands.insert_resource(CloudMap {
         view: texture("cloud_map", SIZE),
         shade: texture("cloud_shade_map", SHADE_SIZE),
         sampler,
         noise: CloudNoise::new(&device, &queue),
-        lamps: lamps.create_view(&TextureViewDescriptor::default()),
+        lamps: [&lamps.hues, &lamps.places].map(|texture| texture.create_view(&TextureViewDescriptor::default())),
         pipelines,
         layouts,
         empty_layout,
         noise_layout,
         groups: None,
     });
+    commands.insert_resource(lamps);
 }
 
 impl CloudMap {
     /// What `layout_entries` lays out.
-    pub fn entries(&self) -> [BindGroupEntry<'_>; 7] {
+    pub fn entries(&self) -> [BindGroupEntry<'_>; 8] {
         let entry = |binding, resource| BindGroupEntry { binding, resource };
         [
             entry(8, BindingResource::TextureView(&self.view)),
@@ -295,7 +297,8 @@ impl CloudMap {
             entry(11, BindingResource::TextureView(&self.noise.plane)),
             entry(12, BindingResource::TextureView(&self.noise.volume)),
             entry(13, BindingResource::Sampler(&self.noise.sampler)),
-            entry(18, BindingResource::TextureView(&self.lamps)),
+            entry(18, BindingResource::TextureView(&self.lamps[0])),
+            entry(19, BindingResource::TextureView(&self.lamps[1])),
         ]
     }
 }

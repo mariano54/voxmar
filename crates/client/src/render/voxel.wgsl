@@ -23,7 +23,7 @@
 #else
 #import bevy_pbr::mesh_view_bindings::{view, globals, fog}
 #import voxmar::clouds::{value_noise, value_noise3}
-#import voxmar::lighting::{NORMALS, shade, shade_normal, apply_fog, sun_direction, sun_color, sun_shadow, grass_patch, weathered, wet_sheen, self_glow, light_curve}
+#import voxmar::lighting::{NORMALS, shade, shade_normal, apply_fog, sun_direction, sun_color, sun_shadow, grass_patch, atmosphere, snow_on, SNOW, weathered, wet_sheen, self_glow, light_curve}
 #ifdef TRANSLUCENT
 #import voxmar::water_surface::shade_water
 #endif
@@ -1056,6 +1056,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
     var color: vec3<f32>;
     if leaves {
         let clump = leaf_clump(in.world_position, face);
+        if atmosphere.ground.z > 0.0 {
+            // Snow lies on the shoulders of the clumps.
+            surface = vec4(mix(surface.rgb, SNOW, snow_on(in.world_position, clump.normal) * smoothstep(0.7, 1.0, in.light.y)), surface.a);
+        }
         // Each clump its own shade, and every few trees their own hue, from cool to sunny.
         let tone = value_noise3(vec3(in.world_position.xz / 11.0, 5.0)) - 0.5;
         let hue = 1.0 + tone * vec3(0.34, 0.12, -0.3);
@@ -1066,7 +1070,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
         color = shade(surface.rgb, shadow_at, face, in.light.y, in.light.z, in.light.x, plant, !plant);
     }
 #ifndef TRANSLUCENT
-    color = wet_sheen(color, in.world_position, NORMALS[face], surface.a, in.light.y);
+    color = wet_sheen(color, in.world_position, NORMALS[face], surface.a, in.light.y, in.light.z);
 #endif
     // A window glows by the light of the room behind it (the light reaching its face has
     // come through it): warm panes in a lit home, standing out at night as a lantern does.

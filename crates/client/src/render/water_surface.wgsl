@@ -302,6 +302,36 @@ fn foam_noise(p: vec2<f32>) -> f32 {
     return mix(mix(a, b, w.x), mix(d, e, w.x), w.y);
 }
 
+// The long swell a gale raises on open water at `xz`: its slope (x, z), and in z how near a
+// crest that is, 0..1. Three trains of waves a few dozen blocks long, crossing at slight angles,
+// sharp at their crests and wide in their troughs.
+fn storm_swell(xz: vec2<f32>) -> vec3<f32> {
+    var out = vec3(0.0);
+    let t = globals.time;
+    for (var i = 0; i < 3; i++) {
+        let angle = f32(i) * 0.55 - 0.5;
+        let long = 34.0 / (1.0 + 0.62 * f32(i));
+        let way = vec2(cos(angle), sin(angle));
+        let k = 6.2831853 / long;
+        let phase = dot(xz, way) * k - t * sqrt(9.8 * k) * 0.8 + f32(i) * 1.7 + foam_noise(xz / 41.0 + f32(i) * 9.0) * 3.0;
+        let share = 0.5 - 0.13 * f32(i);
+        // Squared, so crests are narrow.
+        let up = 0.5 + 0.5 * sin(phase);
+        out += vec3(way * up * cos(phase) * 0.34 * share, up * up * share);
+    }
+    return vec3(out.xy, saturate(out.z * 0.95));
+}
+
+// White caps where a gale tears the crests: ragged, streaked down the wind, gone where a pixel
+// spans too much to show them but for a paler sea.
+fn white_caps(xz: vec2<f32>, crest: f32, footprint: f32) -> f32 {
+    let at = select(xz, (floor(xz * TEXELS) + 0.5) / TEXELS, water.strengths.z > 0.5 && footprint < 0.06);
+    let t = globals.time;
+    let torn = foam_noise(vec2(at.x * 0.9 - t * 0.6, at.y * 0.45 + t * 0.2)) * 0.55 + foam_noise(at * 3.1 + vec2(-t, t * 0.4)) * 0.45;
+    let near = smoothstep(0.62, 0.9, crest * 0.75 + torn * 0.42) * 0.85;
+    return mix(near, crest * crest * 0.12, smoothstep(0.25, 1.2, footprint));
+}
+
 // Foam along a shore `near` 1 at it and 0 three blocks out: a ragged white lace that clings to
 // the land, creeping in and out, and now and then the thin front of a wave running up to it and
 // spending itself there. Drawn in the block textures' own texels, so it sits with the land it
@@ -358,9 +388,16 @@ fn shade_water(
     var waves = normal;
     var aerated = 0.0;
     let height = water.origin.w * mix(SHELTERED, 1.0, saturate(open_water)) * (0.3 + 0.7 * open);
+    let gale = smoothstep(0.4, 0.95, water.origin.y) * smoothstep(0.35, 0.9, open_water) * open;
+    var crest = 0.0;
     if normal.y > 0.5 {
         // Tilted with the surface where flowing water slopes.
         waves = normalize(wave_normal(world.xz, footprint, height, flow) + normal - vec3(0.0, 1.0, 0.0));
+        if gale > 0.0 {
+            let swell = storm_swell(world.xz);
+            waves = normalize(waves - vec3(swell.x, 0.0, swell.y) * gale * water.strengths.w);
+            crest = swell.z * gale;
+        }
         // Rapids froth in a river's narrow run, not where a current crosses open sea:
         // there it showed as pale speckled floes across the whole sea.
         let froth = smoothstep(RAPIDS.x, RAPIDS.y, length(flow)) * (1.0 - smoothstep(0.55, 0.9, open_water));
@@ -493,6 +530,9 @@ fn shade_water(
     }
     if normal.y > 0.5 && near_shore > 0.0 && open > 0.0 {
         foam = max(foam, shore_foam(world.xz, near_shore, open_water) * open);
+    }
+    if crest > 0.0 {
+        foam = max(foam, white_caps(world.xz, crest, footprint));
     }
     foam = saturate(foam * water.strengths.y);
     if foam > 0.0 {

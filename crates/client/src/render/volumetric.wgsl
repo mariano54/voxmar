@@ -314,7 +314,9 @@ fn cloud_layer(a: Atmosphere, eye: vec3<f32>, direction: vec3<f32>, distance: f3
             let sunlit = (0.62 * exp(-depth) + 0.38 * exp(-0.2 * depth)) * (1.0 - 0.6 * storm * (1.0 - h));
             let lit = sun_lit_base * sunlit;
             // Sky light, less of it low down, where the cloud above hides the sky.
-            let ambient = sky_base * mix(0.72, 1.1, h) + from_under * mix(1.0, 0.35, h) * (1.0 - 0.5 * density);
+            // Its heads and creases show underneath too, all there is to see of a storm's.
+            let relief = mix(1.25, 0.72, smoothstep(0.35, 1.25, dh.z));
+            let ambient = sky_base * relief * mix(0.72, 1.1, h) + from_under * mix(1.0, 0.35, h) * (1.0 - 0.5 * density);
             // Lightning inside the cloud lights it from within, a few hundred blocks round.
             // And sunlight come down through the cloud, more where it is thinner, so an underside
             // is modelled in soft greys from its bright rim to its heart rather than one flat tone.

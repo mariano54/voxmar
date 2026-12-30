@@ -88,6 +88,8 @@ struct Atmosphere {
     // The colours of the light of the lamps around (render/lamps.rs). xyz: the corner of the
     // box they are kept for, w: its cells' side in blocks, 0 with none to colour.
     lamps: vec4<f32>,
+    // Lightning lighting the land: xyz the way to it, w how brightly, 0..1.
+    strike: vec4<f32>,
 };
 
 // At full dusk or dawn, how much more red, green and blue the side of the sky towards the
@@ -117,6 +119,33 @@ fn dusk_glow(a: Atmosphere, direction: vec3<f32>) -> vec3<f32> {
     let rose = exp(-high * high) * (0.1 + 0.9 * toward * toward) * 0.11;
     return a.afterglow.rgb * ember + vec3(0.95, 0.4, 0.52) * strength * rose;
 }
+
+// How brightly block light of `level` (0..1) lies on a face with `normal`, from a lamp
+// `to_lamp` away (blocks) that gives `lamp_level` (0..1; 0 where none is known): the light the
+// engine spread, on faces by their turn to the flame, and close by the bright pool of the flame
+// itself. Where the level is much less than the way straight to the lamp would leave, the light
+// came round corners, and where the lamps about are on several sides their mean stands nearer
+// than any of them: there it falls evenly. `soft` is for leaves, blades and the like, that
+// take light from every side.
+fn lamp_shade(level: f32, to_lamp: vec3<f32>, lamp_level: f32, normal: vec3<f32>, soft: bool) -> f32 {
+    let spread = level / (2.5 - 1.5 * level) * mix(0.5, 1.25, level) * 1.4;
+    if lamp_level <= 0.0 || level <= 0.0 {
+        return spread * 0.8;
+    }
+    let away = max(length(to_lamp), 0.05);
+    // Blocks the light has come, a level a block, and as many as it would straight.
+    let come = max((lamp_level - level) * 15.0, 0.0);
+    let straight = abs(to_lamp.x) + abs(to_lamp.y) + abs(to_lamp.z);
+    let sure = smoothstep(0.35, 0.8, (straight + 1.0) / (come + 1.0));
+    let cosine = dot(normal, to_lamp) / away;
+    let turned = select(0.3 + select(0.12, 1.05, cosine > 0.0) * cosine, 0.85, soft);
+    let near = max(away, 0.55 * come);
+    let pool = LAMP_POOL * select(saturate(cosine * 1.1 + 0.12), 0.6, soft) / (1.0 + 0.8 * near * near);
+    return spread * mix(0.8, turned, sure) + pool * sure * smoothstep(0.4, 0.9, lamp_level);
+}
+
+// How much brighter than the spread light the pool right by a flame is.
+const LAMP_POOL: f32 = 1.5;
 
 // Mean density between heights `y0` and `y0 + dy` of air that is densest below `base`
 // and thins by e every `height` above it.
@@ -372,7 +401,8 @@ fn cloud_lift(a: Atmosphere, offset: vec2<f32>) -> f32 {
 // The most the low cloud's layer is raised or sunk anywhere, in blocks: its clouds lie
 // between its base less this and its top plus this.
 fn cloud_lift_range(a: Atmosphere) -> f32 {
-    return LIFT_SHARE * (a.cloud_shape.y - a.cloud_shape.x);
+    // A raining sky hangs at one height, or its lowest clouds would lie on the hills.
+    return min(LIFT_SHARE * (a.cloud_shape.y - a.cloud_shape.x), mix(110.0, 22.0, saturate(a.cloud_shape.w * 3.0)));
 }
 
 // Height through the low cloud's layer (0 at its base, 1 at its top) of `p`, where the

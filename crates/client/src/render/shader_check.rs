@@ -114,3 +114,37 @@ fn the_terrain_shader_composes_and_validates_for_every_pass() {
     }
     assert!(failures.is_empty(), "voxel.wgsl does not compile:\n{}", failures.join("\n"));
 }
+
+/// The other shaders drawn with the terrain's lighting or over it, each as its pipeline builds
+/// it: one that does not compile is only logged when it is first drawn, and what it draws is
+/// simply missing (a meadow once lost its grass blades so).
+#[test]
+fn the_shaders_around_the_terrain_compose_and_validate() {
+    let mut composer = composer();
+    let lit: &[&str] = &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES"];
+    let shaders: [(&str, &[&str]); 12] = [
+        ("voxel.wgsl", lit),
+        ("voxel.wgsl", &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES", "CUTOUT", "FRINGE"]),
+        ("voxel.wgsl", &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES", "TRANSLUCENT"]),
+        ("grass.wgsl", lit),
+        ("lod.wgsl", lit),
+        ("items.wgsl", lit),
+        ("particles.wgsl", lit),
+        ("volumetric.wgsl", &["MARCH", "CLOUD_MAP", "NOISE_TEXTURES"]),
+        ("volumetric.wgsl", &["ACCUMULATE", "MULTISAMPLED"]),
+        ("volumetric.wgsl", &["COMPOSITE"]),
+        ("sky.wgsl", &["DISTANCE_FOG"]),
+        ("precipitation.wgsl", &["DISTANCE_FOG"]),
+    ];
+    let mut failures = Vec::new();
+    for (name, on) in shaders {
+        let source = std::fs::read_to_string(format!("{RENDER}/{name}")).unwrap();
+        let mut defs: HashMap<String, ShaderDefValue> = on.iter().map(|d| (d.to_string(), ShaderDefValue::Bool(true))).collect();
+        defs.insert("AVAILABLE_STORAGE_BUFFER_BINDINGS".into(), ShaderDefValue::UInt(8));
+        defs.insert("MATERIAL_BIND_GROUP".into(), ShaderDefValue::UInt(3));
+        if let Err(error) = composer.make_naga_module(NagaModuleDescriptor { source: &source, file_path: name, shader_defs: defs, ..Default::default() }) {
+            failures.push(format!("{name} {on:?}: {}", error.emit_to_string(&composer)));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
