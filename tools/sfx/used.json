@@ -1,0 +1,5482 @@
+{
+"base/sounds/ambience/anvil_1.ogg": [
+"fs:270588",
+"fs:270589"
+],
+"base/sounds/ambience/anvil_2.ogg": [
+"fs:270588",
+"fs:270589"
+],
+"base/sounds/ambience/anvil_3.ogg": [
+"fs:270588",
+"fs:270589"
+],
+"base/sounds/ambience/anvil_4.ogg": [
+"fs:270588",
+"fs:270589"
+],
+"base/sounds/ambience/anvil_5.ogg": [
+"fs:270588",
+"fs:270589"
+],
+"base/sounds/ambience/bats_1.ogg": [
+"fs:445958"
+],
+"base/sounds/ambience/bats_2.ogg": [
+"fs:445958"
+],
+"base/sounds/ambience/bats_3.ogg": [
+"fs:445958"
+],
+"base/sounds/ambience/bees_1.ogg": [
+"fs:243011",
+"fs:353198"
+],
+"base/sounds/ambience/bees_2.ogg": [
+"fs:243011",
+"fs:353198"
+],
+"base/sounds/ambience/bees_3.ogg": [
+"fs:243011",
+"fs:353198"
+],
+"base/sounds/ambience/bell_1.ogg": [
+"fs:131348"
+],
+"base/sounds/ambience/bell_2.ogg": [
+"fs:94024"
+],
+"base/sounds/ambience/bell_3.ogg": [
+"fs:668647"
+],
+"base/sounds/ambience/bellows_1.ogg": [
+"fs:378359"
+],
+"base/sounds/ambience/bellows_2.ogg": [
+"fs:378359"
+],
+"base/sounds/ambience/bellows_3.ogg": [
+"fs:378359"
+],
+"base/sounds/ambience/birds_far_1.ogg": [
+"fs:231537"
+],
+"base/sounds/ambience/birds_far_2.ogg": [
+"fs:231537"
+],
+"base/sounds/ambience/birds_far_3.ogg": [
+"fs:231537"
+],
+"base/sounds/ambience/blaze_1.ogg": [
+"fs:350757",
+"fs:846861"
+],
+"base/sounds/ambience/blaze_2.ogg": [
+"fs:350757",
+"fs:846861"
+],
+"base/sounds/ambience/blaze_3.ogg": [
+"fs:350757",
+"fs:846861"
+],
+"base/sounds/ambience/bleat_1.ogg": [
+"fs:362283"
+],
+"base/sounds/ambience/bleat_2.ogg": [
+"fs:171149"
+],
+"base/sounds/ambience/bleat_3.ogg": [
+"fs:171151"
+],
+"base/sounds/ambience/bleat_4.ogg": [
+"fs:362283"
+],
+"base/sounds/ambience/blizzard_1.ogg": [
+"fs:156414",
+"fs:69512"
+],
+"base/sounds/ambience/blizzard_2.ogg": [
+"fs:156414",
+"fs:69512"
+],
+"base/sounds/ambience/blizzard_3.ogg": [
+"fs:156414",
+"fs:69512"
+],
+"base/sounds/ambience/breeze_1.ogg": [
+"fs:176252",
+"fs:97397"
+],
+"base/sounds/ambience/breeze_2.ogg": [
+"fs:176252",
+"fs:97397"
+],
+"base/sounds/ambience/breeze_3.ogg": [
+"fs:176252",
+"fs:97397"
+],
+"base/sounds/ambience/cave_dry_1.ogg": [
+"fs:352436",
+"fs:421826"
+],
+"base/sounds/ambience/cave_dry_2.ogg": [
+"fs:352436",
+"fs:421826"
+],
+"base/sounds/ambience/cave_dry_3.ogg": [
+"fs:352436",
+"fs:421826"
+],
+"base/sounds/ambience/chop_far_1.ogg": [
+"fs:753925"
+],
+"base/sounds/ambience/chop_far_2.ogg": [
+"fs:419928"
+],
+"base/sounds/ambience/chop_far_3.ogg": [
+"fs:753925"
+],
+"base/sounds/ambience/chop_far_4.ogg": [
+"fs:419928"
+],
+"base/sounds/ambience/cicadas_1.ogg": [
+"fs:272168"
+],
+"base/sounds/ambience/cicadas_2.ogg": [
+"fs:272168"
+],
+"base/sounds/ambience/cicadas_3.ogg": [
+"fs:272168"
+],
+"base/sounds/ambience/clatter_1.ogg": [
+"fs:33986"
+],
+"base/sounds/ambience/clatter_2.ogg": [
+"fs:209009"
+],
+"base/sounds/ambience/clatter_3.ogg": [
+"fs:397597"
+],
+"base/sounds/ambience/clatter_4.ogg": [
+"fs:33986"
+],
+"base/sounds/ambience/clatter_5.ogg": [
+"fs:209009"
+],
+"base/sounds/ambience/coins_far_1.ogg": [
+"fs:443334"
+],
+"base/sounds/ambience/coins_far_2.ogg": [
+"fs:17502"
+],
+"base/sounds/ambience/coins_far_3.ogg": [
+"fs:443334"
+],
+"base/sounds/ambience/coins_far_4.ogg": [
+"fs:17502"
+],
+"base/sounds/ambience/cooling_1.ogg": [
+"fs:539514"
+],
+"base/sounds/ambience/cooling_2.ogg": [
+"fs:539514"
+],
+"base/sounds/ambience/cooling_3.ogg": [
+"fs:539514"
+],
+"base/sounds/ambience/cooling_4.ogg": [
+"fs:539514"
+],
+"base/sounds/ambience/cooling_5.ogg": [
+"fs:539514"
+],
+"base/sounds/ambience/cooling_6.ogg": [
+"fs:539514"
+],
+"base/sounds/ambience/cricket_1.ogg": [
+"fs:753271"
+],
+"base/sounds/ambience/cricket_2.ogg": [
+"fs:428679"
+],
+"base/sounds/ambience/cricket_3.ogg": [
+"fs:753271"
+],
+"base/sounds/ambience/cricket_4.ogg": [
+"fs:428679"
+],
+"base/sounds/ambience/cricket_5.ogg": [
+"fs:753271"
+],
+"base/sounds/ambience/crickets_1.ogg": [
+"fs:522298"
+],
+"base/sounds/ambience/crickets_2.ogg": [
+"fs:522298"
+],
+"base/sounds/ambience/crickets_3.ogg": [
+"fs:522298"
+],
+"base/sounds/ambience/crow_1.ogg": [
+"fs:75162"
+],
+"base/sounds/ambience/crow_2.ogg": [
+"fs:56234"
+],
+"base/sounds/ambience/crow_3.ogg": [
+"fs:328846"
+],
+"base/sounds/ambience/crow_4.ogg": [
+"fs:75162"
+],
+"base/sounds/ambience/crow_5.ogg": [
+"fs:56234"
+],
+"base/sounds/ambience/desert_1.ogg": [
+"fs:697217"
+],
+"base/sounds/ambience/desert_2.ogg": [
+"fs:697217"
+],
+"base/sounds/ambience/desert_3.ogg": [
+"fs:697217"
+],
+"base/sounds/ambience/dog_far_1.ogg": [
+"fs:440865"
+],
+"base/sounds/ambience/dog_far_2.ogg": [
+"fs:635877"
+],
+"base/sounds/ambience/dog_far_3.ogg": [
+"fs:440865"
+],
+"base/sounds/ambience/dog_far_4.ogg": [
+"fs:635877"
+],
+"base/sounds/ambience/dog_far_5.ogg": [
+"fs:440865"
+],
+"base/sounds/ambience/door_far_1.ogg": [
+"fs:191814"
+],
+"base/sounds/ambience/door_far_2.ogg": [
+"fs:395653"
+],
+"base/sounds/ambience/door_far_3.ogg": [
+"fs:164524"
+],
+"base/sounds/ambience/door_far_4.ogg": [
+"fs:191814"
+],
+"base/sounds/ambience/dove_1.ogg": [
+"fs:607224"
+],
+"base/sounds/ambience/dove_2.ogg": [
+"fs:271038"
+],
+"base/sounds/ambience/dove_3.ogg": [
+"fs:735366"
+],
+"base/sounds/ambience/dove_4.ogg": [
+"fs:607224"
+],
+"base/sounds/ambience/dove_5.ogg": [
+"fs:271038"
+],
+"base/sounds/ambience/draught_1.ogg": [
+"fs:331892",
+"fs:69512"
+],
+"base/sounds/ambience/draught_2.ogg": [
+"fs:331892",
+"fs:69512"
+],
+"base/sounds/ambience/draught_3.ogg": [
+"fs:331892",
+"fs:69512"
+],
+"base/sounds/ambience/drip_1.ogg": [
+"fs:395258"
+],
+"base/sounds/ambience/drip_2.ogg": [
+"fs:395259"
+],
+"base/sounds/ambience/drip_3.ogg": [
+"fs:177031"
+],
+"base/sounds/ambience/drip_4.ogg": [
+"fs:234554"
+],
+"base/sounds/ambience/drip_5.ogg": [
+"fs:395258"
+],
+"base/sounds/ambience/drip_6.ogg": [
+"fs:395259"
+],
+"base/sounds/ambience/drip_7.ogg": [
+"fs:177031"
+],
+"base/sounds/ambience/embers_1.ogg": [
+"fs:459392"
+],
+"base/sounds/ambience/embers_2.ogg": [
+"fs:459392"
+],
+"base/sounds/ambience/embers_3.ogg": [
+"fs:459392"
+],
+"base/sounds/ambience/fire_1.ogg": [
+"fs:350757",
+"fs:62487"
+],
+"base/sounds/ambience/fire_2.ogg": [
+"fs:350757",
+"fs:62487"
+],
+"base/sounds/ambience/fire_3.ogg": [
+"fs:350757",
+"fs:62487"
+],
+"base/sounds/ambience/flue_1.ogg": [
+"fs:26190"
+],
+"base/sounds/ambience/flue_2.ogg": [
+"fs:26190"
+],
+"base/sounds/ambience/flue_3.ogg": [
+"fs:26190"
+],
+"base/sounds/ambience/frog_1.ogg": [
+"fs:536759"
+],
+"base/sounds/ambience/frog_2.ogg": [
+"fs:354132"
+],
+"base/sounds/ambience/frog_3.ogg": [
+"fs:251938"
+],
+"base/sounds/ambience/frog_4.ogg": [
+"fs:278868"
+],
+"base/sounds/ambience/frog_5.ogg": [
+"fs:532235"
+],
+"base/sounds/ambience/frog_6.ogg": [
+"fs:361117"
+],
+"base/sounds/ambience/gale_1.ogg": [
+"fs:156414",
+"fs:97397"
+],
+"base/sounds/ambience/gale_2.ogg": [
+"fs:156414",
+"fs:97397"
+],
+"base/sounds/ambience/gale_3.ogg": [
+"fs:156414",
+"fs:97397"
+],
+"base/sounds/ambience/grit_1.ogg": [
+"fs:569746"
+],
+"base/sounds/ambience/grit_2.ogg": [
+"fs:569745"
+],
+"base/sounds/ambience/grit_3.ogg": [
+"fs:569737"
+],
+"base/sounds/ambience/grit_4.ogg": [
+"fs:569736"
+],
+"base/sounds/ambience/grit_5.ogg": [
+"fs:569746"
+],
+"base/sounds/ambience/grunt_1.ogg": [
+"fs:257858"
+],
+"base/sounds/ambience/grunt_2.ogg": [
+"fs:352698"
+],
+"base/sounds/ambience/grunt_3.ogg": [
+"fs:257858"
+],
+"base/sounds/ambience/grunt_4.ogg": [
+"fs:352698"
+],
+"base/sounds/ambience/grunt_5.ogg": [
+"fs:257858"
+],
+"base/sounds/ambience/gull_1.ogg": [
+"fs:166703"
+],
+"base/sounds/ambience/gull_2.ogg": [
+"fs:510917"
+],
+"base/sounds/ambience/gull_3.ogg": [
+"fs:353416"
+],
+"base/sounds/ambience/gull_4.ogg": [
+"fs:166703"
+],
+"base/sounds/ambience/gust_1.ogg": [
+"fs:146932"
+],
+"base/sounds/ambience/gust_2.ogg": [
+"fs:344887"
+],
+"base/sounds/ambience/gust_3.ogg": [
+"fs:112296"
+],
+"base/sounds/ambience/gust_4.ogg": [
+"fs:97397"
+],
+"base/sounds/ambience/gust_5.ogg": [
+"fs:344887"
+],
+"base/sounds/ambience/hammer_1.ogg": [
+"fs:207782"
+],
+"base/sounds/ambience/hammer_2.ogg": [
+"fs:17012"
+],
+"base/sounds/ambience/hammer_3.ogg": [
+"fs:337813"
+],
+"base/sounds/ambience/hammer_4.ogg": [
+"fs:207782"
+],
+"base/sounds/ambience/hawk_1.ogg": [
+"fs:319619"
+],
+"base/sounds/ambience/hawk_2.ogg": [
+"fs:377759"
+],
+"base/sounds/ambience/hawk_3.ogg": [
+"fs:39338"
+],
+"base/sounds/ambience/hen_1.ogg": [
+"fs:456803"
+],
+"base/sounds/ambience/hen_2.ogg": [
+"fs:316920"
+],
+"base/sounds/ambience/hen_3.ogg": [
+"fs:316921"
+],
+"base/sounds/ambience/hen_4.ogg": [
+"fs:456803"
+],
+"base/sounds/ambience/hen_5.ogg": [
+"fs:316920"
+],
+"base/sounds/ambience/herbs_1.ogg": [
+"fs:17125",
+"fs:874461"
+],
+"base/sounds/ambience/herbs_2.ogg": [
+"fs:17125",
+"fs:874461"
+],
+"base/sounds/ambience/herbs_3.ogg": [
+"fs:17125",
+"fs:874461"
+],
+"base/sounds/ambience/herbs_4.ogg": [
+"fs:17125",
+"fs:874461"
+],
+"base/sounds/ambience/herbs_5.ogg": [
+"fs:17125",
+"fs:874461"
+],
+"base/sounds/ambience/hull_1.ogg": [
+"fs:145721"
+],
+"base/sounds/ambience/hull_2.ogg": [
+"fs:588307"
+],
+"base/sounds/ambience/hull_3.ogg": [
+"fs:55034"
+],
+"base/sounds/ambience/hull_4.ogg": [
+"fs:145721"
+],
+"base/sounds/ambience/ice_1.ogg": [
+"fs:737896"
+],
+"base/sounds/ambience/ice_2.ogg": [
+"fs:316603"
+],
+"base/sounds/ambience/ice_3.ogg": [
+"fs:52143"
+],
+"base/sounds/ambience/ice_4.ogg": [
+"fs:52144"
+],
+"base/sounds/ambience/ice_5.ogg": [
+"fs:737896"
+],
+"base/sounds/ambience/jungle_1.ogg": [
+"fs:333225"
+],
+"base/sounds/ambience/jungle_2.ogg": [
+"fs:333225"
+],
+"base/sounds/ambience/jungle_3.ogg": [
+"fs:333225"
+],
+"base/sounds/ambience/kiln_1.ogg": [
+"fs:173991",
+"fs:26190"
+],
+"base/sounds/ambience/kiln_2.ogg": [
+"fs:173991",
+"fs:26190"
+],
+"base/sounds/ambience/kiln_3.ogg": [
+"fs:173991",
+"fs:26190"
+],
+"base/sounds/ambience/lava_pop_1.ogg": [
+"fs:411887"
+],
+"base/sounds/ambience/lava_pop_2.ogg": [
+"fs:456806"
+],
+"base/sounds/ambience/lava_pop_3.ogg": [
+"fs:352904"
+],
+"base/sounds/ambience/lava_pop_4.ogg": [
+"fs:411887"
+],
+"base/sounds/ambience/lava_pop_5.ogg": [
+"fs:456806"
+],
+"base/sounds/ambience/meadow_1.ogg": [
+"fs:240914",
+"fs:529573"
+],
+"base/sounds/ambience/meadow_2.ogg": [
+"fs:240914",
+"fs:529573"
+],
+"base/sounds/ambience/meadow_3.ogg": [
+"fs:240914",
+"fs:529573"
+],
+"base/sounds/ambience/mill_1.ogg": [
+"fs:263583"
+],
+"base/sounds/ambience/mill_2.ogg": [
+"fs:195324"
+],
+"base/sounds/ambience/mill_3.ogg": [
+"fs:263583"
+],
+"base/sounds/ambience/mill_4.ogg": [
+"fs:195324"
+],
+"base/sounds/ambience/murmur_1.ogg": [
+"fs:634880"
+],
+"base/sounds/ambience/murmur_2.ogg": [
+"fs:634880"
+],
+"base/sounds/ambience/murmur_3.ogg": [
+"fs:634880"
+],
+"base/sounds/ambience/nightjar_1.ogg": [
+"fs:86343"
+],
+"base/sounds/ambience/nightjar_2.ogg": [
+"fs:245393"
+],
+"base/sounds/ambience/nightjar_3.ogg": [
+"fs:86343"
+],
+"base/sounds/ambience/nightjar_4.ogg": [
+"fs:245393"
+],
+"base/sounds/ambience/owl_1.ogg": [
+"fs:465697"
+],
+"base/sounds/ambience/owl_2.ogg": [
+"fs:688869"
+],
+"base/sounds/ambience/owl_3.ogg": [
+"fs:454842"
+],
+"base/sounds/ambience/owl_4.ogg": [
+"fs:465697"
+],
+"base/sounds/ambience/owl_5.ogg": [
+"fs:688869"
+],
+"base/sounds/ambience/quern_far_1.ogg": [
+"fs:578490"
+],
+"base/sounds/ambience/quern_far_2.ogg": [
+"fs:578491"
+],
+"base/sounds/ambience/quern_far_3.ogg": [
+"fs:578490"
+],
+"base/sounds/ambience/rain_glass_1.ogg": [
+"fs:380651",
+"fs:394935"
+],
+"base/sounds/ambience/rain_glass_2.ogg": [
+"fs:380651",
+"fs:394935"
+],
+"base/sounds/ambience/rain_glass_3.ogg": [
+"fs:380651",
+"fs:394935"
+],
+"base/sounds/ambience/rain_stone_1.ogg": [
+"fs:640651",
+"fs:640652"
+],
+"base/sounds/ambience/rain_stone_2.ogg": [
+"fs:640651",
+"fs:640652"
+],
+"base/sounds/ambience/rain_stone_3.ogg": [
+"fs:640651",
+"fs:640652"
+],
+"base/sounds/ambience/rain_thatch_1.ogg": [
+"fs:174874",
+"fs:484724"
+],
+"base/sounds/ambience/rain_thatch_2.ogg": [
+"fs:174874",
+"fs:484724"
+],
+"base/sounds/ambience/rain_thatch_3.ogg": [
+"fs:174874",
+"fs:484724"
+],
+"base/sounds/ambience/rumble_1.ogg": [
+"fs:203281"
+],
+"base/sounds/ambience/rumble_2.ogg": [
+"fs:385098"
+],
+"base/sounds/ambience/rumble_3.ogg": [
+"fs:203281"
+],
+"base/sounds/ambience/rustle_1.ogg": [
+"fs:181801",
+"fs:457318"
+],
+"base/sounds/ambience/rustle_2.ogg": [
+"fs:181801",
+"fs:457318"
+],
+"base/sounds/ambience/rustle_3.ogg": [
+"fs:181801",
+"fs:457318"
+],
+"base/sounds/ambience/sandstorm_1.ogg": [
+"fs:156414",
+"fs:438877"
+],
+"base/sounds/ambience/sandstorm_2.ogg": [
+"fs:156414",
+"fs:438877"
+],
+"base/sounds/ambience/sandstorm_3.ogg": [
+"fs:156414",
+"fs:438877"
+],
+"base/sounds/ambience/saw_1.ogg": [
+"fs:566037"
+],
+"base/sounds/ambience/saw_2.ogg": [
+"fs:566040"
+],
+"base/sounds/ambience/saw_3.ogg": [
+"fs:708202"
+],
+"base/sounds/ambience/scrape_1.ogg": [
+"fs:398404"
+],
+"base/sounds/ambience/scrape_2.ogg": [
+"fs:481852"
+],
+"base/sounds/ambience/scrape_3.ogg": [
+"fs:398404"
+],
+"base/sounds/ambience/seep_1.ogg": [
+"fs:382322"
+],
+"base/sounds/ambience/seep_2.ogg": [
+"fs:382322"
+],
+"base/sounds/ambience/seep_3.ogg": [
+"fs:382322"
+],
+"base/sounds/ambience/settle_1.ogg": [
+"fs:363091"
+],
+"base/sounds/ambience/settle_2.ogg": [
+"fs:362976"
+],
+"base/sounds/ambience/settle_3.ogg": [
+"fs:363093"
+],
+"base/sounds/ambience/settle_4.ogg": [
+"fs:363091"
+],
+"base/sounds/ambience/settle_5.ogg": [
+"fs:362976"
+],
+"base/sounds/ambience/simmer_1.ogg": [
+"fs:456382"
+],
+"base/sounds/ambience/simmer_2.ogg": [
+"fs:364903"
+],
+"base/sounds/ambience/simmer_3.ogg": [
+"fs:456382"
+],
+"base/sounds/ambience/simmer_4.ogg": [
+"fs:364903"
+],
+"base/sounds/ambience/simmer_5.ogg": [
+"fs:456382"
+],
+"base/sounds/ambience/sizzle_1.ogg": [
+"fs:155660"
+],
+"base/sounds/ambience/sizzle_2.ogg": [
+"fs:237407"
+],
+"base/sounds/ambience/sizzle_3.ogg": [
+"fs:237406"
+],
+"base/sounds/ambience/sizzle_4.ogg": [
+"fs:155660"
+],
+"base/sounds/ambience/sleet_1.ogg": [
+"fs:420596"
+],
+"base/sounds/ambience/sleet_2.ogg": [
+"fs:420596"
+],
+"base/sounds/ambience/sleet_3.ogg": [
+"fs:420596"
+],
+"base/sounds/ambience/smoulder_1.ogg": [
+"fs:563764"
+],
+"base/sounds/ambience/smoulder_2.ogg": [
+"fs:563764"
+],
+"base/sounds/ambience/smoulder_3.ogg": [
+"fs:563764"
+],
+"base/sounds/ambience/snap_1.ogg": [
+"fs:363092"
+],
+"base/sounds/ambience/snap_2.ogg": [
+"fs:181563"
+],
+"base/sounds/ambience/snap_3.ogg": [
+"fs:350757"
+],
+"base/sounds/ambience/snap_4.ogg": [
+"fs:363092"
+],
+"base/sounds/ambience/snap_5.ogg": [
+"fs:181563"
+],
+"base/sounds/ambience/snap_6.ogg": [
+"fs:350757"
+],
+"base/sounds/ambience/snap_7.ogg": [
+"fs:363092"
+],
+"base/sounds/ambience/surf_1.ogg": [
+"fs:372181",
+"fs:531015"
+],
+"base/sounds/ambience/surf_2.ogg": [
+"fs:372181",
+"fs:531015"
+],
+"base/sounds/ambience/surf_3.ogg": [
+"fs:372181",
+"fs:531015"
+],
+"base/sounds/ambience/surf_4.ogg": [
+"fs:372181",
+"fs:531015"
+],
+"base/sounds/ambience/swamp_1.ogg": [
+"fs:32654",
+"fs:412942"
+],
+"base/sounds/ambience/swamp_2.ogg": [
+"fs:32654",
+"fs:412942"
+],
+"base/sounds/ambience/swamp_3.ogg": [
+"fs:32654",
+"fs:412942"
+],
+"base/sounds/ambience/thrush_1.ogg": [
+"fs:811988"
+],
+"base/sounds/ambience/thrush_2.ogg": [
+"fs:188370"
+],
+"base/sounds/ambience/thrush_3.ogg": [
+"fs:565058"
+],
+"base/sounds/ambience/thrush_4.ogg": [
+"fs:811988"
+],
+"base/sounds/ambience/thrush_5.ogg": [
+"fs:188370"
+],
+"base/sounds/ambience/tree_creak_1.ogg": [
+"fs:95262"
+],
+"base/sounds/ambience/tree_creak_2.ogg": [
+"fs:95262"
+],
+"base/sounds/ambience/tree_creak_3.ogg": [
+"fs:95262"
+],
+"base/sounds/ambience/tree_creak_4.ogg": [
+"fs:95262"
+],
+"base/sounds/ambience/tree_creak_5.ogg": [
+"fs:95262"
+],
+"base/sounds/ambience/tropical_1.ogg": [
+"fs:549881"
+],
+"base/sounds/ambience/tropical_2.ogg": [
+"fs:423711"
+],
+"base/sounds/ambience/tropical_3.ogg": [
+"fs:507106"
+],
+"base/sounds/ambience/tropical_4.ogg": [
+"fs:549881"
+],
+"base/sounds/ambience/tropical_5.ogg": [
+"fs:423711"
+],
+"base/sounds/ambience/underwater_1.ogg": [
+"fs:197751",
+"fs:504641"
+],
+"base/sounds/ambience/underwater_2.ogg": [
+"fs:197751",
+"fs:504641"
+],
+"base/sounds/ambience/underwater_3.ogg": [
+"fs:197751",
+"fs:504641"
+],
+"base/sounds/ambience/warbler_1.ogg": [
+"fs:671058"
+],
+"base/sounds/ambience/warbler_2.ogg": [
+"fs:402381"
+],
+"base/sounds/ambience/warbler_3.ogg": [
+"fs:179505"
+],
+"base/sounds/ambience/warbler_4.ogg": [
+"fs:671058"
+],
+"base/sounds/ambience/warbler_5.ogg": [
+"fs:402381"
+],
+"base/sounds/ambience/warbler_6.ogg": [
+"fs:179505"
+],
+"base/sounds/ambience/well_1.ogg": [
+"fs:491705"
+],
+"base/sounds/ambience/well_2.ogg": [
+"fs:448115"
+],
+"base/sounds/ambience/well_3.ogg": [
+"fs:491705"
+],
+"base/sounds/ambience/well_4.ogg": [
+"fs:448115"
+],
+"base/sounds/ambience/whistler_1.ogg": [
+"fs:418102"
+],
+"base/sounds/ambience/whistler_2.ogg": [
+"fs:607242"
+],
+"base/sounds/ambience/whistler_3.ogg": [
+"fs:427402"
+],
+"base/sounds/ambience/whistler_4.ogg": [
+"fs:418102"
+],
+"base/sounds/ambience/whistler_5.ogg": [
+"fs:607242"
+],
+"base/sounds/ambience/wolves_far_1.ogg": [
+"fs:158780"
+],
+"base/sounds/ambience/wolves_far_2.ogg": [
+"fs:398430"
+],
+"base/sounds/ambience/wolves_far_3.ogg": [
+"fs:378334"
+],
+"base/sounds/ambience/woodpecker_1.ogg": [
+"fs:428146"
+],
+"base/sounds/ambience/woodpecker_2.ogg": [
+"fs:867542"
+],
+"base/sounds/ambience/woodpecker_3.ogg": [
+"fs:620236"
+],
+"base/sounds/ambience/woodpecker_4.ogg": [
+"fs:428146"
+],
+"base/sounds/baked_1.ogg": [
+"fs:268500",
+"fs:414310"
+],
+"base/sounds/baked_2.ogg": [
+"fs:268500",
+"fs:414310"
+],
+"base/sounds/baked_3.ogg": [
+"fs:268500",
+"fs:414310"
+],
+"base/sounds/bed_frame_1.ogg": [
+"fs:320141",
+"fs:390323",
+"fs:540770"
+],
+"base/sounds/bed_frame_2.ogg": [
+"fs:320141",
+"fs:390323",
+"fs:540770"
+],
+"base/sounds/bed_frame_3.ogg": [
+"fs:320141",
+"fs:390323",
+"fs:540770"
+],
+"base/sounds/blocks/glass_break_1.ogg": [
+"fs:221528",
+"fs:416288"
+],
+"base/sounds/blocks/glass_break_2.ogg": [
+"fs:233607",
+"fs:416288"
+],
+"base/sounds/blocks/glass_break_3.ogg": [
+"fs:212698",
+"fs:416288"
+],
+"base/sounds/blocks/glass_break_4.ogg": [
+"fs:276938",
+"fs:416288"
+],
+"base/sounds/blocks/glass_hit_1.ogg": [
+"fs:262958",
+"fs:416288"
+],
+"base/sounds/blocks/glass_hit_2.ogg": [
+"fs:262958",
+"fs:416288"
+],
+"base/sounds/blocks/glass_hit_3.ogg": [
+"fs:262958",
+"fs:416288"
+],
+"base/sounds/blocks/glass_hit_4.ogg": [
+"fs:262958",
+"fs:416288"
+],
+"base/sounds/blocks/glass_hit_5.ogg": [
+"fs:262958",
+"fs:416288"
+],
+"base/sounds/blocks/glass_hit_6.ogg": [
+"fs:262958",
+"fs:416288"
+],
+"base/sounds/blocks/glass_land_1.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_land_2.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_land_3.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_land_4.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_place_1.ogg": [
+"fs:272123",
+"fs:401620"
+],
+"base/sounds/blocks/glass_place_2.ogg": [
+"fs:272123",
+"fs:401620"
+],
+"base/sounds/blocks/glass_place_3.ogg": [
+"fs:272123",
+"fs:401620"
+],
+"base/sounds/blocks/glass_place_4.ogg": [
+"fs:272123",
+"fs:401620"
+],
+"base/sounds/blocks/glass_run_1.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_run_2.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_run_3.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_run_4.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_run_5.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_run_6.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_step_1.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_step_2.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_step_3.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_step_4.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_step_5.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/glass_step_6.ogg": [
+"fs:272123"
+],
+"base/sounds/blocks/grass_break_1.ogg": [
+"fs:210867",
+"fs:364697",
+"fs:384361",
+"fs:444005",
+"fs:560957"
+],
+"base/sounds/blocks/grass_break_2.ogg": [
+"fs:210867",
+"fs:364697",
+"fs:384361",
+"fs:444005",
+"fs:560957"
+],
+"base/sounds/blocks/grass_break_3.ogg": [
+"fs:210867",
+"fs:364697",
+"fs:384361",
+"fs:444005",
+"fs:560957"
+],
+"base/sounds/blocks/grass_break_4.ogg": [
+"fs:210867",
+"fs:364697",
+"fs:384361",
+"fs:444005",
+"fs:560957"
+],
+"base/sounds/blocks/grass_hit_1.ogg": [
+"fs:364697",
+"fs:384362"
+],
+"base/sounds/blocks/grass_hit_2.ogg": [
+"fs:364697",
+"fs:384362"
+],
+"base/sounds/blocks/grass_hit_3.ogg": [
+"fs:364697",
+"fs:384362"
+],
+"base/sounds/blocks/grass_hit_4.ogg": [
+"fs:364697",
+"fs:384362"
+],
+"base/sounds/blocks/grass_hit_5.ogg": [
+"fs:364697",
+"fs:384362"
+],
+"base/sounds/blocks/grass_hit_6.ogg": [
+"fs:364697",
+"fs:384362"
+],
+"base/sounds/blocks/grass_land_1.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_land_2.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_land_3.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_land_4.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_place_1.ogg": [
+"fs:206030",
+"fs:384361"
+],
+"base/sounds/blocks/grass_place_2.ogg": [
+"fs:206030",
+"fs:384361"
+],
+"base/sounds/blocks/grass_place_3.ogg": [
+"fs:206030",
+"fs:384361"
+],
+"base/sounds/blocks/grass_place_4.ogg": [
+"fs:206030",
+"fs:384361"
+],
+"base/sounds/blocks/grass_run_1.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_run_2.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_run_3.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_run_4.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_run_5.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_run_6.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_step_1.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_step_2.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_step_3.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_step_4.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_step_5.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/grass_step_6.ogg": [
+"fs:206030",
+"fs:521587"
+],
+"base/sounds/blocks/gravel_break_1.ogg": [
+"fs:415303",
+"fs:703165",
+"pack:rubberduck-breaking"
+],
+"base/sounds/blocks/gravel_break_2.ogg": [
+"fs:415303",
+"fs:703165",
+"pack:rubberduck-breaking"
+],
+"base/sounds/blocks/gravel_break_3.ogg": [
+"fs:415303",
+"fs:703165",
+"pack:rubberduck-breaking"
+],
+"base/sounds/blocks/gravel_break_4.ogg": [
+"fs:415303",
+"fs:703165",
+"pack:rubberduck-breaking"
+],
+"base/sounds/blocks/gravel_hit_1.ogg": [
+"fs:703165"
+],
+"base/sounds/blocks/gravel_hit_2.ogg": [
+"fs:703165"
+],
+"base/sounds/blocks/gravel_hit_3.ogg": [
+"fs:703165"
+],
+"base/sounds/blocks/gravel_hit_4.ogg": [
+"fs:703165"
+],
+"base/sounds/blocks/gravel_hit_5.ogg": [
+"fs:703165"
+],
+"base/sounds/blocks/gravel_hit_6.ogg": [
+"fs:703165"
+],
+"base/sounds/blocks/gravel_land_1.ogg": [
+"fs:411206",
+"fs:98491"
+],
+"base/sounds/blocks/gravel_land_2.ogg": [
+"fs:411206",
+"fs:98491"
+],
+"base/sounds/blocks/gravel_land_3.ogg": [
+"fs:411206",
+"fs:98491"
+],
+"base/sounds/blocks/gravel_land_4.ogg": [
+"fs:411206",
+"fs:98491"
+],
+"base/sounds/blocks/gravel_place_1.ogg": [
+"fs:415303",
+"fs:98491"
+],
+"base/sounds/blocks/gravel_place_2.ogg": [
+"fs:415303",
+"fs:98491"
+],
+"base/sounds/blocks/gravel_place_3.ogg": [
+"fs:415303",
+"fs:98491"
+],
+"base/sounds/blocks/gravel_place_4.ogg": [
+"fs:415303",
+"fs:98491"
+],
+"base/sounds/blocks/gravel_run_1.ogg": [
+"fs:411206"
+],
+"base/sounds/blocks/gravel_run_2.ogg": [
+"fs:98491"
+],
+"base/sounds/blocks/gravel_run_3.ogg": [
+"fs:411206"
+],
+"base/sounds/blocks/gravel_run_4.ogg": [
+"fs:98491"
+],
+"base/sounds/blocks/gravel_run_5.ogg": [
+"fs:411206"
+],
+"base/sounds/blocks/gravel_run_6.ogg": [
+"fs:98491"
+],
+"base/sounds/blocks/gravel_step_1.ogg": [
+"fs:411206"
+],
+"base/sounds/blocks/gravel_step_2.ogg": [
+"fs:98491"
+],
+"base/sounds/blocks/gravel_step_3.ogg": [
+"fs:411206"
+],
+"base/sounds/blocks/gravel_step_4.ogg": [
+"fs:98491"
+],
+"base/sounds/blocks/gravel_step_5.ogg": [
+"fs:411206"
+],
+"base/sounds/blocks/gravel_step_6.ogg": [
+"fs:98491"
+],
+"base/sounds/blocks/leaves_break_1.ogg": [
+"fs:17125",
+"fs:354103",
+"fs:874461"
+],
+"base/sounds/blocks/leaves_break_2.ogg": [
+"fs:354103",
+"fs:540278",
+"fs:874461"
+],
+"base/sounds/blocks/leaves_break_3.ogg": [
+"fs:17125",
+"fs:354103",
+"fs:874461"
+],
+"base/sounds/blocks/leaves_break_4.ogg": [
+"fs:354103",
+"fs:540278",
+"fs:874461"
+],
+"base/sounds/blocks/leaves_hit_1.ogg": [
+"fs:874461"
+],
+"base/sounds/blocks/leaves_hit_2.ogg": [
+"fs:874461"
+],
+"base/sounds/blocks/leaves_hit_3.ogg": [
+"fs:874461"
+],
+"base/sounds/blocks/leaves_hit_4.ogg": [
+"fs:874461"
+],
+"base/sounds/blocks/leaves_hit_5.ogg": [
+"fs:874461"
+],
+"base/sounds/blocks/leaves_hit_6.ogg": [
+"fs:874461"
+],
+"base/sounds/blocks/leaves_land_1.ogg": [
+"fs:274833",
+"fs:420390"
+],
+"base/sounds/blocks/leaves_land_2.ogg": [
+"fs:274833",
+"fs:420390"
+],
+"base/sounds/blocks/leaves_land_3.ogg": [
+"fs:274833",
+"fs:420390"
+],
+"base/sounds/blocks/leaves_land_4.ogg": [
+"fs:274833",
+"fs:420390"
+],
+"base/sounds/blocks/leaves_place_1.ogg": [
+"fs:420390",
+"fs:874461"
+],
+"base/sounds/blocks/leaves_place_2.ogg": [
+"fs:420390",
+"fs:874461"
+],
+"base/sounds/blocks/leaves_place_3.ogg": [
+"fs:420390",
+"fs:874461"
+],
+"base/sounds/blocks/leaves_place_4.ogg": [
+"fs:420390",
+"fs:874461"
+],
+"base/sounds/blocks/leaves_run_1.ogg": [
+"fs:274833"
+],
+"base/sounds/blocks/leaves_run_2.ogg": [
+"fs:420390"
+],
+"base/sounds/blocks/leaves_run_3.ogg": [
+"fs:274833"
+],
+"base/sounds/blocks/leaves_run_4.ogg": [
+"fs:420390"
+],
+"base/sounds/blocks/leaves_run_5.ogg": [
+"fs:274833"
+],
+"base/sounds/blocks/leaves_run_6.ogg": [
+"fs:420390"
+],
+"base/sounds/blocks/leaves_step_1.ogg": [
+"fs:274833"
+],
+"base/sounds/blocks/leaves_step_2.ogg": [
+"fs:420390"
+],
+"base/sounds/blocks/leaves_step_3.ogg": [
+"fs:274833"
+],
+"base/sounds/blocks/leaves_step_4.ogg": [
+"fs:420390"
+],
+"base/sounds/blocks/leaves_step_5.ogg": [
+"fs:274833"
+],
+"base/sounds/blocks/leaves_step_6.ogg": [
+"fs:420390"
+],
+"base/sounds/blocks/moss_break_1.ogg": [
+"fs:364697",
+"fs:384361",
+"fs:444485"
+],
+"base/sounds/blocks/moss_break_2.ogg": [
+"fs:364697",
+"fs:384361",
+"fs:444485"
+],
+"base/sounds/blocks/moss_break_3.ogg": [
+"fs:364697",
+"fs:384361",
+"fs:444485"
+],
+"base/sounds/blocks/moss_break_4.ogg": [
+"fs:364697",
+"fs:384361",
+"fs:444485"
+],
+"base/sounds/blocks/moss_hit_1.ogg": [
+"fs:364697",
+"fs:384362"
+],
+"base/sounds/blocks/moss_hit_2.ogg": [
+"fs:364697",
+"fs:384362"
+],
+"base/sounds/blocks/moss_hit_3.ogg": [
+"fs:364697",
+"fs:384362"
+],
+"base/sounds/blocks/moss_hit_4.ogg": [
+"fs:364697",
+"fs:384362"
+],
+"base/sounds/blocks/moss_hit_5.ogg": [
+"fs:364697",
+"fs:384362"
+],
+"base/sounds/blocks/moss_hit_6.ogg": [
+"fs:364697",
+"fs:384362"
+],
+"base/sounds/blocks/moss_land_1.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_land_2.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_land_3.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_land_4.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_place_1.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_place_2.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_place_3.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_place_4.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_run_1.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_run_2.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_run_3.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_run_4.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_run_5.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_run_6.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_step_1.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_step_2.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_step_3.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_step_4.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_step_5.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/moss_step_6.ogg": [
+"fs:206030",
+"fs:554592"
+],
+"base/sounds/blocks/mud_break_1.ogg": [
+"fs:384361",
+"fs:516643",
+"fs:560953"
+],
+"base/sounds/blocks/mud_break_2.ogg": [
+"fs:384361",
+"fs:516643",
+"fs:560953"
+],
+"base/sounds/blocks/mud_break_3.ogg": [
+"fs:384361",
+"fs:516643",
+"fs:560953"
+],
+"base/sounds/blocks/mud_break_4.ogg": [
+"fs:384361",
+"fs:516643",
+"fs:560953"
+],
+"base/sounds/blocks/mud_hit_1.ogg": [
+"fs:560953"
+],
+"base/sounds/blocks/mud_hit_2.ogg": [
+"fs:560953"
+],
+"base/sounds/blocks/mud_hit_3.ogg": [
+"fs:560953"
+],
+"base/sounds/blocks/mud_hit_4.ogg": [
+"fs:560953"
+],
+"base/sounds/blocks/mud_hit_5.ogg": [
+"fs:560953"
+],
+"base/sounds/blocks/mud_hit_6.ogg": [
+"fs:560953"
+],
+"base/sounds/blocks/mud_land_1.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_land_2.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_land_3.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_land_4.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_place_1.ogg": [
+"fs:445109",
+"fs:548384"
+],
+"base/sounds/blocks/mud_place_2.ogg": [
+"fs:445117",
+"fs:548384"
+],
+"base/sounds/blocks/mud_place_3.ogg": [
+"fs:445109",
+"fs:548384"
+],
+"base/sounds/blocks/mud_place_4.ogg": [
+"fs:445117",
+"fs:548384"
+],
+"base/sounds/blocks/mud_run_1.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_run_2.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_run_3.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_run_4.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_run_5.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_run_6.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_step_1.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_step_2.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_step_3.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_step_4.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_step_5.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/mud_step_6.ogg": [
+"fs:548384"
+],
+"base/sounds/blocks/sand_break_1.ogg": [
+"fs:326301",
+"fs:651294"
+],
+"base/sounds/blocks/sand_break_2.ogg": [
+"fs:326301",
+"fs:651294"
+],
+"base/sounds/blocks/sand_break_3.ogg": [
+"fs:326301",
+"fs:651294"
+],
+"base/sounds/blocks/sand_break_4.ogg": [
+"fs:326301",
+"fs:651294"
+],
+"base/sounds/blocks/sand_hit_1.ogg": [
+"fs:651294"
+],
+"base/sounds/blocks/sand_hit_2.ogg": [
+"fs:651294"
+],
+"base/sounds/blocks/sand_hit_3.ogg": [
+"fs:651294"
+],
+"base/sounds/blocks/sand_hit_4.ogg": [
+"fs:651294"
+],
+"base/sounds/blocks/sand_hit_5.ogg": [
+"fs:651294"
+],
+"base/sounds/blocks/sand_hit_6.ogg": [
+"fs:651294"
+],
+"base/sounds/blocks/sand_land_1.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_land_2.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_land_3.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_land_4.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_place_1.ogg": [
+"fs:515087",
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/sand_place_2.ogg": [
+"fs:515087",
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/sand_place_3.ogg": [
+"fs:515087",
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/sand_place_4.ogg": [
+"fs:515087",
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/sand_run_1.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_run_2.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_run_3.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_run_4.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_run_5.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_run_6.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_step_1.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_step_2.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_step_3.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_step_4.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_step_5.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/sand_step_6.ogg": [
+"fs:244590"
+],
+"base/sounds/blocks/snow_break_1.ogg": [
+"fs:167080",
+"fs:201888",
+"fs:613849"
+],
+"base/sounds/blocks/snow_break_2.ogg": [
+"fs:167080",
+"fs:201888",
+"fs:613849"
+],
+"base/sounds/blocks/snow_break_3.ogg": [
+"fs:167080",
+"fs:201888",
+"fs:613849"
+],
+"base/sounds/blocks/snow_break_4.ogg": [
+"fs:167080",
+"fs:201888",
+"fs:613849"
+],
+"base/sounds/blocks/snow_hit_1.ogg": [
+"fs:506875"
+],
+"base/sounds/blocks/snow_hit_2.ogg": [
+"fs:506875"
+],
+"base/sounds/blocks/snow_hit_3.ogg": [
+"fs:506875"
+],
+"base/sounds/blocks/snow_hit_4.ogg": [
+"fs:506875"
+],
+"base/sounds/blocks/snow_hit_5.ogg": [
+"fs:506875"
+],
+"base/sounds/blocks/snow_hit_6.ogg": [
+"fs:506875"
+],
+"base/sounds/blocks/snow_land_1.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_land_2.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_land_3.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_land_4.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_place_1.ogg": [
+"fs:167080",
+"fs:613849"
+],
+"base/sounds/blocks/snow_place_2.ogg": [
+"fs:167080",
+"fs:613849"
+],
+"base/sounds/blocks/snow_place_3.ogg": [
+"fs:167080",
+"fs:613849"
+],
+"base/sounds/blocks/snow_place_4.ogg": [
+"fs:167080",
+"fs:613849"
+],
+"base/sounds/blocks/snow_run_1.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_run_2.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_run_3.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_run_4.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_run_5.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_run_6.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_step_1.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_step_2.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_step_3.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_step_4.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_step_5.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/snow_step_6.ogg": [
+"fs:261615"
+],
+"base/sounds/blocks/soil_break_1.ogg": [
+"fs:210867",
+"fs:353907",
+"fs:384361",
+"fs:560957"
+],
+"base/sounds/blocks/soil_break_2.ogg": [
+"fs:210867",
+"fs:353907",
+"fs:384361",
+"fs:560957"
+],
+"base/sounds/blocks/soil_break_3.ogg": [
+"fs:210867",
+"fs:353907",
+"fs:384361",
+"fs:560957"
+],
+"base/sounds/blocks/soil_break_4.ogg": [
+"fs:210867",
+"fs:353907",
+"fs:384361",
+"fs:560957"
+],
+"base/sounds/blocks/soil_hit_1.ogg": [
+"fs:384362",
+"fs:560957"
+],
+"base/sounds/blocks/soil_hit_2.ogg": [
+"fs:384362",
+"fs:560957"
+],
+"base/sounds/blocks/soil_hit_3.ogg": [
+"fs:384362",
+"fs:560957"
+],
+"base/sounds/blocks/soil_hit_4.ogg": [
+"fs:384362",
+"fs:560957"
+],
+"base/sounds/blocks/soil_hit_5.ogg": [
+"fs:384362",
+"fs:560957"
+],
+"base/sounds/blocks/soil_hit_6.ogg": [
+"fs:384362",
+"fs:560957"
+],
+"base/sounds/blocks/soil_land_1.ogg": [
+"fs:688594",
+"fs:688596"
+],
+"base/sounds/blocks/soil_land_2.ogg": [
+"fs:688594",
+"fs:688596"
+],
+"base/sounds/blocks/soil_land_3.ogg": [
+"fs:688596"
+],
+"base/sounds/blocks/soil_land_4.ogg": [
+"fs:688594",
+"fs:688596"
+],
+"base/sounds/blocks/soil_place_1.ogg": [
+"fs:264469",
+"fs:384361"
+],
+"base/sounds/blocks/soil_place_2.ogg": [
+"fs:264469",
+"fs:384361"
+],
+"base/sounds/blocks/soil_place_3.ogg": [
+"fs:264469",
+"fs:384361"
+],
+"base/sounds/blocks/soil_place_4.ogg": [
+"fs:264469",
+"fs:384361"
+],
+"base/sounds/blocks/soil_run_1.ogg": [
+"fs:688594"
+],
+"base/sounds/blocks/soil_run_2.ogg": [
+"fs:688596"
+],
+"base/sounds/blocks/soil_run_3.ogg": [
+"fs:688596"
+],
+"base/sounds/blocks/soil_run_4.ogg": [
+"fs:688594"
+],
+"base/sounds/blocks/soil_run_5.ogg": [
+"fs:688596"
+],
+"base/sounds/blocks/soil_run_6.ogg": [
+"fs:688596"
+],
+"base/sounds/blocks/soil_step_1.ogg": [
+"fs:688594"
+],
+"base/sounds/blocks/soil_step_2.ogg": [
+"fs:688596"
+],
+"base/sounds/blocks/soil_step_3.ogg": [
+"fs:688596"
+],
+"base/sounds/blocks/soil_step_4.ogg": [
+"fs:688594"
+],
+"base/sounds/blocks/soil_step_5.ogg": [
+"fs:688596"
+],
+"base/sounds/blocks/soil_step_6.ogg": [
+"fs:688596"
+],
+"base/sounds/blocks/stone_break_1.ogg": [
+"fs:184383",
+"fs:512243",
+"fs:554148",
+"fs:760567",
+"pack:rubberduck-breaking"
+],
+"base/sounds/blocks/stone_break_2.ogg": [
+"fs:184383",
+"fs:512243",
+"fs:554148",
+"fs:760567",
+"pack:rubberduck-breaking"
+],
+"base/sounds/blocks/stone_break_3.ogg": [
+"fs:184383",
+"fs:512243",
+"fs:554148",
+"fs:760567",
+"pack:rubberduck-breaking"
+],
+"base/sounds/blocks/stone_break_4.ogg": [
+"fs:184383",
+"fs:512243",
+"fs:554148",
+"fs:760567",
+"pack:rubberduck-breaking"
+],
+"base/sounds/blocks/stone_hit_1.ogg": [
+"fs:184383",
+"fs:554148",
+"fs:760567"
+],
+"base/sounds/blocks/stone_hit_2.ogg": [
+"fs:184383",
+"fs:554148",
+"fs:760567"
+],
+"base/sounds/blocks/stone_hit_3.ogg": [
+"fs:184383",
+"fs:554148",
+"fs:760567"
+],
+"base/sounds/blocks/stone_hit_4.ogg": [
+"fs:184383",
+"fs:554148",
+"fs:760567"
+],
+"base/sounds/blocks/stone_hit_5.ogg": [
+"fs:184383",
+"fs:554148",
+"fs:760567"
+],
+"base/sounds/blocks/stone_hit_6.ogg": [
+"fs:184383",
+"fs:554148",
+"fs:760567"
+],
+"base/sounds/blocks/stone_land_1.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_land_2.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_land_3.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_land_4.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_place_1.ogg": [
+"fs:429402",
+"fs:554148",
+"fs:669719"
+],
+"base/sounds/blocks/stone_place_2.ogg": [
+"fs:429402",
+"fs:554148",
+"fs:669719"
+],
+"base/sounds/blocks/stone_place_3.ogg": [
+"fs:429402",
+"fs:554148",
+"fs:669719"
+],
+"base/sounds/blocks/stone_place_4.ogg": [
+"fs:429402",
+"fs:554148",
+"fs:669719"
+],
+"base/sounds/blocks/stone_run_1.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_run_2.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_run_3.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_run_4.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_run_5.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_run_6.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_step_1.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_step_2.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_step_3.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_step_4.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_step_5.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/stone_step_6.ogg": [
+"pack:fantozzi-steps"
+],
+"base/sounds/blocks/water_break_1.ogg": [
+"fs:162759",
+"fs:583348"
+],
+"base/sounds/blocks/water_break_2.ogg": [
+"fs:162759",
+"fs:583348"
+],
+"base/sounds/blocks/water_break_3.ogg": [
+"fs:162759",
+"fs:583348"
+],
+"base/sounds/blocks/water_break_4.ogg": [
+"fs:162759",
+"fs:583348"
+],
+"base/sounds/blocks/water_hit_1.ogg": [
+"fs:390005"
+],
+"base/sounds/blocks/water_hit_2.ogg": [
+"fs:398032"
+],
+"base/sounds/blocks/water_hit_3.ogg": [
+"fs:321490"
+],
+"base/sounds/blocks/water_hit_4.ogg": [
+"fs:390005"
+],
+"base/sounds/blocks/water_hit_5.ogg": [
+"fs:398032"
+],
+"base/sounds/blocks/water_land_1.ogg": [
+"fs:583348",
+"fs:585744"
+],
+"base/sounds/blocks/water_land_2.ogg": [
+"fs:390005",
+"fs:529794"
+],
+"base/sounds/blocks/water_land_3.ogg": [
+"fs:583348",
+"fs:585744"
+],
+"base/sounds/blocks/water_land_4.ogg": [
+"fs:390005",
+"fs:529794"
+],
+"base/sounds/blocks/water_land_5.ogg": [
+"fs:583348",
+"fs:585744"
+],
+"base/sounds/blocks/water_place_1.ogg": [
+"fs:378317",
+"fs:390005"
+],
+"base/sounds/blocks/water_place_2.ogg": [
+"fs:378317",
+"fs:390005"
+],
+"base/sounds/blocks/water_place_3.ogg": [
+"fs:378317",
+"fs:390005"
+],
+"base/sounds/blocks/water_place_4.ogg": [
+"fs:378317",
+"fs:390005"
+],
+"base/sounds/blocks/water_run_1.ogg": [
+"fs:398032",
+"fs:861369"
+],
+"base/sounds/blocks/water_run_2.ogg": [
+"fs:398032",
+"fs:861369"
+],
+"base/sounds/blocks/water_run_3.ogg": [
+"fs:398032",
+"fs:861369"
+],
+"base/sounds/blocks/water_run_4.ogg": [
+"fs:398032",
+"fs:861369"
+],
+"base/sounds/blocks/water_run_5.ogg": [
+"fs:398032",
+"fs:861369"
+],
+"base/sounds/blocks/water_run_6.ogg": [
+"fs:398032",
+"fs:861369"
+],
+"base/sounds/blocks/water_step_1.ogg": [
+"fs:861369"
+],
+"base/sounds/blocks/water_step_2.ogg": [
+"fs:861369"
+],
+"base/sounds/blocks/water_step_3.ogg": [
+"fs:861369"
+],
+"base/sounds/blocks/water_step_4.ogg": [
+"fs:861369"
+],
+"base/sounds/blocks/water_step_5.ogg": [
+"fs:861369"
+],
+"base/sounds/blocks/water_step_6.ogg": [
+"fs:861369"
+],
+"base/sounds/blocks/wood_break_1.ogg": [
+"fs:164472",
+"fs:400653",
+"fs:478238",
+"fs:536736",
+"fs:753925",
+"pack:rubberduck-breaking"
+],
+"base/sounds/blocks/wood_break_2.ogg": [
+"fs:164472",
+"fs:177045",
+"fs:400653",
+"fs:478238",
+"fs:536736",
+"fs:753925"
+],
+"base/sounds/blocks/wood_break_3.ogg": [
+"fs:164472",
+"fs:400653",
+"fs:478238",
+"fs:536736",
+"fs:753925",
+"pack:rubberduck-breaking"
+],
+"base/sounds/blocks/wood_break_4.ogg": [
+"fs:164472",
+"fs:177045",
+"fs:400653",
+"fs:478238",
+"fs:536736",
+"fs:753925"
+],
+"base/sounds/blocks/wood_hit_1.ogg": [
+"fs:400653",
+"fs:536736",
+"fs:753925"
+],
+"base/sounds/blocks/wood_hit_2.ogg": [
+"fs:400653",
+"fs:536736",
+"fs:753925"
+],
+"base/sounds/blocks/wood_hit_3.ogg": [
+"fs:400653",
+"fs:536736",
+"fs:753925"
+],
+"base/sounds/blocks/wood_hit_4.ogg": [
+"fs:400653",
+"fs:536736",
+"fs:753925"
+],
+"base/sounds/blocks/wood_hit_5.ogg": [
+"fs:400653",
+"fs:536736",
+"fs:753925"
+],
+"base/sounds/blocks/wood_hit_6.ogg": [
+"fs:400653",
+"fs:536736",
+"fs:753925"
+],
+"base/sounds/blocks/wood_land_1.ogg": [
+"fs:459970",
+"fs:521589"
+],
+"base/sounds/blocks/wood_land_2.ogg": [
+"fs:459970",
+"fs:521589"
+],
+"base/sounds/blocks/wood_land_3.ogg": [
+"fs:459970",
+"fs:521589"
+],
+"base/sounds/blocks/wood_land_4.ogg": [
+"fs:459970",
+"fs:521589"
+],
+"base/sounds/blocks/wood_place_1.ogg": [
+"fs:174635",
+"fs:478238",
+"fs:540770"
+],
+"base/sounds/blocks/wood_place_2.ogg": [
+"fs:174635",
+"fs:478238",
+"fs:540770"
+],
+"base/sounds/blocks/wood_place_3.ogg": [
+"fs:174635",
+"fs:478238",
+"fs:540770"
+],
+"base/sounds/blocks/wood_place_4.ogg": [
+"fs:174635",
+"fs:478238",
+"fs:540770"
+],
+"base/sounds/blocks/wood_run_1.ogg": [
+"fs:459970"
+],
+"base/sounds/blocks/wood_run_2.ogg": [
+"fs:521589"
+],
+"base/sounds/blocks/wood_run_3.ogg": [
+"fs:459970"
+],
+"base/sounds/blocks/wood_run_4.ogg": [
+"fs:521589"
+],
+"base/sounds/blocks/wood_run_5.ogg": [
+"fs:459970"
+],
+"base/sounds/blocks/wood_run_6.ogg": [
+"fs:521589"
+],
+"base/sounds/blocks/wood_step_1.ogg": [
+"fs:459970"
+],
+"base/sounds/blocks/wood_step_2.ogg": [
+"fs:521589"
+],
+"base/sounds/blocks/wood_step_3.ogg": [
+"fs:459970"
+],
+"base/sounds/blocks/wood_step_4.ogg": [
+"fs:521589"
+],
+"base/sounds/blocks/wood_step_5.ogg": [
+"fs:459970"
+],
+"base/sounds/blocks/wood_step_6.ogg": [
+"fs:521589"
+],
+"base/sounds/burnt_1.ogg": [
+"fs:362976",
+"fs:387968",
+"fs:445109"
+],
+"base/sounds/burnt_2.ogg": [
+"fs:362976",
+"fs:387968",
+"fs:445109"
+],
+"base/sounds/burnt_3.ogg": [
+"fs:362976",
+"fs:387968",
+"fs:445109"
+],
+"base/sounds/cast_1.ogg": [
+"fs:464697",
+"pack:artisticdude-swishes"
+],
+"base/sounds/cast_2.ogg": [
+"fs:464697",
+"pack:artisticdude-swishes"
+],
+"base/sounds/cast_3.ogg": [
+"fs:464697",
+"pack:artisticdude-swishes"
+],
+"base/sounds/catch_1.ogg": [
+"fs:445109",
+"fs:583348",
+"fs:649003"
+],
+"base/sounds/catch_2.ogg": [
+"fs:445109",
+"fs:583348",
+"fs:649003"
+],
+"base/sounds/catch_3.ogg": [
+"fs:445109",
+"fs:583348",
+"fs:649003"
+],
+"base/sounds/cook_1.ogg": [
+"fs:201936",
+"fs:445109"
+],
+"base/sounds/cook_2.ogg": [
+"fs:201936",
+"fs:445109"
+],
+"base/sounds/cook_3.ogg": [
+"fs:201936",
+"fs:445109"
+],
+"base/sounds/cooked_1.ogg": [
+"fs:353124",
+"fs:528894",
+"pack:kenney-rpg"
+],
+"base/sounds/cooked_2.ogg": [
+"fs:353124",
+"fs:528894",
+"pack:kenney-rpg"
+],
+"base/sounds/cooked_3.ogg": [
+"fs:353124",
+"fs:528894",
+"pack:kenney-rpg"
+],
+"base/sounds/craft_1.ogg": [
+"fs:174635",
+"fs:478238",
+"fs:540770",
+"pack:kenney-rpg"
+],
+"base/sounds/craft_2.ogg": [
+"fs:174635",
+"fs:478238",
+"fs:540770",
+"pack:kenney-rpg"
+],
+"base/sounds/craft_3.ogg": [
+"fs:174635",
+"fs:478238",
+"fs:540770",
+"pack:kenney-rpg"
+],
+"base/sounds/craft_4.ogg": [
+"fs:174635",
+"fs:478238",
+"fs:540770",
+"pack:kenney-rpg"
+],
+"base/sounds/craft_5.ogg": [
+"fs:174635",
+"fs:478238",
+"fs:540770",
+"pack:kenney-rpg"
+],
+"base/sounds/curtain_1.ogg": [
+"fs:51137"
+],
+"base/sounds/curtain_2.ogg": [
+"fs:344363"
+],
+"base/sounds/curtain_3.ogg": [
+"fs:51138"
+],
+"base/sounds/discovery_1.ogg": [
+"fs:536550"
+],
+"base/sounds/discovery_2.ogg": [
+"fs:536550"
+],
+"base/sounds/discovery_3.ogg": [
+"fs:536550"
+],
+"base/sounds/door_1.ogg": [
+"fs:126041",
+"fs:168650",
+"pack:kenney-rpg"
+],
+"base/sounds/door_2.ogg": [
+"fs:126041",
+"fs:339184",
+"pack:kenney-rpg"
+],
+"base/sounds/door_3.ogg": [
+"fs:126041",
+"fs:168650",
+"pack:kenney-rpg"
+],
+"base/sounds/drink_1.ogg": [
+"fs:56270"
+],
+"base/sounds/drink_2.ogg": [
+"fs:194808"
+],
+"base/sounds/drink_3.ogg": [
+"fs:271456"
+],
+"base/sounds/drink_4.ogg": [
+"fs:56270"
+],
+"base/sounds/eat_1.ogg": [
+"fs:199923",
+"fs:250106",
+"fs:275015",
+"fs:548367",
+"fs:79240"
+],
+"base/sounds/eat_2.ogg": [
+"fs:199923",
+"fs:250106",
+"fs:275015",
+"fs:548367",
+"fs:79240"
+],
+"base/sounds/eat_3.ogg": [
+"fs:199923",
+"fs:250106",
+"fs:275015",
+"fs:548367",
+"fs:79240"
+],
+"base/sounds/eat_4.ogg": [
+"fs:199923",
+"fs:250106",
+"fs:275015",
+"fs:548367",
+"fs:79240"
+],
+"base/sounds/eat_5.ogg": [
+"fs:199923",
+"fs:250106",
+"fs:275015",
+"fs:548367",
+"fs:79240"
+],
+"base/sounds/find_1.ogg": [
+"fs:536550",
+"pack:rubberduck-rpg"
+],
+"base/sounds/find_2.ogg": [
+"fs:536550",
+"pack:rubberduck-rpg"
+],
+"base/sounds/find_3.ogg": [
+"fs:536550",
+"pack:rubberduck-rpg"
+],
+"base/sounds/fire_catch_1.ogg": [
+"fs:186374",
+"fs:260555",
+"fs:354103"
+],
+"base/sounds/fire_catch_2.ogg": [
+"fs:186374",
+"fs:260554",
+"fs:354103"
+],
+"base/sounds/fire_catch_3.ogg": [
+"fs:186374",
+"fs:260555",
+"fs:354103"
+],
+"base/sounds/fired_1.ogg": [
+"fs:210867",
+"fs:392883",
+"fs:394795"
+],
+"base/sounds/fired_2.ogg": [
+"fs:210867",
+"fs:392883",
+"fs:394795"
+],
+"base/sounds/gate_1.ogg": [
+"fs:126041",
+"fs:540770",
+"fs:861827",
+"pack:kenney-rpg"
+],
+"base/sounds/gate_2.ogg": [
+"fs:126041",
+"fs:540770",
+"fs:861827",
+"pack:kenney-rpg"
+],
+"base/sounds/gate_3.ogg": [
+"fs:126041",
+"fs:540770",
+"fs:861827",
+"pack:kenney-rpg"
+],
+"base/sounds/hatch_1.ogg": [
+"fs:326460",
+"fs:372877"
+],
+"base/sounds/hatch_2.ogg": [
+"fs:326460",
+"fs:372877"
+],
+"base/sounds/hatch_3.ogg": [
+"fs:326460",
+"fs:372877"
+],
+"base/sounds/light_1.ogg": [
+"fs:186374",
+"fs:538024",
+"fs:764961"
+],
+"base/sounds/light_2.ogg": [
+"fs:186374",
+"fs:538024",
+"fs:764961"
+],
+"base/sounds/light_3.ogg": [
+"fs:186374",
+"fs:538024",
+"fs:764961"
+],
+"base/sounds/lock_1.ogg": [
+"fs:342702",
+"fs:342712"
+],
+"base/sounds/lock_2.ogg": [
+"fs:342707",
+"fs:342712"
+],
+"base/sounds/lock_3.ogg": [
+"fs:342712",
+"fs:536414"
+],
+"base/sounds/machine_1.ogg": [
+"fs:347149",
+"fs:530486",
+"pack:rubberduck-metalwood"
+],
+"base/sounds/machine_2.ogg": [
+"fs:347149",
+"fs:530486",
+"pack:rubberduck-metalwood"
+],
+"base/sounds/machine_3.ogg": [
+"fs:347149",
+"fs:530486",
+"pack:rubberduck-metalwood"
+],
+"base/sounds/materials/brick_break_1.ogg": [
+"fs:429402",
+"fs:567250",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/brick_break_2.ogg": [
+"fs:429402",
+"fs:567249",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/brick_break_3.ogg": [
+"fs:429402",
+"fs:567251",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/brick_break_4.ogg": [
+"fs:429402",
+"fs:567250",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/brick_place_1.ogg": [
+"fs:429402",
+"fs:530988",
+"fs:669719"
+],
+"base/sounds/materials/brick_place_2.ogg": [
+"fs:429402",
+"fs:530988",
+"fs:669719"
+],
+"base/sounds/materials/brick_place_3.ogg": [
+"fs:429402",
+"fs:530988",
+"fs:669719"
+],
+"base/sounds/materials/brick_place_4.ogg": [
+"fs:429402",
+"fs:530988",
+"fs:669719"
+],
+"base/sounds/materials/brick_step_1.ogg": [
+"fs:521590"
+],
+"base/sounds/materials/brick_step_2.ogg": [
+"fs:521590"
+],
+"base/sounds/materials/brick_step_3.ogg": [
+"fs:521590"
+],
+"base/sounds/materials/brick_step_4.ogg": [
+"fs:521590"
+],
+"base/sounds/materials/brick_step_5.ogg": [
+"fs:521590"
+],
+"base/sounds/materials/cobble_break_1.ogg": [
+"fs:184383",
+"fs:554148",
+"fs:760567",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/cobble_break_2.ogg": [
+"fs:184383",
+"fs:554148",
+"fs:760567",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/cobble_break_3.ogg": [
+"fs:184383",
+"fs:554148",
+"fs:760567",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/cobble_break_4.ogg": [
+"fs:184383",
+"fs:554148",
+"fs:760567",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/cobble_place_1.ogg": [
+"fs:669719",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/cobble_place_2.ogg": [
+"fs:669719",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/cobble_place_3.ogg": [
+"fs:669719",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/cobble_place_4.ogg": [
+"fs:669719",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/cobble_step_1.ogg": [
+"fs:554148",
+"pack:fantozzi-steps"
+],
+"base/sounds/materials/cobble_step_2.ogg": [
+"fs:554148",
+"pack:fantozzi-steps"
+],
+"base/sounds/materials/cobble_step_3.ogg": [
+"fs:554148",
+"pack:fantozzi-steps"
+],
+"base/sounds/materials/cobble_step_4.ogg": [
+"fs:554148",
+"pack:fantozzi-steps"
+],
+"base/sounds/materials/cobble_step_5.ogg": [
+"fs:554148",
+"pack:fantozzi-steps"
+],
+"base/sounds/materials/daub_break_1.ogg": [
+"fs:210867",
+"fs:384361",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/daub_break_2.ogg": [
+"fs:210867",
+"fs:384361",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/daub_break_3.ogg": [
+"fs:210867",
+"fs:384361",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/daub_break_4.ogg": [
+"fs:210867",
+"fs:384361",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/daub_place_1.ogg": [
+"fs:445109",
+"fs:548384"
+],
+"base/sounds/materials/daub_place_2.ogg": [
+"fs:445118",
+"fs:548384"
+],
+"base/sounds/materials/daub_place_3.ogg": [
+"fs:445109",
+"fs:548384"
+],
+"base/sounds/materials/daub_place_4.ogg": [
+"fs:445118",
+"fs:548384"
+],
+"base/sounds/materials/daub_step_1.ogg": [
+"fs:264469"
+],
+"base/sounds/materials/daub_step_2.ogg": [
+"fs:264469"
+],
+"base/sounds/materials/daub_step_3.ogg": [
+"fs:264469"
+],
+"base/sounds/materials/daub_step_4.ogg": [
+"fs:264469"
+],
+"base/sounds/materials/daub_step_5.ogg": [
+"fs:264469"
+],
+"base/sounds/materials/hide_break_1.ogg": [
+"fs:507756",
+"fs:701647"
+],
+"base/sounds/materials/hide_break_2.ogg": [
+"fs:221680",
+"fs:701647"
+],
+"base/sounds/materials/hide_break_3.ogg": [
+"fs:701647",
+"fs:93346"
+],
+"base/sounds/materials/hide_break_4.ogg": [
+"fs:507756",
+"fs:701647"
+],
+"base/sounds/materials/hide_place_1.ogg": [
+"fs:701647",
+"fs:97167"
+],
+"base/sounds/materials/hide_place_2.ogg": [
+"fs:701647",
+"fs:97167"
+],
+"base/sounds/materials/hide_place_3.ogg": [
+"fs:701647",
+"fs:97167"
+],
+"base/sounds/materials/hide_place_4.ogg": [
+"fs:701647",
+"fs:97167"
+],
+"base/sounds/materials/hide_step_1.ogg": [
+"fs:97167"
+],
+"base/sounds/materials/hide_step_2.ogg": [
+"fs:97167"
+],
+"base/sounds/materials/hide_step_3.ogg": [
+"fs:97167"
+],
+"base/sounds/materials/hide_step_4.ogg": [
+"fs:97167"
+],
+"base/sounds/materials/hide_step_5.ogg": [
+"fs:97167"
+],
+"base/sounds/materials/rocker_place_1.ogg": [
+"fs:276473",
+"fs:540770",
+"fs:566685"
+],
+"base/sounds/materials/rocker_place_2.ogg": [
+"fs:276473",
+"fs:540770",
+"fs:566685"
+],
+"base/sounds/materials/rocker_place_3.ogg": [
+"fs:276473",
+"fs:540770",
+"fs:566685"
+],
+"base/sounds/materials/shingle_break_1.ogg": [
+"fs:400653",
+"fs:478238",
+"fs:734610"
+],
+"base/sounds/materials/shingle_break_2.ogg": [
+"fs:400653",
+"fs:478238",
+"fs:734610"
+],
+"base/sounds/materials/shingle_break_3.ogg": [
+"fs:400653",
+"fs:478238",
+"fs:734610"
+],
+"base/sounds/materials/shingle_break_4.ogg": [
+"fs:400653",
+"fs:478238",
+"fs:734610"
+],
+"base/sounds/materials/shingle_place_1.ogg": [
+"fs:566685",
+"fs:708905"
+],
+"base/sounds/materials/shingle_place_2.ogg": [
+"fs:566685",
+"fs:708905"
+],
+"base/sounds/materials/shingle_place_3.ogg": [
+"fs:566685",
+"fs:708905"
+],
+"base/sounds/materials/shingle_place_4.ogg": [
+"fs:566685",
+"fs:708905"
+],
+"base/sounds/materials/shingle_step_1.ogg": [
+"fs:734610"
+],
+"base/sounds/materials/shingle_step_2.ogg": [
+"fs:708905"
+],
+"base/sounds/materials/shingle_step_3.ogg": [
+"fs:734610"
+],
+"base/sounds/materials/shingle_step_4.ogg": [
+"fs:708905"
+],
+"base/sounds/materials/shingle_step_5.ogg": [
+"fs:734610"
+],
+"base/sounds/materials/terracotta_break_1.ogg": [
+"fs:148036",
+"fs:399080"
+],
+"base/sounds/materials/terracotta_break_2.ogg": [
+"fs:338018",
+"fs:399080"
+],
+"base/sounds/materials/terracotta_break_3.ogg": [
+"fs:148036",
+"fs:399080"
+],
+"base/sounds/materials/terracotta_break_4.ogg": [
+"fs:338018",
+"fs:399080"
+],
+"base/sounds/materials/terracotta_place_1.ogg": [
+"fs:528894",
+"fs:568757"
+],
+"base/sounds/materials/terracotta_place_2.ogg": [
+"fs:528894",
+"fs:568757"
+],
+"base/sounds/materials/terracotta_place_3.ogg": [
+"fs:528894",
+"fs:568757"
+],
+"base/sounds/materials/terracotta_place_4.ogg": [
+"fs:528894",
+"fs:568757"
+],
+"base/sounds/materials/terracotta_step_1.ogg": [
+"fs:272123"
+],
+"base/sounds/materials/terracotta_step_2.ogg": [
+"fs:272123"
+],
+"base/sounds/materials/terracotta_step_3.ogg": [
+"fs:272123"
+],
+"base/sounds/materials/terracotta_step_4.ogg": [
+"fs:272123"
+],
+"base/sounds/materials/terracotta_step_5.ogg": [
+"fs:272123"
+],
+"base/sounds/materials/thatch_break_1.ogg": [
+"fs:354103",
+"fs:420390",
+"fs:444005"
+],
+"base/sounds/materials/thatch_break_2.ogg": [
+"fs:354103",
+"fs:420390",
+"fs:444005"
+],
+"base/sounds/materials/thatch_break_3.ogg": [
+"fs:354103",
+"fs:420390",
+"fs:444005"
+],
+"base/sounds/materials/thatch_break_4.ogg": [
+"fs:354103",
+"fs:420390",
+"fs:444005"
+],
+"base/sounds/materials/thatch_place_1.ogg": [
+"fs:420390",
+"fs:444485"
+],
+"base/sounds/materials/thatch_place_2.ogg": [
+"fs:420390",
+"fs:444485"
+],
+"base/sounds/materials/thatch_place_3.ogg": [
+"fs:420390",
+"fs:444485"
+],
+"base/sounds/materials/thatch_place_4.ogg": [
+"fs:420390",
+"fs:444485"
+],
+"base/sounds/materials/thatch_step_1.ogg": [
+"fs:444485"
+],
+"base/sounds/materials/thatch_step_2.ogg": [
+"fs:444485"
+],
+"base/sounds/materials/thatch_step_3.ogg": [
+"fs:444485"
+],
+"base/sounds/materials/thatch_step_4.ogg": [
+"fs:444485"
+],
+"base/sounds/materials/thatch_step_5.ogg": [
+"fs:444485"
+],
+"base/sounds/materials/timber_break_1.ogg": [
+"fs:249158",
+"fs:478238",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/timber_break_2.ogg": [
+"fs:249158",
+"fs:478238",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/timber_break_3.ogg": [
+"fs:249158",
+"fs:478238",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/timber_break_4.ogg": [
+"fs:249158",
+"fs:478238",
+"pack:rubberduck-breaking"
+],
+"base/sounds/materials/timber_place_1.ogg": [
+"fs:540770",
+"pack:rubberduck-metalwood"
+],
+"base/sounds/materials/timber_place_2.ogg": [
+"fs:540770",
+"pack:rubberduck-metalwood"
+],
+"base/sounds/materials/timber_place_3.ogg": [
+"fs:540770",
+"pack:rubberduck-metalwood"
+],
+"base/sounds/materials/timber_place_4.ogg": [
+"fs:540770",
+"pack:rubberduck-metalwood"
+],
+"base/sounds/materials/timber_step_1.ogg": [
+"fs:459970",
+"fs:502507"
+],
+"base/sounds/materials/timber_step_2.ogg": [
+"fs:459970",
+"fs:502507"
+],
+"base/sounds/materials/timber_step_3.ogg": [
+"fs:459970",
+"fs:502507"
+],
+"base/sounds/materials/timber_step_4.ogg": [
+"fs:459970",
+"fs:502507"
+],
+"base/sounds/materials/timber_step_5.ogg": [
+"fs:459970",
+"fs:502507"
+],
+"base/sounds/materials/wattle_break_1.ogg": [
+"fs:164472",
+"fs:354103",
+"fs:444007"
+],
+"base/sounds/materials/wattle_break_2.ogg": [
+"fs:164472",
+"fs:354103",
+"fs:444007"
+],
+"base/sounds/materials/wattle_break_3.ogg": [
+"fs:164472",
+"fs:354103",
+"fs:444007"
+],
+"base/sounds/materials/wattle_break_4.ogg": [
+"fs:164472",
+"fs:354103",
+"fs:444007"
+],
+"base/sounds/materials/wattle_place_1.ogg": [
+"fs:288942",
+"fs:354103",
+"fs:478238"
+],
+"base/sounds/materials/wattle_place_2.ogg": [
+"fs:288942",
+"fs:354103",
+"fs:478238"
+],
+"base/sounds/materials/wattle_place_3.ogg": [
+"fs:288942",
+"fs:354103",
+"fs:478238"
+],
+"base/sounds/materials/wattle_place_4.ogg": [
+"fs:288942",
+"fs:354103",
+"fs:478238"
+],
+"base/sounds/materials/wattle_step_1.ogg": [
+"fs:276473",
+"fs:354103"
+],
+"base/sounds/materials/wattle_step_2.ogg": [
+"fs:276473",
+"fs:354103"
+],
+"base/sounds/materials/wattle_step_3.ogg": [
+"fs:276473",
+"fs:354103"
+],
+"base/sounds/materials/wattle_step_4.ogg": [
+"fs:276473",
+"fs:354103"
+],
+"base/sounds/materials/wattle_step_5.ogg": [
+"fs:276473",
+"fs:354103"
+],
+"base/sounds/page_1.ogg": [
+"fs:397548",
+"fs:457767",
+"pack:kenney-rpg"
+],
+"base/sounds/page_2.ogg": [
+"fs:397548",
+"fs:457767",
+"pack:kenney-rpg"
+],
+"base/sounds/page_3.ogg": [
+"fs:397548",
+"fs:457767",
+"pack:kenney-rpg"
+],
+"base/sounds/page_4.ogg": [
+"fs:397548",
+"fs:457767",
+"pack:kenney-rpg"
+],
+"base/sounds/pickup_1.ogg": [
+"fs:202230",
+"pack:kenney-rpg"
+],
+"base/sounds/pickup_2.ogg": [
+"fs:202230",
+"pack:kenney-rpg"
+],
+"base/sounds/pickup_3.ogg": [
+"fs:202230",
+"pack:kenney-rpg"
+],
+"base/sounds/pickup_4.ogg": [
+"fs:202230",
+"pack:kenney-rpg"
+],
+"base/sounds/pickup_5.ogg": [
+"fs:202230",
+"pack:kenney-rpg"
+],
+"base/sounds/pickup_6.ogg": [
+"fs:202230",
+"pack:kenney-rpg"
+],
+"base/sounds/player/armour_hide_1.ogg": [
+"fs:331719",
+"fs:97167",
+"pack:kenney-rpg"
+],
+"base/sounds/player/armour_hide_2.ogg": [
+"fs:331719",
+"fs:97167",
+"pack:kenney-rpg"
+],
+"base/sounds/player/armour_hide_3.ogg": [
+"fs:331719",
+"fs:97167",
+"pack:kenney-rpg"
+],
+"base/sounds/player/armour_hide_4.ogg": [
+"fs:331719",
+"fs:97167",
+"pack:kenney-rpg"
+],
+"base/sounds/player/armour_metal_1.ogg": [
+"fs:384894",
+"fs:97167",
+"pack:kenney-rpg",
+"pack:rubberduck-rpg"
+],
+"base/sounds/player/armour_metal_2.ogg": [
+"fs:384902",
+"fs:97167",
+"pack:kenney-rpg",
+"pack:rubberduck-rpg"
+],
+"base/sounds/player/armour_metal_3.ogg": [
+"fs:384894",
+"fs:97167",
+"pack:kenney-rpg",
+"pack:rubberduck-rpg"
+],
+"base/sounds/player/armour_metal_4.ogg": [
+"fs:384902",
+"fs:97167",
+"pack:kenney-rpg",
+"pack:rubberduck-rpg"
+],
+"base/sounds/player/died_1.ogg": [
+"fs:146769",
+"fs:271370",
+"fs:325270",
+"fs:879272"
+],
+"base/sounds/player/died_2.ogg": [
+"fs:146769",
+"fs:271370",
+"fs:325269",
+"fs:879272"
+],
+"base/sounds/player/equip_bow_1.ogg": [
+"fs:490556",
+"fs:542517",
+"fs:66396"
+],
+"base/sounds/player/equip_bow_2.ogg": [
+"fs:490556",
+"fs:542517",
+"fs:66396"
+],
+"base/sounds/player/equip_bow_3.ogg": [
+"fs:490556",
+"fs:542517",
+"fs:66396"
+],
+"base/sounds/player/equip_dagger_1.ogg": [
+"fs:411741"
+],
+"base/sounds/player/equip_dagger_2.ogg": [
+"fs:504609"
+],
+"base/sounds/player/equip_dagger_3.ogg": [
+"fs:411741"
+],
+"base/sounds/player/equip_heavy_1.ogg": [
+"fs:66396",
+"fs:97167"
+],
+"base/sounds/player/equip_heavy_2.ogg": [
+"fs:66396",
+"fs:97167"
+],
+"base/sounds/player/equip_heavy_3.ogg": [
+"fs:66396",
+"fs:97167"
+],
+"base/sounds/player/equip_sword_1.ogg": [
+"fs:107589",
+"fs:97167"
+],
+"base/sounds/player/equip_sword_2.ogg": [
+"fs:581594",
+"fs:97167"
+],
+"base/sounds/player/equip_sword_3.ogg": [
+"fs:468695",
+"fs:97167"
+],
+"base/sounds/player/equip_wood_1.ogg": [
+"fs:66396",
+"fs:97167",
+"pack:kenney-rpg"
+],
+"base/sounds/player/equip_wood_2.ogg": [
+"fs:66396",
+"fs:97167",
+"pack:kenney-rpg"
+],
+"base/sounds/player/equip_wood_3.ogg": [
+"fs:66396",
+"fs:97167",
+"pack:kenney-rpg"
+],
+"base/sounds/player/fall_large_1.ogg": [
+"fs:210867",
+"fs:325270",
+"fs:504626"
+],
+"base/sounds/player/fall_large_2.ogg": [
+"fs:210867",
+"fs:325269",
+"fs:504626"
+],
+"base/sounds/player/fall_large_3.ogg": [
+"fs:210867",
+"fs:346694",
+"fs:504626"
+],
+"base/sounds/player/fall_large_4.ogg": [
+"fs:210867",
+"fs:346692",
+"fs:504626"
+],
+"base/sounds/player/fall_medium_1.ogg": [
+"fs:346694",
+"fs:384361",
+"fs:504626"
+],
+"base/sounds/player/fall_medium_2.ogg": [
+"fs:346692",
+"fs:384361",
+"fs:504626"
+],
+"base/sounds/player/fall_medium_3.ogg": [
+"fs:346693",
+"fs:384361",
+"fs:504626"
+],
+"base/sounds/player/fall_medium_4.ogg": [
+"fs:346695",
+"fs:384361",
+"fs:504626"
+],
+"base/sounds/player/fall_small_1.ogg": [
+"fs:384361",
+"fs:701647"
+],
+"base/sounds/player/fall_small_2.ogg": [
+"fs:384361",
+"fs:701647"
+],
+"base/sounds/player/fall_small_3.ogg": [
+"fs:384361",
+"fs:701647"
+],
+"base/sounds/player/fall_small_4.ogg": [
+"fs:384361",
+"fs:701647"
+],
+"base/sounds/player/heartbeat_1.ogg": [
+"fs:249716"
+],
+"base/sounds/player/heartbeat_2.ogg": [
+"fs:249716"
+],
+"base/sounds/player/jump_1.ogg": [
+"fs:624478",
+"pack:kenney-rpg"
+],
+"base/sounds/player/jump_2.ogg": [
+"fs:624478",
+"pack:kenney-rpg"
+],
+"base/sounds/player/jump_3.ogg": [
+"fs:624478",
+"pack:kenney-rpg"
+],
+"base/sounds/player/jump_4.ogg": [
+"fs:624478",
+"pack:kenney-rpg"
+],
+"base/sounds/player/land_hard_1.ogg": [
+"fs:172960",
+"fs:504626",
+"fs:97167"
+],
+"base/sounds/player/land_hard_2.ogg": [
+"fs:504626",
+"fs:646660",
+"fs:97167"
+],
+"base/sounds/player/land_hard_3.ogg": [
+"fs:504626",
+"fs:646661",
+"fs:97167"
+],
+"base/sounds/player/stow_1.ogg": [
+"fs:97167",
+"pack:kenney-rpg"
+],
+"base/sounds/player/stow_2.ogg": [
+"fs:97167",
+"pack:kenney-rpg"
+],
+"base/sounds/player/stow_3.ogg": [
+"fs:97167",
+"pack:kenney-rpg"
+],
+"base/sounds/player/tread_heavy_1.ogg": [
+"fs:564628"
+],
+"base/sounds/player/tread_heavy_2.ogg": [
+"fs:564628"
+],
+"base/sounds/player/tread_heavy_3.ogg": [
+"fs:564628"
+],
+"base/sounds/player/tread_heavy_4.ogg": [
+"fs:564628"
+],
+"base/sounds/player/tread_huge_1.ogg": [
+"fs:384361",
+"fs:504626"
+],
+"base/sounds/player/tread_huge_2.ogg": [
+"fs:384361",
+"fs:504626"
+],
+"base/sounds/player/tread_huge_3.ogg": [
+"fs:384361",
+"fs:504626"
+],
+"base/sounds/player/tread_huge_4.ogg": [
+"fs:384361",
+"fs:504626"
+],
+"base/sounds/pouch_1.ogg": [
+"fs:565700",
+"pack:kenney-rpg"
+],
+"base/sounds/pouch_2.ogg": [
+"fs:565700",
+"pack:kenney-rpg"
+],
+"base/sounds/pouch_3.ogg": [
+"fs:565700",
+"pack:kenney-rpg"
+],
+"base/sounds/pray_1.ogg": [
+"fs:271370",
+"fs:76888"
+],
+"base/sounds/pray_2.ogg": [
+"fs:271370",
+"fs:76888"
+],
+"base/sounds/quest_claim_1.ogg": [
+"fs:17502",
+"fs:443334",
+"fs:452379",
+"fs:565700"
+],
+"base/sounds/quest_claim_2.ogg": [
+"fs:17502",
+"fs:443334",
+"fs:452379",
+"fs:565700"
+],
+"base/sounds/quest_claim_3.ogg": [
+"fs:17502",
+"fs:443334",
+"fs:452379",
+"fs:565700"
+],
+"base/sounds/refuse_1.ogg": [
+"fs:268500"
+],
+"base/sounds/refuse_2.ogg": [
+"fs:268500"
+],
+"base/sounds/refuse_3.ogg": [
+"fs:268500"
+],
+"base/sounds/rocking_chair_1.ogg": [
+"fs:219677",
+"fs:276473"
+],
+"base/sounds/rocking_chair_2.ogg": [
+"fs:219677",
+"fs:276473"
+],
+"base/sounds/rocking_chair_3.ogg": [
+"fs:219677",
+"fs:276473"
+],
+"base/sounds/seat_wood_1.ogg": [
+"fs:201992",
+"fs:219677",
+"pack:kenney-rpg"
+],
+"base/sounds/seat_wood_2.ogg": [
+"fs:201992",
+"fs:219677",
+"pack:kenney-rpg"
+],
+"base/sounds/seat_wood_3.ogg": [
+"fs:201992",
+"fs:219677",
+"pack:kenney-rpg"
+],
+"base/sounds/shut_1.ogg": [
+"fs:126041",
+"fs:219499",
+"fs:266682",
+"pack:kenney-rpg"
+],
+"base/sounds/shut_2.ogg": [
+"fs:126041",
+"fs:219499",
+"fs:266682",
+"pack:kenney-rpg"
+],
+"base/sounds/shut_3.ogg": [
+"fs:126041",
+"fs:219499",
+"fs:266682",
+"pack:kenney-rpg"
+],
+"base/sounds/shutters_1.ogg": [
+"fs:278204",
+"fs:450381",
+"fs:540770"
+],
+"base/sounds/shutters_2.ogg": [
+"fs:278204",
+"fs:450381",
+"fs:540770"
+],
+"base/sounds/shutters_3.ogg": [
+"fs:278204",
+"fs:450381",
+"fs:540770"
+],
+"base/sounds/sleep_1.ogg": [
+"fs:320141",
+"fs:420390"
+],
+"base/sounds/sleep_2.ogg": [
+"fs:320143",
+"fs:420390"
+],
+"base/sounds/sleep_3.ogg": [
+"fs:320142",
+"fs:420390"
+],
+"base/sounds/sprinkle_1.ogg": [
+"fs:171935",
+"fs:326304"
+],
+"base/sounds/sprinkle_2.ogg": [
+"fs:171935",
+"fs:326301"
+],
+"base/sounds/sprinkle_3.ogg": [
+"fs:171935",
+"fs:326302"
+],
+"base/sounds/store_barrel_1.ogg": [
+"fs:174635",
+"fs:478238",
+"fs:66771"
+],
+"base/sounds/store_barrel_2.ogg": [
+"fs:174635",
+"fs:478238",
+"fs:66771"
+],
+"base/sounds/store_barrel_3.ogg": [
+"fs:174635",
+"fs:478238",
+"fs:66771"
+],
+"base/sounds/store_basket_1.ogg": [
+"fs:288938",
+"fs:288942"
+],
+"base/sounds/store_basket_2.ogg": [
+"fs:288938",
+"fs:288942"
+],
+"base/sounds/store_basket_3.ogg": [
+"fs:288938",
+"fs:288942"
+],
+"base/sounds/store_cupboard_1.ogg": [
+"fs:219484",
+"fs:219499",
+"fs:278204"
+],
+"base/sounds/store_cupboard_2.ogg": [
+"fs:219486",
+"fs:219499",
+"fs:278204"
+],
+"base/sounds/store_cupboard_3.ogg": [
+"fs:219484",
+"fs:219499",
+"fs:278204"
+],
+"base/sounds/store_jar_1.ogg": [
+"fs:389685",
+"fs:568757"
+],
+"base/sounds/store_jar_2.ogg": [
+"fs:434999",
+"fs:568757"
+],
+"base/sounds/store_jar_3.ogg": [
+"fs:389685",
+"fs:568757"
+],
+"base/sounds/store_open_1.ogg": [
+"fs:202092",
+"fs:271378",
+"fs:540770",
+"fs:771164"
+],
+"base/sounds/store_open_2.ogg": [
+"fs:202092",
+"fs:271378",
+"fs:540770",
+"fs:771164"
+],
+"base/sounds/store_open_3.ogg": [
+"fs:202092",
+"fs:271378",
+"fs:540770",
+"fs:771164"
+],
+"base/sounds/swim_1.ogg": [
+"fs:530158"
+],
+"base/sounds/swim_2.ogg": [
+"fs:530158"
+],
+"base/sounds/swim_3.ogg": [
+"fs:530158"
+],
+"base/sounds/swim_4.ogg": [
+"fs:530158"
+],
+"base/sounds/swim_5.ogg": [
+"fs:530158"
+],
+"base/sounds/swim_6.ogg": [
+"fs:530158"
+],
+"base/sounds/tend_1.ogg": [
+"fs:171935",
+"fs:414310",
+"fs:97167"
+],
+"base/sounds/tend_2.ogg": [
+"fs:171935",
+"fs:414310",
+"fs:97167"
+],
+"base/sounds/tend_3.ogg": [
+"fs:171935",
+"fs:414310",
+"fs:97167"
+],
+"base/sounds/tool_break_1.ogg": [
+"fs:403645",
+"fs:478238",
+"pack:rubberduck-rpg"
+],
+"base/sounds/tool_break_2.ogg": [
+"fs:403645",
+"fs:478238",
+"pack:rubberduck-rpg"
+],
+"base/sounds/tool_break_3.ogg": [
+"fs:403645",
+"fs:478238",
+"pack:rubberduck-rpg"
+],
+"base/sounds/tool_worn_1.ogg": [
+"fs:276473",
+"fs:574752"
+],
+"base/sounds/tool_worn_2.ogg": [
+"fs:276473",
+"fs:574752"
+],
+"base/sounds/tool_worn_3.ogg": [
+"fs:276473",
+"fs:574752"
+],
+"base/sounds/toss_1.ogg": [
+"fs:384361",
+"pack:artisticdude-swishes"
+],
+"base/sounds/toss_2.ogg": [
+"fs:384361",
+"pack:artisticdude-swishes"
+],
+"base/sounds/toss_3.ogg": [
+"fs:384361",
+"pack:artisticdude-swishes"
+],
+"base/sounds/tree/crash_large_1.ogg": [
+"fs:444007",
+"fs:494071",
+"fs:504626",
+"fs:540278",
+"fs:879272"
+],
+"base/sounds/tree/crash_large_2.ogg": [
+"fs:444007",
+"fs:504626",
+"fs:515313",
+"fs:540278",
+"fs:879272"
+],
+"base/sounds/tree/crash_large_3.ogg": [
+"fs:444007",
+"fs:494071",
+"fs:504626",
+"fs:540278",
+"fs:879272"
+],
+"base/sounds/tree/crash_medium_1.ogg": [
+"fs:354103",
+"fs:494071",
+"fs:504626",
+"fs:540278"
+],
+"base/sounds/tree/crash_medium_2.ogg": [
+"fs:139952",
+"fs:354103",
+"fs:504626",
+"fs:540278"
+],
+"base/sounds/tree/crash_medium_3.ogg": [
+"fs:354103",
+"fs:504626",
+"fs:515313",
+"fs:540278"
+],
+"base/sounds/tree/crash_small_1.ogg": [
+"fs:139952",
+"fs:17125"
+],
+"base/sounds/tree/crash_small_2.ogg": [
+"fs:17125",
+"fs:515312"
+],
+"base/sounds/tree/crash_small_3.ogg": [
+"fs:17125",
+"fs:494071"
+],
+"base/sounds/tree/creak_large_1.ogg": [
+"fs:139952",
+"fs:177045",
+"fs:222521",
+"fs:249158"
+],
+"base/sounds/tree/creak_large_2.ogg": [
+"fs:177045",
+"fs:222521",
+"fs:249158",
+"fs:515313"
+],
+"base/sounds/tree/creak_large_3.ogg": [
+"fs:177045",
+"fs:222521",
+"fs:249158",
+"fs:515312"
+],
+"base/sounds/tree/creak_medium_1.ogg": [
+"fs:139952",
+"fs:164472",
+"fs:249158"
+],
+"base/sounds/tree/creak_medium_2.ogg": [
+"fs:164472",
+"fs:249158",
+"fs:515313"
+],
+"base/sounds/tree/creak_medium_3.ogg": [
+"fs:164472",
+"fs:249158",
+"fs:515312"
+],
+"base/sounds/tree/creak_small_1.ogg": [
+"fs:139952",
+"fs:164472"
+],
+"base/sounds/tree/creak_small_2.ogg": [
+"fs:164472",
+"fs:515313"
+],
+"base/sounds/tree/creak_small_3.ogg": [
+"fs:164472",
+"fs:515312"
+],
+"base/sounds/ui/close_1.ogg": [
+"fs:220200",
+"pack:kenney-rpg"
+],
+"base/sounds/ui/close_2.ogg": [
+"fs:220200",
+"pack:kenney-rpg"
+],
+"base/sounds/ui/close_3.ogg": [
+"fs:220200",
+"pack:kenney-rpg"
+],
+"base/sounds/ui/hover_1.ogg": [
+"fs:220196"
+],
+"base/sounds/ui/hover_2.ogg": [
+"fs:220196"
+],
+"base/sounds/ui/hover_3.ogg": [
+"fs:220196"
+],
+"base/sounds/ui/hover_4.ogg": [
+"fs:220196"
+],
+"base/sounds/ui/open_1.ogg": [
+"fs:220200",
+"pack:kenney-rpg",
+"pack:rubberduck-rpg"
+],
+"base/sounds/ui/open_2.ogg": [
+"fs:220200",
+"pack:kenney-rpg",
+"pack:rubberduck-rpg"
+],
+"base/sounds/ui/open_3.ogg": [
+"fs:220200",
+"pack:kenney-rpg",
+"pack:rubberduck-rpg"
+],
+"base/sounds/ui/quest_step_1.ogg": [
+"fs:170237",
+"fs:220196",
+"fs:761665"
+],
+"base/sounds/ui/quest_step_2.ogg": [
+"fs:170237",
+"fs:220196",
+"fs:761665"
+],
+"base/sounds/ui/quest_step_3.ogg": [
+"fs:170237",
+"fs:220196",
+"fs:761665"
+],
+"base/sounds/ui/tab_1.ogg": [
+"fs:220196",
+"fs:615335"
+],
+"base/sounds/ui/tab_2.ogg": [
+"fs:220196",
+"fs:615334"
+],
+"base/sounds/ui/tab_3.ogg": [
+"fs:220196",
+"fs:615337"
+],
+"base/sounds/water_out_1.ogg": [
+"fs:51432",
+"fs:530158"
+],
+"base/sounds/water_out_2.ogg": [
+"fs:51432",
+"fs:530158"
+],
+"base/sounds/water_out_3.ogg": [
+"fs:51432",
+"fs:530158"
+],
+"base/sounds/work/charcoal_1.ogg": [
+"fs:362976",
+"fs:734610"
+],
+"base/sounds/work/charcoal_2.ogg": [
+"fs:362976",
+"fs:734610"
+],
+"base/sounds/work/charcoal_3.ogg": [
+"fs:362976",
+"fs:734610"
+],
+"base/sounds/work/clink_1.ogg": [
+"fs:397597",
+"fs:568757",
+"fs:734610"
+],
+"base/sounds/work/clink_2.ogg": [
+"fs:397597",
+"fs:568757",
+"fs:734610"
+],
+"base/sounds/work/clink_3.ogg": [
+"fs:397597",
+"fs:568757",
+"fs:734610"
+],
+"base/sounds/work/cloth_1.ogg": [
+"fs:701647",
+"pack:kenney-rpg"
+],
+"base/sounds/work/cloth_2.ogg": [
+"fs:701647",
+"pack:kenney-rpg"
+],
+"base/sounds/work/cloth_3.ogg": [
+"fs:701647",
+"pack:kenney-rpg"
+],
+"base/sounds/work/compost_ready_1.ogg": [
+"fs:210867",
+"fs:444485"
+],
+"base/sounds/work/compost_ready_2.ogg": [
+"fs:210867",
+"fs:444485"
+],
+"base/sounds/work/dress_stone_1.ogg": [
+"fs:487084",
+"fs:554148"
+],
+"base/sounds/work/dress_stone_2.ogg": [
+"fs:487084",
+"fs:554148"
+],
+"base/sounds/work/dress_stone_3.ogg": [
+"fs:487084",
+"fs:554148"
+],
+"base/sounds/work/dress_stone_4.ogg": [
+"fs:487084",
+"fs:554148"
+],
+"base/sounds/work/fired_1.ogg": [
+"fs:394795",
+"fs:397597",
+"fs:734610"
+],
+"base/sounds/work/fired_2.ogg": [
+"fs:394795",
+"fs:397597",
+"fs:734610"
+],
+"base/sounds/work/fired_3.ogg": [
+"fs:394795",
+"fs:397597",
+"fs:734610"
+],
+"base/sounds/work/flour_1.ogg": [
+"fs:326304",
+"fs:384361",
+"pack:kenney-rpg"
+],
+"base/sounds/work/flour_2.ogg": [
+"fs:326301",
+"fs:384361",
+"pack:kenney-rpg"
+],
+"base/sounds/work/flour_3.ogg": [
+"fs:326302",
+"fs:384361",
+"pack:kenney-rpg"
+],
+"base/sounds/work/grind_1.ogg": [
+"fs:347149",
+"fs:578490"
+],
+"base/sounds/work/grind_2.ogg": [
+"fs:347149",
+"fs:578490"
+],
+"base/sounds/work/grind_3.ogg": [
+"fs:347149",
+"fs:578490"
+],
+"base/sounds/work/hang_1.ogg": [
+"fs:276473",
+"fs:540770",
+"fs:607909"
+],
+"base/sounds/work/hang_2.ogg": [
+"fs:276473",
+"fs:540770",
+"fs:607909"
+],
+"base/sounds/work/hang_3.ogg": [
+"fs:276473",
+"fs:540770",
+"fs:607909"
+],
+"base/sounds/work/heap_1.ogg": [
+"fs:384361",
+"fs:444485",
+"fs:560953"
+],
+"base/sounds/work/heap_2.ogg": [
+"fs:384361",
+"fs:444485",
+"fs:560953"
+],
+"base/sounds/work/heap_3.ogg": [
+"fs:384361",
+"fs:444485",
+"fs:560953"
+],
+"base/sounds/work/hive_1.ogg": [
+"fs:353198",
+"fs:378359"
+],
+"base/sounds/work/hive_2.ogg": [
+"fs:353198",
+"fs:378359"
+],
+"base/sounds/work/hive_3.ogg": [
+"fs:353198",
+"fs:378359"
+],
+"base/sounds/work/honey_1.ogg": [
+"fs:166325",
+"fs:50943"
+],
+"base/sounds/work/honey_2.ogg": [
+"fs:166325",
+"fs:50943"
+],
+"base/sounds/work/honey_3.ogg": [
+"fs:166325",
+"fs:50943"
+],
+"base/sounds/work/ingot_1.ogg": [
+"fs:270589",
+"fs:353124",
+"pack:rubberduck-rpg"
+],
+"base/sounds/work/ingot_2.ogg": [
+"fs:270588",
+"fs:353124",
+"pack:rubberduck-rpg"
+],
+"base/sounds/work/ingot_3.ogg": [
+"fs:353124",
+"fs:96132",
+"pack:rubberduck-rpg"
+],
+"base/sounds/work/kiln_load_1.ogg": [
+"fs:186374",
+"fs:362976",
+"fs:429402"
+],
+"base/sounds/work/kiln_load_2.ogg": [
+"fs:186374",
+"fs:362976",
+"fs:429402"
+],
+"base/sounds/work/kiln_load_3.ogg": [
+"fs:186374",
+"fs:362976",
+"fs:429402"
+],
+"base/sounds/work/kindle_hearth_1.ogg": [
+"fs:186374",
+"fs:260555",
+"fs:392883",
+"fs:538024",
+"fs:764961"
+],
+"base/sounds/work/kindle_hearth_2.ogg": [
+"fs:186374",
+"fs:260555",
+"fs:392883",
+"fs:538024",
+"fs:764961"
+],
+"base/sounds/work/kindle_hearth_3.ogg": [
+"fs:186374",
+"fs:260555",
+"fs:392883",
+"fs:538024",
+"fs:764961"
+],
+"base/sounds/work/kindle_kiln_1.ogg": [
+"fs:186374",
+"fs:260554",
+"fs:538024",
+"fs:764961"
+],
+"base/sounds/work/kindle_kiln_2.ogg": [
+"fs:186374",
+"fs:260554",
+"fs:538024",
+"fs:764961"
+],
+"base/sounds/work/kindle_kiln_3.ogg": [
+"fs:186374",
+"fs:260554",
+"fs:538024",
+"fs:764961"
+],
+"base/sounds/work/knap_1.ogg": [
+"fs:538024",
+"fs:539973",
+"fs:554148"
+],
+"base/sounds/work/knap_2.ogg": [
+"fs:538024",
+"fs:539973",
+"fs:554148"
+],
+"base/sounds/work/knap_3.ogg": [
+"fs:538024",
+"fs:539973",
+"fs:554148"
+],
+"base/sounds/work/knap_4.ogg": [
+"fs:538024",
+"fs:539973",
+"fs:554148"
+],
+"base/sounds/work/knap_5.ogg": [
+"fs:538024",
+"fs:539973",
+"fs:554148"
+],
+"base/sounds/work/milk_1.ogg": [
+"fs:378317",
+"pack:kenney-rpg"
+],
+"base/sounds/work/milk_2.ogg": [
+"fs:378317",
+"pack:kenney-rpg"
+],
+"base/sounds/work/milk_3.ogg": [
+"fs:378317",
+"pack:kenney-rpg"
+],
+"base/sounds/work/pot_ready_1.ogg": [
+"fs:389685",
+"fs:539820"
+],
+"base/sounds/work/pot_ready_2.ogg": [
+"fs:389685",
+"fs:539820"
+],
+"base/sounds/work/pot_ready_3.ogg": [
+"fs:389685",
+"fs:539820"
+],
+"base/sounds/work/rack_dry_1.ogg": [
+"fs:398898",
+"fs:420390"
+],
+"base/sounds/work/rack_dry_2.ogg": [
+"fs:398898",
+"fs:420390"
+],
+"base/sounds/work/scrape_hide_1.ogg": [
+"fs:398404",
+"fs:97167"
+],
+"base/sounds/work/scrape_hide_2.ogg": [
+"fs:398404",
+"fs:97167"
+],
+"base/sounds/work/scrape_hide_3.ogg": [
+"fs:398404",
+"fs:97167"
+],
+"base/sounds/work/shape_clay_1.ogg": [
+"fs:445109",
+"fs:445117",
+"fs:560953"
+],
+"base/sounds/work/shape_clay_2.ogg": [
+"fs:445109",
+"fs:445117",
+"fs:560953"
+],
+"base/sounds/work/shape_clay_3.ogg": [
+"fs:445109",
+"fs:445117",
+"fs:560953"
+],
+"base/sounds/work/shear_1.ogg": [
+"fs:457038",
+"fs:701647"
+],
+"base/sounds/work/shear_2.ogg": [
+"fs:457038",
+"fs:701647"
+],
+"base/sounds/work/shear_3.ogg": [
+"fs:457038",
+"fs:701647"
+],
+"base/sounds/work/skep_full_1.ogg": [
+"fs:243011"
+],
+"base/sounds/work/skep_full_2.ogg": [
+"fs:243011"
+],
+"base/sounds/work/skep_full_3.ogg": [
+"fs:243011"
+],
+"base/sounds/work/smelt_1.ogg": [
+"fs:260554",
+"fs:387968",
+"fs:567250",
+"fs:568757"
+],
+"base/sounds/work/smelt_2.ogg": [
+"fs:260554",
+"fs:387968",
+"fs:567250",
+"fs:568757"
+],
+"base/sounds/work/smelt_3.ogg": [
+"fs:260554",
+"fs:387968",
+"fs:567250",
+"fs:568757"
+],
+"base/sounds/work/spin_1.ogg": [
+"fs:254735",
+"fs:482663"
+],
+"base/sounds/work/spin_2.ogg": [
+"fs:254735",
+"fs:482663"
+],
+"base/sounds/work/spin_3.ogg": [
+"fs:254735",
+"fs:482663"
+],
+"base/sounds/work/stir_1.ogg": [
+"fs:398032",
+"fs:539822",
+"pack:kenney-rpg"
+],
+"base/sounds/work/stir_2.ogg": [
+"fs:398032",
+"fs:539822",
+"pack:kenney-rpg"
+],
+"base/sounds/work/stir_3.ogg": [
+"fs:398032",
+"fs:539822",
+"pack:kenney-rpg"
+],
+"base/sounds/work/twine_1.ogg": [
+"fs:254735",
+"fs:540266"
+],
+"base/sounds/work/twine_2.ogg": [
+"fs:254735",
+"fs:540266"
+],
+"base/sounds/work/twine_3.ogg": [
+"fs:254735",
+"fs:540266"
+],
+"base/sounds/work/twist_1.ogg": [
+"fs:254735"
+],
+"base/sounds/work/twist_2.ogg": [
+"fs:254735"
+],
+"base/sounds/work/twist_3.ogg": [
+"fs:254735"
+],
+"base/sounds/work/weave_1.ogg": [
+"fs:174635",
+"fs:334218",
+"fs:540770"
+],
+"base/sounds/work/weave_2.ogg": [
+"fs:174635",
+"fs:334218",
+"fs:540770"
+],
+"base/sounds/work/weave_3.ogg": [
+"fs:174635",
+"fs:334218",
+"fs:540770"
+],
+"base/sounds/work/whittle_1.ogg": [
+"fs:481852",
+"fs:481889"
+],
+"base/sounds/work/whittle_2.ogg": [
+"fs:481852",
+"fs:481889"
+],
+"base/sounds/work/whittle_3.ogg": [
+"fs:481852",
+"fs:481889"
+],
+"base/sounds/work/whittle_4.ogg": [
+"fs:481852",
+"fs:481889"
+],
+"core/sounds/combat/beat_1.ogg": [
+"fs:170237",
+"fs:574752"
+],
+"core/sounds/combat/beat_2.ogg": [
+"fs:170237",
+"fs:574752"
+],
+"core/sounds/combat/beat_3.ogg": [
+"fs:170237",
+"fs:574752"
+],
+"core/sounds/combat/bleed_1.ogg": [
+"fs:166325"
+],
+"core/sounds/combat/bleed_2.ogg": [
+"fs:166318"
+],
+"core/sounds/combat/bleed_3.ogg": [
+"fs:166320"
+],
+"core/sounds/combat/blocked_1.ogg": [
+"fs:268500",
+"fs:97167",
+"pack:rubberduck-metalwood"
+],
+"core/sounds/combat/blocked_2.ogg": [
+"fs:268500",
+"fs:97167",
+"pack:rubberduck-metalwood"
+],
+"core/sounds/combat/blocked_3.ogg": [
+"fs:268500",
+"fs:97167",
+"pack:rubberduck-metalwood"
+],
+"core/sounds/combat/blocked_4.ogg": [
+"fs:268500",
+"fs:97167",
+"pack:rubberduck-metalwood"
+],
+"core/sounds/combat/blocked_5.ogg": [
+"fs:268500",
+"fs:97167",
+"pack:rubberduck-metalwood"
+],
+"core/sounds/combat/counter_1.ogg": [
+"fs:170237",
+"fs:175949",
+"fs:348241",
+"fs:574752"
+],
+"core/sounds/combat/counter_2.ogg": [
+"fs:170237",
+"fs:326867",
+"fs:348244",
+"fs:574752"
+],
+"core/sounds/combat/counter_3.ogg": [
+"fs:170237",
+"fs:334169",
+"fs:348243",
+"fs:574752"
+],
+"core/sounds/combat/counter_4.ogg": [
+"fs:170237",
+"fs:348242",
+"fs:471095",
+"fs:574752"
+],
+"core/sounds/combat/dodge_1.ogg": [
+"fs:334219",
+"fs:384082",
+"fs:475135"
+],
+"core/sounds/combat/dodge_2.ogg": [
+"fs:320144",
+"fs:384082",
+"fs:451128"
+],
+"core/sounds/combat/dodge_3.ogg": [
+"fs:320142",
+"fs:384082",
+"fs:475134"
+],
+"core/sounds/combat/dodge_4.ogg": [
+"fs:334218",
+"fs:384082",
+"fs:735907"
+],
+"core/sounds/combat/draw_bow_1.ogg": [
+"fs:490556",
+"fs:676988",
+"pack:kenney-rpg"
+],
+"core/sounds/combat/draw_bow_2.ogg": [
+"fs:490556",
+"fs:676988",
+"pack:kenney-rpg"
+],
+"core/sounds/combat/draw_bow_3.ogg": [
+"fs:490556",
+"fs:676988",
+"pack:kenney-rpg"
+],
+"core/sounds/combat/draw_bow_4.ogg": [
+"fs:490556",
+"fs:676988",
+"pack:kenney-rpg"
+],
+"core/sounds/combat/draw_sling_1.ogg": [
+"fs:735907"
+],
+"core/sounds/combat/draw_sling_2.ogg": [
+"fs:389771"
+],
+"core/sounds/combat/draw_sling_3.ogg": [
+"fs:735907"
+],
+"core/sounds/combat/draw_sling_4.ogg": [
+"fs:389771"
+],
+"core/sounds/combat/flourish_1.ogg": [
+"fs:348241",
+"fs:439538",
+"fs:574751",
+"fs:879272"
+],
+"core/sounds/combat/flourish_2.ogg": [
+"fs:348244",
+"fs:439538",
+"fs:574751",
+"fs:879272"
+],
+"core/sounds/combat/flourish_3.ogg": [
+"fs:348243",
+"fs:439538",
+"fs:574751",
+"fs:879272"
+],
+"core/sounds/combat/flourish_4.ogg": [
+"fs:348242",
+"fs:439538",
+"fs:574751",
+"fs:879272"
+],
+"core/sounds/combat/guard_1.ogg": [
+"fs:97167",
+"pack:kenney-rpg"
+],
+"core/sounds/combat/guard_2.ogg": [
+"fs:97167",
+"pack:kenney-rpg"
+],
+"core/sounds/combat/guard_3.ogg": [
+"fs:97167",
+"pack:kenney-rpg"
+],
+"core/sounds/combat/guard_4.ogg": [
+"fs:97167",
+"pack:kenney-rpg"
+],
+"core/sounds/combat/hit_1.ogg": [
+"fs:348241",
+"fs:395347"
+],
+"core/sounds/combat/hit_2.ogg": [
+"fs:348244",
+"fs:395347"
+],
+"core/sounds/combat/hit_3.ogg": [
+"fs:348243",
+"fs:395347"
+],
+"core/sounds/combat/hit_4.ogg": [
+"fs:348242",
+"fs:395347"
+],
+"core/sounds/combat/hit_5.ogg": [
+"fs:348241",
+"fs:395347"
+],
+"core/sounds/combat/hit_crush_1.ogg": [
+"fs:348241",
+"fs:504626",
+"fs:574751",
+"fs:574752"
+],
+"core/sounds/combat/hit_crush_2.ogg": [
+"fs:348244",
+"fs:504626",
+"fs:574751",
+"fs:574752"
+],
+"core/sounds/combat/hit_crush_3.ogg": [
+"fs:348243",
+"fs:504626",
+"fs:574751",
+"fs:574752"
+],
+"core/sounds/combat/hit_crush_4.ogg": [
+"fs:348242",
+"fs:504626",
+"fs:574751",
+"fs:574752"
+],
+"core/sounds/combat/hit_crush_5.ogg": [
+"fs:348241",
+"fs:504626",
+"fs:574751",
+"fs:574752"
+],
+"core/sounds/combat/hit_crush_6.ogg": [
+"fs:348244",
+"fs:504626",
+"fs:574751",
+"fs:574752"
+],
+"core/sounds/combat/hit_magic_1.ogg": [
+"fs:178178",
+"fs:348241",
+"fs:856169"
+],
+"core/sounds/combat/hit_magic_2.ogg": [
+"fs:170237",
+"fs:348244",
+"fs:856169"
+],
+"core/sounds/combat/hit_magic_3.ogg": [
+"fs:178178",
+"fs:348243",
+"fs:856169"
+],
+"core/sounds/combat/hit_magic_4.ogg": [
+"fs:170237",
+"fs:348242",
+"fs:856169"
+],
+"core/sounds/combat/hit_ranged_1.ogg": [
+"fs:205938",
+"fs:348241"
+],
+"core/sounds/combat/hit_ranged_2.ogg": [
+"fs:348244",
+"fs:521552"
+],
+"core/sounds/combat/hit_ranged_3.ogg": [
+"fs:161098",
+"fs:348243"
+],
+"core/sounds/combat/hit_ranged_4.ogg": [
+"fs:205938",
+"fs:348242"
+],
+"core/sounds/combat/hit_ranged_5.ogg": [
+"fs:348241",
+"fs:521552"
+],
+"core/sounds/combat/hit_slash_1.ogg": [
+"fs:348241",
+"fs:395372",
+"fs:607909"
+],
+"core/sounds/combat/hit_slash_2.ogg": [
+"fs:348244",
+"fs:395373",
+"fs:607909"
+],
+"core/sounds/combat/hit_slash_3.ogg": [
+"fs:348243",
+"fs:395365",
+"fs:607909"
+],
+"core/sounds/combat/hit_slash_4.ogg": [
+"fs:348242",
+"fs:35213",
+"fs:607909"
+],
+"core/sounds/combat/hit_slash_5.ogg": [
+"fs:348241",
+"fs:395372",
+"fs:607909"
+],
+"core/sounds/combat/hit_slash_6.ogg": [
+"fs:348244",
+"fs:395373",
+"fs:607909"
+],
+"core/sounds/combat/hit_stab_1.ogg": [
+"fs:348244",
+"fs:574752",
+"fs:607909"
+],
+"core/sounds/combat/hit_stab_2.ogg": [
+"fs:348243",
+"fs:574752",
+"fs:607909"
+],
+"core/sounds/combat/hit_stab_3.ogg": [
+"fs:348242",
+"fs:574752",
+"fs:607909"
+],
+"core/sounds/combat/hit_stab_4.ogg": [
+"fs:348241",
+"fs:574752",
+"fs:607909"
+],
+"core/sounds/combat/hit_stab_5.ogg": [
+"fs:348244",
+"fs:574752",
+"fs:607909"
+],
+"core/sounds/combat/hurt_1.ogg": [
+"fs:348241",
+"fs:504626",
+"pack:kenney-rpg"
+],
+"core/sounds/combat/hurt_2.ogg": [
+"fs:348244",
+"fs:504626",
+"pack:kenney-rpg"
+],
+"core/sounds/combat/hurt_3.ogg": [
+"fs:348243",
+"fs:504626",
+"pack:kenney-rpg"
+],
+"core/sounds/combat/hurt_4.ogg": [
+"fs:348242",
+"fs:504626",
+"pack:kenney-rpg"
+],
+"core/sounds/combat/hurt_5.ogg": [
+"fs:348241",
+"fs:504626",
+"pack:kenney-rpg"
+],
+"core/sounds/combat/kill_1.ogg": [
+"fs:146769",
+"fs:348241",
+"fs:574751",
+"fs:607909",
+"fs:879261"
+],
+"core/sounds/combat/kill_2.ogg": [
+"fs:146769",
+"fs:348244",
+"fs:574751",
+"fs:607909",
+"fs:879261"
+],
+"core/sounds/combat/kill_3.ogg": [
+"fs:146769",
+"fs:348243",
+"fs:574751",
+"fs:607909",
+"fs:879261"
+],
+"core/sounds/combat/kill_4.ogg": [
+"fs:146769",
+"fs:348242",
+"fs:574751",
+"fs:607909",
+"fs:879261"
+],
+"core/sounds/combat/kill_5.ogg": [
+"fs:146769",
+"fs:348241",
+"fs:574751",
+"fs:607909",
+"fs:879261"
+],
+"core/sounds/combat/loose_bow_1.ogg": [
+"fs:394180",
+"fs:534940"
+],
+"core/sounds/combat/loose_bow_2.ogg": [
+"fs:394181",
+"fs:542517"
+],
+"core/sounds/combat/loose_bow_3.ogg": [
+"fs:394180",
+"fs:534940"
+],
+"core/sounds/combat/loose_bow_4.ogg": [
+"fs:394181",
+"fs:542517"
+],
+"core/sounds/combat/loose_bow_5.ogg": [
+"fs:394180",
+"fs:534940"
+],
+"core/sounds/combat/loose_sling_1.ogg": [
+"fs:182577",
+"fs:394186"
+],
+"core/sounds/combat/loose_sling_2.ogg": [
+"fs:182577",
+"fs:60013"
+],
+"core/sounds/combat/loose_sling_3.ogg": [
+"fs:182577",
+"fs:394186"
+],
+"core/sounds/combat/loose_sling_4.ogg": [
+"fs:182577",
+"fs:60013"
+],
+"core/sounds/combat/miss_1.ogg": [
+"fs:475134"
+],
+"core/sounds/combat/miss_2.ogg": [
+"fs:60026"
+],
+"core/sounds/combat/miss_3.ogg": [
+"fs:735900"
+],
+"core/sounds/combat/miss_4.ogg": [
+"fs:60013"
+],
+"core/sounds/combat/miss_5.ogg": [
+"fs:59992"
+],
+"core/sounds/combat/on_bone_1.ogg": [
+"fs:574752",
+"fs:693517"
+],
+"core/sounds/combat/on_bone_2.ogg": [
+"fs:574752",
+"fs:693517"
+],
+"core/sounds/combat/on_bone_3.ogg": [
+"fs:574752",
+"fs:693517"
+],
+"core/sounds/combat/on_bone_4.ogg": [
+"fs:574752",
+"fs:693517"
+],
+"core/sounds/combat/on_bone_5.ogg": [
+"fs:574752",
+"fs:693517"
+],
+"core/sounds/combat/on_flesh_1.ogg": [
+"fs:348243",
+"fs:528834"
+],
+"core/sounds/combat/on_flesh_2.ogg": [
+"fs:348242",
+"fs:607909"
+],
+"core/sounds/combat/on_flesh_3.ogg": [
+"fs:348241",
+"fs:528834"
+],
+"core/sounds/combat/on_flesh_4.ogg": [
+"fs:348244",
+"fs:607909"
+],
+"core/sounds/combat/on_flesh_5.ogg": [
+"fs:348243",
+"fs:528834"
+],
+"core/sounds/combat/on_hide_1.ogg": [
+"fs:348241",
+"fs:734629",
+"fs:97167"
+],
+"core/sounds/combat/on_hide_2.ogg": [
+"fs:348244",
+"fs:734629",
+"fs:97167"
+],
+"core/sounds/combat/on_hide_3.ogg": [
+"fs:348243",
+"fs:734629",
+"fs:97167"
+],
+"core/sounds/combat/on_hide_4.ogg": [
+"fs:348242",
+"fs:734629",
+"fs:97167"
+],
+"core/sounds/combat/on_hide_5.ogg": [
+"fs:348241",
+"fs:734629",
+"fs:97167"
+],
+"core/sounds/combat/on_plant_1.ogg": [
+"fs:116595",
+"fs:444485",
+"fs:607909"
+],
+"core/sounds/combat/on_plant_2.ogg": [
+"fs:116595",
+"fs:444485",
+"fs:607909"
+],
+"core/sounds/combat/on_plant_3.ogg": [
+"fs:116595",
+"fs:444485",
+"fs:607909"
+],
+"core/sounds/combat/on_plant_4.ogg": [
+"fs:116595",
+"fs:444485",
+"fs:607909"
+],
+"core/sounds/combat/on_plant_5.ogg": [
+"fs:116595",
+"fs:444485",
+"fs:607909"
+],
+"core/sounds/combat/on_shell_1.ogg": [
+"fs:693517",
+"fs:734610"
+],
+"core/sounds/combat/on_shell_2.ogg": [
+"fs:693517",
+"fs:734610"
+],
+"core/sounds/combat/on_shell_3.ogg": [
+"fs:693517",
+"fs:734610"
+],
+"core/sounds/combat/on_shell_4.ogg": [
+"fs:693517",
+"fs:734610"
+],
+"core/sounds/combat/on_shell_5.ogg": [
+"fs:693517",
+"fs:734610"
+],
+"core/sounds/combat/on_slime_1.ogg": [
+"pack:rubberduck-water"
+],
+"core/sounds/combat/on_slime_2.ogg": [
+"pack:rubberduck-water"
+],
+"core/sounds/combat/on_slime_3.ogg": [
+"pack:rubberduck-water"
+],
+"core/sounds/combat/on_slime_4.ogg": [
+"pack:rubberduck-water"
+],
+"core/sounds/combat/on_slime_5.ogg": [
+"pack:rubberduck-water"
+],
+"core/sounds/combat/on_spirit_1.ogg": [
+"fs:152721",
+"fs:170237"
+],
+"core/sounds/combat/on_spirit_2.ogg": [
+"fs:178178",
+"fs:338344"
+],
+"core/sounds/combat/on_spirit_3.ogg": [
+"fs:152721",
+"fs:170237"
+],
+"core/sounds/combat/on_spirit_4.ogg": [
+"fs:178178",
+"fs:338344"
+],
+"core/sounds/combat/on_stone_1.ogg": [
+"fs:233630",
+"fs:554148"
+],
+"core/sounds/combat/on_stone_2.ogg": [
+"fs:233630",
+"fs:554148"
+],
+"core/sounds/combat/on_stone_3.ogg": [
+"fs:233630",
+"fs:554148"
+],
+"core/sounds/combat/on_stone_4.ogg": [
+"fs:233630",
+"fs:554148"
+],
+"core/sounds/combat/on_stone_5.ogg": [
+"fs:233630",
+"fs:554148"
+],
+"core/sounds/combat/on_wood_1.ogg": [
+"fs:268500",
+"fs:400653"
+],
+"core/sounds/combat/on_wood_2.ogg": [
+"fs:268500",
+"fs:400653"
+],
+"core/sounds/combat/on_wood_3.ogg": [
+"fs:268500",
+"fs:400653"
+],
+"core/sounds/combat/on_wood_4.ogg": [
+"fs:268500",
+"fs:400653"
+],
+"core/sounds/combat/on_wood_5.ogg": [
+"fs:268500",
+"fs:400653"
+],
+"core/sounds/combat/perfect_1.ogg": [
+"fs:170237",
+"fs:268500",
+"fs:439538",
+"fs:452379"
+],
+"core/sounds/combat/perfect_2.ogg": [
+"fs:170237",
+"fs:268500",
+"fs:452379",
+"fs:471095"
+],
+"core/sounds/combat/perfect_3.ogg": [
+"fs:170237",
+"fs:175949",
+"fs:268500",
+"fs:452379"
+],
+"core/sounds/combat/perfect_4.ogg": [
+"fs:170237",
+"fs:268500",
+"fs:326867",
+"fs:452379"
+],
+"core/sounds/combat/shot_clatter_1.ogg": [
+"fs:384361",
+"fs:554148"
+],
+"core/sounds/combat/shot_clatter_2.ogg": [
+"fs:384361",
+"fs:554148"
+],
+"core/sounds/combat/shot_clatter_3.ogg": [
+"fs:384361",
+"fs:554148"
+],
+"core/sounds/combat/shot_clatter_4.ogg": [
+"fs:384361",
+"fs:554148"
+],
+"core/sounds/combat/shot_clatter_5.ogg": [
+"fs:384361",
+"fs:554148"
+],
+"core/sounds/combat/shot_stick_1.ogg": [
+"fs:205938"
+],
+"core/sounds/combat/shot_stick_2.ogg": [
+"fs:534956"
+],
+"core/sounds/combat/shot_stick_3.ogg": [
+"fs:205938"
+],
+"core/sounds/combat/shot_stick_4.ogg": [
+"fs:534956"
+],
+"core/sounds/combat/shot_thock_1.ogg": [
+"fs:348241",
+"fs:521552"
+],
+"core/sounds/combat/shot_thock_2.ogg": [
+"fs:348244",
+"fs:521552"
+],
+"core/sounds/combat/shot_thock_3.ogg": [
+"fs:348243",
+"fs:521552"
+],
+"core/sounds/combat/shot_thock_4.ogg": [
+"fs:348242",
+"fs:521552"
+],
+"core/sounds/combat/shot_thud_1.ogg": [
+"fs:348241",
+"fs:554148"
+],
+"core/sounds/combat/shot_thud_2.ogg": [
+"fs:348244",
+"fs:554148"
+],
+"core/sounds/combat/shot_thud_3.ogg": [
+"fs:348243",
+"fs:554148"
+],
+"core/sounds/combat/shot_thud_4.ogg": [
+"fs:348242",
+"fs:554148"
+],
+"core/sounds/combat/stagger_1.ogg": [
+"fs:271370",
+"fs:325270",
+"fs:384361"
+],
+"core/sounds/combat/stagger_2.ogg": [
+"fs:271370",
+"fs:346694",
+"fs:384361"
+],
+"core/sounds/combat/stagger_3.ogg": [
+"fs:271370",
+"fs:346692",
+"fs:384361"
+],
+"core/sounds/combat/stagger_4.ogg": [
+"fs:271370",
+"fs:346693",
+"fs:384361"
+],
+"core/sounds/combat/swing_axe_1.ogg": [
+"fs:475134",
+"fs:59992"
+],
+"core/sounds/combat/swing_axe_2.ogg": [
+"fs:451128",
+"fs:60013"
+],
+"core/sounds/combat/swing_axe_3.ogg": [
+"fs:367182",
+"fs:59999"
+],
+"core/sounds/combat/swing_axe_4.ogg": [
+"fs:475135",
+"fs:60009"
+],
+"core/sounds/combat/swing_axe_5.ogg": [
+"fs:475134",
+"fs:60004"
+],
+"core/sounds/combat/swing_dagger_1.ogg": [
+"fs:60013"
+],
+"core/sounds/combat/swing_dagger_2.ogg": [
+"fs:60026"
+],
+"core/sounds/combat/swing_dagger_3.ogg": [
+"fs:60009"
+],
+"core/sounds/combat/swing_dagger_4.ogg": [
+"fs:59999"
+],
+"core/sounds/combat/swing_dagger_5.ogg": [
+"fs:60007"
+],
+"core/sounds/combat/swing_fist_1.ogg": [
+"fs:60026",
+"fs:701647"
+],
+"core/sounds/combat/swing_fist_2.ogg": [
+"fs:60007",
+"fs:701647"
+],
+"core/sounds/combat/swing_fist_3.ogg": [
+"fs:60013",
+"fs:701647"
+],
+"core/sounds/combat/swing_fist_4.ogg": [
+"fs:60026",
+"fs:701647"
+],
+"core/sounds/combat/swing_fist_5.ogg": [
+"fs:60007",
+"fs:701647"
+],
+"core/sounds/combat/swing_mace_1.ogg": [
+"fs:451128",
+"fs:475134"
+],
+"core/sounds/combat/swing_mace_2.ogg": [
+"fs:367182",
+"fs:451128"
+],
+"core/sounds/combat/swing_mace_3.ogg": [
+"fs:367182",
+"fs:475135"
+],
+"core/sounds/combat/swing_mace_4.ogg": [
+"fs:475134",
+"fs:475135"
+],
+"core/sounds/combat/swing_mace_5.ogg": [
+"fs:451128",
+"fs:475134"
+],
+"core/sounds/combat/swing_spear_1.ogg": [
+"fs:451128",
+"fs:60026"
+],
+"core/sounds/combat/swing_spear_2.ogg": [
+"fs:451128",
+"fs:60007"
+],
+"core/sounds/combat/swing_spear_3.ogg": [
+"fs:451128",
+"fs:60013"
+],
+"core/sounds/combat/swing_spear_4.ogg": [
+"fs:451128",
+"fs:60004"
+],
+"core/sounds/combat/swing_spear_5.ogg": [
+"fs:451128",
+"fs:59992"
+],
+"core/sounds/combat/swing_sword_1.ogg": [
+"fs:59992",
+"fs:60009"
+],
+"core/sounds/combat/swing_sword_2.ogg": [
+"fs:59999",
+"fs:60013"
+],
+"core/sounds/combat/swing_sword_3.ogg": [
+"fs:59999",
+"fs:60007"
+],
+"core/sounds/combat/swing_sword_4.ogg": [
+"fs:60009"
+],
+"core/sounds/combat/swing_sword_5.ogg": [
+"fs:59999",
+"fs:60004"
+],
+"core/sounds/combat/swing_sword_6.ogg": [
+"fs:60007"
+],
+"core/sounds/combat/swing_sword_overhead_1.ogg": [
+"fs:475134",
+"fs:59999"
+],
+"core/sounds/combat/swing_sword_overhead_2.ogg": [
+"fs:451128",
+"fs:60009"
+],
+"core/sounds/combat/swing_sword_overhead_3.ogg": [
+"fs:367182",
+"fs:60004"
+],
+"core/sounds/combat/tell_bellow_1.ogg": [
+"fs:348241",
+"fs:564628",
+"ours:base/sounds/creatures/cattle/alert_1.ogg"
+],
+"core/sounds/combat/tell_bellow_2.ogg": [
+"fs:348244",
+"fs:564628",
+"ours:base/sounds/creatures/cattle/alert_2.ogg"
+],
+"core/sounds/combat/tell_bellow_3.ogg": [
+"fs:348243",
+"fs:564628",
+"ours:base/sounds/creatures/cattle/alert_1.ogg"
+],
+"core/sounds/combat/tell_charge_1.ogg": [
+"fs:233183",
+"fs:348241",
+"fs:384361"
+],
+"core/sounds/combat/tell_charge_2.ogg": [
+"fs:233181",
+"fs:348244",
+"fs:384361"
+],
+"core/sounds/combat/tell_charge_3.ogg": [
+"fs:233182",
+"fs:348243",
+"fs:384361"
+],
+"core/sounds/combat/tell_draw_1.ogg": [
+"fs:490556",
+"fs:542517"
+],
+"core/sounds/combat/tell_draw_2.ogg": [
+"fs:490556",
+"fs:542517"
+],
+"core/sounds/combat/tell_draw_3.ogg": [
+"fs:490556",
+"fs:542517"
+],
+"core/sounds/combat/tell_gore_1.ogg": [
+"fs:233181",
+"fs:348241",
+"fs:384361"
+],
+"core/sounds/combat/tell_gore_2.ogg": [
+"fs:233183",
+"fs:348244",
+"fs:384361"
+],
+"core/sounds/combat/tell_gore_3.ogg": [
+"fs:233182",
+"fs:348243",
+"fs:384361"
+],
+"core/sounds/combat/tell_grasp_1.ogg": [
+"fs:109360",
+"fs:222521",
+"fs:326460",
+"fs:348241",
+"fs:384361"
+],
+"core/sounds/combat/tell_grasp_2.ogg": [
+"fs:109360",
+"fs:222521",
+"fs:326460",
+"fs:348244",
+"fs:384361"
+],
+"core/sounds/combat/tell_grasp_3.ogg": [
+"fs:109360",
+"fs:222521",
+"fs:326460",
+"fs:348243",
+"fs:384361"
+],
+"core/sounds/combat/tell_growl_1.ogg": [
+"fs:574752",
+"fs:59992",
+"ours:base/sounds/creatures/wolf/alert_1.ogg"
+],
+"core/sounds/combat/tell_growl_2.ogg": [
+"fs:574752",
+"fs:60013",
+"ours:base/sounds/creatures/wolf/alert_2.ogg"
+],
+"core/sounds/combat/tell_growl_3.ogg": [
+"fs:574752",
+"fs:59999",
+"ours:base/sounds/creatures/wolf/alert_3.ogg"
+],
+"core/sounds/combat/tell_heave_1.ogg": [
+"fs:321488",
+"fs:348241",
+"fs:475134",
+"ours:base/sounds/creatures/zombie/attack_1.ogg"
+],
+"core/sounds/combat/tell_heave_2.ogg": [
+"fs:321488",
+"fs:348244",
+"fs:451128",
+"ours:base/sounds/creatures/zombie/attack_2.ogg"
+],
+"core/sounds/combat/tell_heave_3.ogg": [
+"fs:321488",
+"fs:348243",
+"fs:367182",
+"ours:base/sounds/creatures/zombie/attack_1.ogg"
+],
+"core/sounds/combat/tell_hiss_1.ogg": [
+"fs:348241",
+"ours:base/sounds/creatures/badger/attack_1.ogg"
+],
+"core/sounds/combat/tell_hiss_2.ogg": [
+"fs:348244",
+"ours:base/sounds/creatures/badger/attack_2.ogg"
+],
+"core/sounds/combat/tell_hiss_3.ogg": [
+"fs:348243",
+"ours:base/sounds/creatures/badger/attack_1.ogg"
+],
+"core/sounds/combat/tell_hum_1.ogg": [
+"fs:170237",
+"fs:338344",
+"fs:76888"
+],
+"core/sounds/combat/tell_hum_2.ogg": [
+"fs:170237",
+"fs:338344",
+"fs:76888"
+],
+"core/sounds/combat/tell_hum_3.ogg": [
+"fs:170237",
+"fs:338344",
+"fs:76888"
+],
+"core/sounds/combat/tell_lash_1.ogg": [
+"fs:182577",
+"fs:326460",
+"fs:400653",
+"fs:475134"
+],
+"core/sounds/combat/tell_lash_2.ogg": [
+"fs:182577",
+"fs:326460",
+"fs:400653",
+"fs:451128"
+],
+"core/sounds/combat/tell_lash_3.ogg": [
+"fs:182577",
+"fs:326460",
+"fs:367182",
+"fs:400653"
+],
+"core/sounds/combat/tell_moan_1.ogg": [
+"fs:348241",
+"fs:451128",
+"ours:base/sounds/creatures/zombie/alert_1.ogg"
+],
+"core/sounds/combat/tell_moan_2.ogg": [
+"fs:348244",
+"fs:367182",
+"ours:base/sounds/creatures/zombie/alert_2.ogg"
+],
+"core/sounds/combat/tell_moan_3.ogg": [
+"fs:348243",
+"fs:475135",
+"ours:base/sounds/creatures/zombie/alert_1.ogg"
+],
+"core/sounds/combat/tell_nip_1.ogg": [
+"fs:348241",
+"fs:574752",
+"ours:base/sounds/creatures/insect/attack_1.ogg"
+],
+"core/sounds/combat/tell_nip_2.ogg": [
+"fs:348244",
+"fs:574752",
+"ours:base/sounds/creatures/insect/attack_2.ogg"
+],
+"core/sounds/combat/tell_nip_3.ogg": [
+"fs:348243",
+"fs:574752",
+"ours:base/sounds/creatures/insect/attack_1.ogg"
+],
+"core/sounds/combat/tell_rear_1.ogg": [
+"fs:348241",
+"fs:400653",
+"fs:693517",
+"ours:base/sounds/creatures/insect/alert_1.ogg"
+],
+"core/sounds/combat/tell_rear_2.ogg": [
+"fs:348244",
+"fs:400653",
+"fs:693517",
+"ours:base/sounds/creatures/insect/alert_2.ogg"
+],
+"core/sounds/combat/tell_rear_3.ogg": [
+"fs:348243",
+"fs:400653",
+"fs:693517",
+"ours:base/sounds/creatures/insect/alert_3.ogg"
+],
+"core/sounds/combat/tell_roar_1.ogg": [
+"fs:348241",
+"ours:base/sounds/creatures/bear/attack_1.ogg"
+],
+"core/sounds/combat/tell_roar_2.ogg": [
+"fs:348244",
+"ours:base/sounds/creatures/bear/attack_2.ogg"
+],
+"core/sounds/combat/tell_roar_3.ogg": [
+"fs:348243",
+"ours:base/sounds/creatures/bear/attack_3.ogg"
+],
+"core/sounds/combat/tell_snarl_1.ogg": [
+"fs:348241",
+"fs:574752",
+"ours:base/sounds/creatures/wolf/attack_1.ogg"
+],
+"core/sounds/combat/tell_snarl_2.ogg": [
+"fs:348244",
+"fs:574752",
+"ours:base/sounds/creatures/wolf/attack_2.ogg"
+],
+"core/sounds/combat/tell_snarl_3.ogg": [
+"fs:348243",
+"fs:574752",
+"ours:base/sounds/creatures/wolf/attack_3.ogg"
+],
+"core/sounds/combat/tell_spit_1.ogg": [
+"fs:60026",
+"pack:rubberduck-creature"
+],
+"core/sounds/combat/tell_spit_2.ogg": [
+"fs:60013",
+"pack:rubberduck-creature"
+],
+"core/sounds/combat/tell_spit_3.ogg": [
+"fs:59992",
+"pack:rubberduck-creature"
+],
+"core/sounds/combat/tell_spring_1.ogg": [
+"fs:348241",
+"fs:384361",
+"fs:475134",
+"ours:base/sounds/creatures/wolf/attack_1.ogg"
+],
+"core/sounds/combat/tell_spring_2.ogg": [
+"fs:348244",
+"fs:384361",
+"fs:451128",
+"ours:base/sounds/creatures/wolf/attack_2.ogg"
+],
+"core/sounds/combat/tell_spring_3.ogg": [
+"fs:348243",
+"fs:367182",
+"fs:384361",
+"ours:base/sounds/creatures/wolf/attack_3.ogg"
+],
+"core/sounds/combat/tell_thrash_1.ogg": [
+"fs:182577",
+"fs:400653",
+"fs:451128",
+"fs:502507"
+],
+"core/sounds/combat/tell_thrash_2.ogg": [
+"fs:182577",
+"fs:367182",
+"fs:400653",
+"fs:502507"
+],
+"core/sounds/combat/tell_thrash_3.ogg": [
+"fs:182577",
+"fs:400653",
+"fs:475135",
+"fs:502507"
+],
+"core/sounds/combat/tell_volley_1.ogg": [
+"fs:116595",
+"fs:171935",
+"fs:204658",
+"fs:59992"
+],
+"core/sounds/combat/tell_volley_2.ogg": [
+"fs:116595",
+"fs:171935",
+"fs:204658",
+"fs:60013"
+],
+"core/sounds/combat/tell_volley_3.ogg": [
+"fs:116595",
+"fs:171935",
+"fs:204658",
+"fs:59999"
+],
+"core/sounds/combat/tell_yip_1.ogg": [
+"fs:348241",
+"fs:574752",
+"ours:base/sounds/creatures/fox/alert_1.ogg"
+],
+"core/sounds/combat/tell_yip_2.ogg": [
+"fs:348244",
+"fs:574752",
+"ours:base/sounds/creatures/fox/alert_2.ogg"
+],
+"core/sounds/combat/tell_yip_3.ogg": [
+"fs:348243",
+"fs:574752",
+"ours:base/sounds/creatures/fox/alert_3.ogg"
+],
+"core/sounds/combat/unaware_1.ogg": [
+"fs:271370",
+"fs:348241",
+"fs:574752"
+],
+"core/sounds/combat/unaware_2.ogg": [
+"fs:271370",
+"fs:348244",
+"fs:574752"
+],
+"core/sounds/combat/unaware_3.ogg": [
+"fs:271370",
+"fs:348243",
+"fs:574752"
+],
+"core/sounds/combat/unaware_4.ogg": [
+"fs:271370",
+"fs:348242",
+"fs:574752"
+],
+"core/sounds/combat/whiff_1.ogg": [
+"fs:59999"
+],
+"core/sounds/combat/whiff_2.ogg": [
+"fs:60009"
+],
+"core/sounds/combat/whiff_3.ogg": [
+"fs:60004"
+],
+"core/sounds/combat/whiff_4.ogg": [
+"fs:60007"
+],
+"core/sounds/combat/whiff_5.ogg": [
+"fs:59992"
+]
+}

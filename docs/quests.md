@@ -97,7 +97,7 @@ with). A path's last quest (its capstone, `capstone: true`) rings its own, warme
 instead of the quest's. A skill's new level rings too, and every tenth
 level a grander tune. They are recordings the base package's `sounds.ron` lists
 (`quest_done`, `quest_claim`, `level_up`, `level_milestone`, `capstone_done`), our own, composed by `tools/generate_jingles.py` (short brass fanfares
-played from the FluidR3 sound font, and synthesized coins); a later package that
+played from the FluidR3 sound font, and recorded coins); a later package that
 lists any for an event replaces them. They follow the sound volume, not the choice of click
 sounds.
 

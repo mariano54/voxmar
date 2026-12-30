@@ -7,20 +7,27 @@
 //!   back, overlapping by [`OVERLAP`], never the same variant twice in a row.
 //! - A one-shot plays at random, at its rate per minute scaled by how well its conditions
 //!   hold, then waits out its cooldown. Ducking turns it down rather than silencing it.
-//!   Nothing plays in the first seconds after joining, and only so many at once.
+//!   Nothing plays in the first seconds after joining, and only so many at once. Where it is
+//!   heard from, through what and with what echo is the desk's (`crate::mix`).
 
 use bevy::math::{IVec3, Vec3};
 
-use super::defs::{Ambience, DuckBy, Environment, Fixed, OPEN_AIR_HZ, Placement};
-use super::synth::{OVERLAP, SEGMENT};
+use super::defs::{Ambience, DuckBy, Environment, Fixed, Placement};
 use crate::sfx::mix;
 
+/// A bed's segment length in seconds, and how long consecutive ones overlap, each fading in
+/// and out with equal power over that long.
+pub const SEGMENT: f32 = 8.0;
+pub const OVERLAP: f32 = 1.5;
+/// Segments a bed has at least: fewer would be heard coming round.
+pub const SEGMENTS: usize = 3;
 /// Below this a bed is silent and stops.
 const SILENT: f32 = 1e-3;
 /// Seconds after starting before one-shots may play.
 const WARM_UP: f64 = 4.0;
-/// One-shots sounding at once, at most.
+/// One-shots started within [`SOUNDS_FOR`] seconds, at most: about as long as one lasts.
 const MAX_SOUNDING: usize = 8;
+const SOUNDS_FOR: f64 = 2.5;
 
 /// Something for the player to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,7 +109,7 @@ impl Mixer {
     }
 
     /// Advances by `dt` seconds. `samples` are the scan's blocks per group, `listener` the
-    /// player's ears, and `length(sound, variant)` a one-shot's length in seconds.
+    /// player's ears.
     #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
@@ -113,12 +120,9 @@ impl Mixer {
         buildings: &[Vec<Vec3>],
         listener: Vec3,
         dt: f32,
-        length: impl Fn(usize, usize) -> f32,
-        variants: (usize, usize),
         cues: &mut Vec<Cue>,
     ) {
         self.now += dt as f64;
-        let (bed_variants, sound_variants) = variants;
         // Ducking by beds uses last frame's levels, so the order of beds does not matter.
         let ducks: Vec<f32> = ambience.beds.iter().map(|bed| self.ducking(ambience, env, &bed.duck)).collect();
         for (i, bed) in ambience.beds.iter().enumerate() {
@@ -129,7 +133,7 @@ impl Mixer {
             if state.level > SILENT {
                 if state.next_at.is_none_or(|at| self.now >= at) {
                     let last = self.beds[i].last;
-                    let variant = self.pick(bed_variants, last);
+                    let variant = self.pick(bed.segments.len(), last);
                     let state = &mut self.beds[i];
                     state.last = Some(variant);
                     state.next_at = Some(self.now + (SEGMENT - OVERLAP) as f64);
@@ -178,90 +182,11 @@ impl Mixer {
             let distance = at.map_or(0.0, |at| at.distance(listener));
             let volume = sound.volume * (0.6 + 0.4 * weight) * self.ducking(ambience, env, &sound.duck) * sound.reach / (sound.reach + distance);
             let speed = sound.pitch.0 + (sound.pitch.1 - sound.pitch.0) * self.unit();
-            let variant = self.pick(sound_variants, None);
+            let variant = self.pick(sound.takes.len(), None);
             self.ready_at[i] = now + sound.cooldown as f64;
-            self.sounding.push(now + (length(i, variant) / speed) as f64);
+            self.sounding.push(now + SOUNDS_FOR);
             let muffle = self.muffling(env, &sound.duck);
             cues.push(Cue::Sound { sound: i, variant, at, volume, speed, muffle });
-        }
-    }
-}
-
-/// A sample a clip is kept in: a float, or 16 bits (full scale at ±32767).
-pub trait Sample: Copy {
-    fn to_f32(self) -> f32;
-    fn from_f32(value: f32) -> Self;
-}
-
-impl Sample for f32 {
-    fn to_f32(self) -> f32 {
-        self
-    }
-    fn from_f32(value: f32) -> Self {
-        value
-    }
-}
-
-impl Sample for i16 {
-    fn to_f32(self) -> f32 {
-        self as f32 / i16::MAX as f32
-    }
-    fn from_f32(value: f32) -> Self {
-        (value.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16
-    }
-}
-
-/// Places a mono one-shot in stereo for a listener at `ears`, facing `forward` with
-/// `right` to the right, and blends in its reverb `wet` by `reverb`. Sources behind are a
-/// little quieter, as the ears' shadow makes them; at the listener it sounds from the
-/// middle.
-pub fn place<S: Sample>(dry: &[S], wet: &[Vec<S>; 2], at: Option<Vec3>, ears: Vec3, right: Vec3, forward: Vec3, reverb: f32) -> [Vec<f32>; 2] {
-    let (left_gain, right_gain) = match at {
-        None => (std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2),
-        Some(at) => {
-            let to = at - ears;
-            let distance = to.length().max(0.5);
-            let pan = (to.dot(right) / distance).clamp(-1.0, 1.0);
-            let behind = 1.0 - 0.25 * (-to.dot(forward) / distance).max(0.0);
-            let angle = (pan + 1.0) * std::f32::consts::FRAC_PI_4;
-            (angle.cos() * behind, angle.sin() * behind)
-        }
-    };
-    let dry_gain = 1.0 - 0.35 * reverb;
-    let len = dry.len().max(wet[0].len());
-    let channel = |gain: f32, wet: &[S]| -> Vec<f32> {
-        (0..len).map(|i| dry.get(i).map_or(0.0, |s| s.to_f32()) * gain * dry_gain + wet.get(i).map_or(0.0, |s| s.to_f32()) * reverb).collect()
-    };
-    [channel(left_gain, &wet[0]), channel(right_gain, &wet[1])]
-}
-
-/// Every how many samples a fully muffled bed keeps one: past its cutoff there is nothing
-/// left to keep at the full rate, and a bed so kept takes a quarter of the memory.
-pub const MUFFLED_STEP: usize = 4;
-
-/// A bed's segment fully muffled, as heard from indoors: low-passed to `cutoff` Hz and
-/// kept at a [`MUFFLED_STEP`]th of the rate.
-pub fn muffled(mut channels: [Vec<f32>; 2], cutoff: f32) -> [Vec<f32>; 2] {
-    muffle(&mut channels, 1.0, cutoff.min(crate::sfx::RATE as f32 / MUFFLED_STEP as f32 * 0.4));
-    channels.map(|channel| channel.into_iter().step_by(MUFFLED_STEP).collect())
-}
-
-/// Muffles a placed one-shot by `amount` (0: as it is, 1: down to `cutoff` Hz) with a gentle
-/// low-pass, as a wall between makes it: the cutoff falls evenly in pitch from open air.
-pub fn muffle(channels: &mut [Vec<f32>; 2], amount: f32, cutoff: f32) {
-    if amount <= 0.0 || cutoff >= OPEN_AIR_HZ {
-        return;
-    }
-    let hz = OPEN_AIR_HZ * (cutoff / OPEN_AIR_HZ).powf(amount.min(1.0));
-    let a = 1.0 - (-std::f32::consts::TAU * hz / crate::sfx::RATE as f32).exp();
-    for channel in channels {
-        // Two one-pole passes: 12 dB an octave, soft enough to keep the sound's shape.
-        for _ in 0..2 {
-            let mut y = 0.0;
-            for s in channel.iter_mut() {
-                y += a * (*s - y);
-                *s = y;
-            }
         }
     }
 }
@@ -278,8 +203,8 @@ mod tests {
             name: FILE.into(),
             source: r#"(
                 groups: [(name: "leaves", tags: ["leaves"], range: (0, 1))],
-                beds: [(name: "rustle", sound: Rustle, volume: 0.5, fade: 2, when: {"leaves": (min: 0.5)}, duck: {"rain": 0.8})],
-                sounds: [(name: "bird", sound: Warbler, volume: 0.4, at: Block("leaves"), per_minute: 30, cooldown: 1, reach: 10)],
+                beds: [(name: "rustle", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 0.5, fade: 2, when: {"leaves": (min: 0.5)}, duck: {"rain": 0.8})],
+                sounds: [(name: "bird", takes: ["t.ogg"], volume: 0.4, at: Block("leaves"), per_minute: 30, cooldown: 1, reach: 10)],
             )"#
             .into(),
         }])
@@ -289,7 +214,7 @@ mod tests {
     fn run(mixer: &mut Mixer, ambience: &Ambience, env: &Environment, samples: &[Vec<IVec3>], seconds: f32) -> Vec<Cue> {
         let mut cues = Vec::new();
         for _ in 0..(seconds * 60.0) as usize {
-            mixer.update(ambience, env, samples, &[], &[], Vec3::ZERO, 1.0 / 60.0, |_, _| 1.0, (3, 5), &mut cues);
+            mixer.update(ambience, env, samples, &[], &[], Vec3::ZERO, 1.0 / 60.0, &mut cues);
         }
         cues
     }
@@ -347,36 +272,5 @@ mod tests {
         env.set_group(0, 1.0);
         let cues = run(&mut mixer, &ambience, &env, &[vec![IVec3::ZERO]], WARM_UP as f32 - 0.1);
         assert!(cues.iter().all(|c| !matches!(c, Cue::Sound { .. })));
-    }
-
-    #[test]
-    fn placing_pans_by_direction() {
-        let dry = vec![1.0; 10];
-        let wet = [vec![0.0; 20], vec![0.0; 20]];
-        let [l, r] = place(&dry, &wet, Some(Vec3::new(5.0, 0.0, 0.0)), Vec3::ZERO, Vec3::X, Vec3::NEG_Z, 0.0);
-        assert!(r[0] > 0.99 && l[0] < 0.01, "a source on the right is heard on the right");
-        assert_eq!(l.len(), 20);
-        let [l, r] = place(&dry, &wet, None, Vec3::ZERO, Vec3::X, Vec3::NEG_Z, 0.0);
-        assert!((l[0] - r[0]).abs() < 1e-6);
-    }
-
-    /// Indoors an outdoor one-shot loses its brightness, not its body; out in the open it
-    /// is left as it is.
-    #[test]
-    fn muffling_darkens_without_silencing() {
-        let tone = |hz: f32| -> [Vec<f32>; 2] {
-            let wave: Vec<f32> = (0..crate::sfx::RATE as usize / 2).map(|i| (i as f32 * std::f32::consts::TAU * hz / crate::sfx::RATE as f32).sin()).collect();
-            [wave.clone(), wave]
-        };
-        let rms = |c: &[Vec<f32>; 2]| (c[0][c[0].len() / 2..].iter().map(|s| s * s).sum::<f32>() / (c[0].len() / 2) as f32).sqrt();
-        let heard = |hz: f32, amount: f32| {
-            let mut c = tone(hz);
-            muffle(&mut c, amount, 700.0);
-            rms(&c) / rms(&tone(hz))
-        };
-        assert_eq!(heard(5000.0, 0.0), 1.0);
-        assert!(heard(150.0, 1.0) > 0.9, "the body: {}", heard(150.0, 1.0));
-        assert!(heard(5000.0, 1.0) < 0.05, "the brightness: {}", heard(5000.0, 1.0));
-        assert!(heard(5000.0, 0.5) > heard(5000.0, 1.0) && heard(5000.0, 0.5) < 0.9, "half indoors, half muffled");
     }
 }
