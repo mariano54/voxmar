@@ -20,6 +20,9 @@
         pieces: [("campfire", (0, 0)), ("oak_log_bench", (0, 2)), ("chest", (2, 0)), ("oak_woodpile", (-2, 1))],
         holds: [("flint", 2), ("stick", 2), ("bread", 1), ("bread", 1), ("twine", 3), ("gold_coin", 6)],
     )),
+    // Whoever left the fire comes back at the first dusk (wandering.ron), to a player by
+    // then somewhere in the open with the night coming on.
+    guest: Some("the_camper"),
     // It opens under a fair sky, whatever the land's weather would have been: a storm met in
     // the first minute, before there is a roof or a fire to go to, is no welcome.
     fair: Some(("cumulus", 9.0)),

@@ -135,11 +135,14 @@ pub struct Modifiers {
     /// The most logs of a tree the player's axe brings down at a stroke (`felling`); 0 fells
     /// none. The most of several counts.
     pub fells: u8,
+    /// The most blocks of a patch of clay or gravel the player's shovel lifts with the one dug
+    /// (`spadework`); 0 lifts none. The most of several counts.
+    pub digs: u8,
 }
 
 impl Default for Modifiers {
     fn default() -> Self {
-        Self { heal: 1.0, hurt_every: None, warmth: 0.0, home_warmth: 0.0, max_health: 0, max_health_share: 1.0, speed: 1.0, mining: 1.0, xp: 1.0, fishing: 1.0, meal_heal: 1.0, meal_time: 1.0, finds: 0.0, store_room: 1.0, step_up: 0.0, fells: 0 }
+        Self { heal: 1.0, hurt_every: None, warmth: 0.0, home_warmth: 0.0, max_health: 0, max_health_share: 1.0, speed: 1.0, mining: 1.0, xp: 1.0, fishing: 1.0, meal_heal: 1.0, meal_time: 1.0, finds: 0.0, store_room: 1.0, step_up: 0.0, fells: 0, digs: 0 }
     }
 }
 
@@ -175,6 +178,7 @@ impl Modifiers {
             store_room: sum.store_room * m.store_room,
             step_up: sum.step_up.max(m.step_up),
             fells: sum.fells.max(m.fells),
+            digs: sum.digs.max(m.digs),
         })
     }
 }
