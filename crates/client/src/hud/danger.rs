@@ -10,6 +10,7 @@ use bevy::ui::UiTransform;
 use super::HealthHeart;
 use crate::creatures::Creatures;
 use crate::fight::Fighting;
+use crate::fight_fx::{CameraKick, FightLook, Reacted};
 use crate::menu::Screen;
 use crate::player::{LocalPlayer, UiState};
 use crate::settings::Settings;
@@ -19,9 +20,8 @@ use crate::ui::skin::{PX, Piece};
 const LOW: f32 = 0.3;
 /// Heartbeats a second at that share, and with almost nothing left.
 const BEATS: (f32, f32) = (1.1, 2.2);
-/// Seconds a blow's arc and its reddening of the edges last.
+/// Seconds a blow's arc lasts.
 const ARC_SECONDS: f64 = 1.1;
-const SHOCK_SECONDS: f64 = 0.45;
 /// Arcs shown at once.
 const ARCS: usize = 4;
 /// How far from the crosshair an arc lies, in screen pixels.
@@ -35,7 +35,7 @@ pub struct DangerPlugin;
 impl Plugin for DangerPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PostStartup, spawn)
-            .add_systems(Update, (arcs, edges).run_if(in_state(Screen::InGame)))
+            .add_systems(Update, (arcs, edges.after(Reacted)).run_if(in_state(Screen::InGame)))
             .add_systems(OnExit(Screen::InGame), |mut marks: Query<&mut Visibility, Or<(With<Arc>, With<Edges>)>>| {
                 marks.iter_mut().for_each(|mut visibility| *visibility = Visibility::Hidden);
             });
@@ -45,9 +45,10 @@ impl Plugin for DangerPlugin {
 /// An arc toward one of the latest blows, the newest first.
 #[derive(Component)]
 struct Arc(usize);
-/// The red round the edges of the view.
+/// The red round the edges of the view: for a blow, as `combat_fx.ron` has it, and pulsing
+/// while little health is left.
 #[derive(Component)]
-struct Edges;
+pub struct Edges;
 
 /// White, clear in the middle and full in the corners, to be tinted and stretched over the
 /// view, which gives it the view's own shape.
@@ -134,7 +135,7 @@ fn edges(
     ui: Res<UiState>,
     settings: Res<Settings>,
     player: Res<LocalPlayer>,
-    fighting: Res<Fighting>,
+    (look, kick): (Option<Res<FightLook>>, Res<CameraKick>),
     mut edges: Query<(&mut ImageNode, &mut Visibility), With<Edges>>,
     mut heart: Query<&mut UiTransform, With<HealthHeart>>,
     mut beat: Local<f32>,
@@ -143,8 +144,8 @@ fn edges(
     let (Ok((mut image, mut visibility)), Ok(mut heart)) = (edges.single_mut(), heart.single_mut()) else { return };
     let share = player.health as f32 / player.max_health.max(1) as f32;
     let low = player.health > 0 && !player.dead && share <= LOW && player.joined;
-    let now = time.elapsed_secs_f64();
-    let shock = fighting.hurt.iter().rev().find(|h| h.1 > 0).map_or(0.0, |h| (1.0 - (now - h.3) / SHOCK_SECONDS).clamp(0.0, 1.0) as f32);
+    let shock = look.as_ref().map_or(0.0, |look| kick.edges(&look.camera, time.elapsed_secs()));
+    let shock = if shock > 0.002 { shock } else { 0.0 };
     if (!low && shock == 0.0) || ui.menu_open {
         if !*idle {
             *idle = true;
@@ -161,8 +162,8 @@ fn edges(
         *heart = UiTransform::from_scale(Vec2::splat(1.0 + 0.3 * pulse));
     }
     let glow = if low { 0.30 + 0.25 * need + 0.2 * pulse } else { 0.0 };
-    let strength = glow.max(0.6 * shock);
-    image.color = RED.with_alpha(strength);
+    let red = look.as_ref().map_or(RED, |look| look.camera.vignette.color());
+    image.color = red.with_alpha(glow.max(shock));
     visibility.set_if_neq(Visibility::Inherited);
 }
 

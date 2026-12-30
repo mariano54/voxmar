@@ -18,6 +18,9 @@ use crate::ui::widgets::{LARGE, Meter, TEXT, UiFont, set_meter, shadowed, space,
 const LINGERS: f32 = 12.0;
 const WITHIN: f32 = 40.0;
 const WIDTH: f32 = 230.0 * PX;
+const TOP: f32 = 26.0 * PX;
+/// Where the bar ends, which what is announced under it keeps clear of.
+pub const FOOT: f32 = TOP + 34.0 * PX;
 
 pub struct BossPlugin;
 
@@ -30,7 +33,7 @@ impl Plugin for BossPlugin {
 }
 
 #[derive(Component)]
-struct BossBar;
+pub struct BossBar;
 #[derive(Component)]
 struct BossName;
 #[derive(Component)]
@@ -38,7 +41,7 @@ struct BossHealth;
 
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
-    let row = Node { position_type: PositionType::Absolute, top: Val::Px(26.0 * PX), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() };
+    let row = Node { position_type: PositionType::Absolute, top: Val::Px(TOP), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() };
     commands.spawn((row, BossBar, Visibility::Hidden, GlobalZIndex(0))).with_children(|row| {
         let column = Node { width: Val::Px(WIDTH), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(space::HAIR), ..default() };
         row.spawn(column).with_children(|column| {

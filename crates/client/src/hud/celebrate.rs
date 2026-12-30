@@ -49,7 +49,7 @@ impl Plugin for CelebratePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Stage>()
             .add_systems(PostStartup, spawn)
-            .add_systems(Update, ((take_levels, take_quests, take_found), advance, burst, draw).chain().run_if(in_state(Screen::InGame)))
+            .add_systems(Update, ((take_levels, take_quests, take_found), advance, burst, make_way, draw).chain().run_if(in_state(Screen::InGame)))
             .add_systems(OnExit(Screen::InGame), leave);
     }
 }
@@ -541,11 +541,20 @@ pub enum BannerText {
     Opens,
 }
 
+/// How far down the banner stands.
+const TOP: Val = Val::Percent(8.0);
+
+/// The banner stands under the bar of a boss being fought.
+fn make_way(boss: Query<&Visibility, (With<super::boss::BossBar>, Changed<Visibility>)>, mut row: Query<&mut Node, With<BannerRow>>) {
+    let (Ok(boss), Ok(mut row)) = (boss.single(), row.single_mut()) else { return };
+    row.top = if *boss == Visibility::Hidden { TOP } else { Val::Px(super::boss::FOOT) };
+}
+
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
     // Centred, under the way home at the top of the screen: the icon before its turning rays,
     // the title on a nameplate, and the rest under it. No box: play goes on behind it.
-    let row = Node { position_type: PositionType::Absolute, top: Val::Percent(8.0), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() };
+    let row = Node { position_type: PositionType::Absolute, top: TOP, width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() };
     let plate = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(PX), padding: UiRect::horizontal(Val::Px(30.0 * PX)), ..default() };
     commands.spawn((row, GlobalZIndex(1), BannerRow, Visibility::Hidden)).with_children(|row| {
         row.spawn((plate, BannerPlate, BackgroundGradient::default())).with_children(|plate| {
