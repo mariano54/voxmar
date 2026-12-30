@@ -184,7 +184,8 @@ fn lamp_shade(level: f32, to_lamp: vec3<f32>, lamp_level: f32, normal: vec3<f32>
     let turned = select(0.3 + select(0.12, 1.05, cosine > 0.0) * cosine, 0.85, soft);
     let near = max(away, 0.55 * come);
     let pool = LAMP_POOL * select(saturate(cosine * 1.1 + 0.12), 0.6, soft) / (1.0 + 0.8 * near * near);
-    return spread * mix(0.8, turned, sure) + pool * sure * smoothstep(0.4, 0.9, lamp_level);
+    // Gone with the light itself, or the dark past its last block began at a line.
+    return spread * mix(0.8, turned, sure) + pool * sure * smoothstep(0.4, 0.9, lamp_level) * smoothstep(0.0, 0.3, level);
 }
 
 // How much brighter than the spread light the pool right by a flame is.

@@ -124,13 +124,14 @@ fn the_shaders_around_the_terrain_compose_and_validate() {
     let lit: &[&str] = &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES"];
     // As Bevy sets for a skinned mesh with normals and a skin's coordinates.
     let body: &[&str] = &["DISTANCE_FOG", "VERTEX_OUTPUT_INSTANCE_INDEX", "VERTEX_POSITIONS", "VERTEX_NORMALS", "VERTEX_UVS", "VERTEX_UVS_A", "SKINNED"];
-    let shaders: [(&str, &[&str]); 14] = [
+    let shaders: [(&str, &[&str]); 15] = [
         ("voxel.wgsl", lit),
         ("voxel.wgsl", &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES", "CUTOUT", "FRINGE"]),
         ("voxel.wgsl", &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES", "TRANSLUCENT"]),
         ("grass.wgsl", lit),
         ("lod.wgsl", lit),
         ("items.wgsl", lit),
+        ("models.wgsl", lit),
         ("particles.wgsl", lit),
         ("volumetric.wgsl", &["MARCH", "CLOUD_MAP", "NOISE_TEXTURES"]),
         ("volumetric.wgsl", &["ACCUMULATE", "MULTISAMPLED"]),
