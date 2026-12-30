@@ -36,6 +36,7 @@ use crate::lang::Locale;
 use crate::menu::Screen;
 use crate::net::{Net, RemotePlayers};
 use crate::player::{LocalPlayer, UiState};
+use crate::portraits::Portrait;
 use crate::session::Launch;
 use crate::ui::skin::{PX, Piece};
 use crate::ui::widgets::space;
@@ -131,6 +132,14 @@ pub struct Readout {
     pub health: Option<f32>,
     /// Kept, young, ready to breed: each as written, and its colour.
     pub tags: Vec<(String, Color)>,
+    /// What its picture is of: a block or an item, or a kind of creature.
+    pub picture: Option<Picture>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Picture {
+    Item(BlockId),
+    Creature(voxmar_engine::creature::CreatureId),
 }
 
 /// Tags shown at most: kept, young, ready.
@@ -227,6 +236,11 @@ fn station_tags(locale: &Locale, name: impl Fn(BlockId) -> String, at: IVec3, re
 struct ReadoutStrip;
 #[derive(Component)]
 struct ReadoutPlate;
+/// The picture beside the words: an item's, or a creature's portrait.
+#[derive(Component)]
+struct ReadoutItem;
+#[derive(Component)]
+struct ReadoutPortrait;
 #[derive(Component)]
 struct ReadoutName;
 #[derive(Component)]
@@ -245,17 +259,18 @@ struct ReadoutDot(usize);
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
     let strip = Node { position_type: PositionType::Absolute, left: Val::Px(space::GAP), top: Val::Px(space::GAP), ..default() };
-    let plate = Node {
-        flex_direction: FlexDirection::Column,
-        align_items: AlignItems::Start,
-        row_gap: Val::Px(space::HAIR),
-        padding: UiRect::axes(Val::Px(space::GAP), Val::Px(space::INNER)),
-        ..default()
-    };
+    let plate = Node { align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), padding: UiRect::axes(Val::Px(space::GAP), Val::Px(space::INNER)), ..default() };
+    let words = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Start, row_gap: Val::Px(space::HAIR), ..default() };
     let line = Node { column_gap: Val::Px(space::INNER), ..default() };
     let bar = Node { align_self: AlignSelf::Stretch, min_width: Val::Px(40.0 * PX), height: Val::Px(4.0 * PX), padding: UiRect::all(Val::Px(PX)), ..default() };
     commands.spawn((strip, ReadoutStrip, GlobalZIndex(1))).with_children(|strip| {
         strip.spawn((plate, Piece::Tooltip.image(), ReadoutPlate, Visibility::Hidden)).with_children(|plate| {
+            let side = Val::Px(16.0 * PX);
+            plate.spawn((Node { width: side, height: side, flex_shrink: 0.0, display: Display::None, ..default() }, ImageNode::default(), ReadoutItem));
+            let (portrait, mut frame, image) = Portrait { creature: voxmar_engine::creature::CreatureId(0), known: true, large: false }.framed();
+            frame.display = Display::None;
+            plate.spawn((portrait, frame, image, ReadoutPortrait));
+            plate.spawn(words).with_children(|plate| {
             plate.spawn(line).with_children(|line| {
                 line.spawn((shadowed(font, "", BODY, TEXT), ReadoutName));
                 line.spawn((shadowed(font, "", BODY, GOLD), ReadoutLevel));
@@ -275,6 +290,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
                 Piece::BarHealth.image(),
                 ReadoutFill,
             ));
+            });
         });
     });
 }
@@ -357,6 +373,11 @@ fn show(
     mut tag_row: Query<&mut Node, (With<ReadoutTags>, Without<ReadoutFill>)>,
     mut tag_texts: Query<(&ReadoutTag, &mut Text, &mut TextColor, &mut Visibility), (Without<ReadoutName>, Without<ReadoutLevel>, Without<ReadoutPlate>, Without<ReadoutBar>)>,
     mut dots: Query<(&ReadoutDot, &mut Visibility), (Without<ReadoutTag>, Without<ReadoutPlate>, Without<ReadoutBar>)>,
+    (images, mut item, mut portrait): (
+        Res<crate::hud::HudImages>,
+        Query<(&mut Node, &mut ImageNode), (With<ReadoutItem>, Without<ReadoutFill>, Without<ReadoutTags>)>,
+        Query<(&mut Node, &mut Portrait), (With<ReadoutPortrait>, Without<ReadoutItem>, Without<ReadoutFill>, Without<ReadoutTags>)>,
+    ),
 ) {
     let screen_open = ui.inventory_open || ui.character_open || ui.journal_open || ui.quests_open || ui.menu_open;
     let (launch, player, creatures, players) = (&sight.launch, &sight.player, &sight.creatures, &sight.players);
@@ -381,6 +402,7 @@ fn show(
                 colour: level_colour(def.level, ours),
                 health: seen.struck.then(|| seen.health as f32 / def.health.max(1) as f32),
                 tags: tags(&locale, players, &seen),
+                picture: Some(Picture::Creature(seen.species)),
             }
         }),
         Some(Subject::Block(block)) => {
@@ -393,12 +415,12 @@ fn show(
                 }
                 _ => wants(&locale, &launch.content, player, block),
             };
-            Some(Readout { name: locale.block(def), name_colour: rarity_color(def.rarity), tags, ..Readout::default() })
+            Some(Readout { name: locale.block(def), name_colour: rarity_color(def.rarity), tags, picture: Some(Picture::Item(block)), ..Readout::default() })
         }
         Some(Subject::Item(stack)) => {
             let def = sight.world.registry.def(stack.item);
             let count = if stack.count > 1 { locale.format("target.count", &[("count", &stack.count)]) } else { String::new() };
-            Some(Readout { name: locale.block(def), name_colour: rarity_color(def.rarity), level: count, colour: SOFT, ..Readout::default() })
+            Some(Readout { name: locale.block(def), name_colour: rarity_color(def.rarity), level: count, colour: SOFT, picture: Some(Picture::Item(stack.item)), ..Readout::default() })
         }
         Some(Subject::Player(id)) => players.name(id).map(|who| Readout { name: who.to_owned(), name_colour: ACCENT, ..Readout::default() }),
         None => None,
@@ -406,6 +428,24 @@ fn show(
     .unwrap_or_default();
     if *readout == next {
         return;
+    }
+    let shown = |node: &mut Node, shown: bool| {
+        let display = if shown { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
+        }
+    };
+    if let Ok((mut node, mut image)) = item.single_mut() {
+        shown(&mut node, matches!(next.picture, Some(Picture::Item(_))));
+        if let Some(Picture::Item(item)) = next.picture {
+            image.image = images.icons.get(item.0 as usize).cloned().unwrap_or_default();
+        }
+    }
+    if let Ok((mut node, mut portrait)) = portrait.single_mut() {
+        shown(&mut node, matches!(next.picture, Some(Picture::Creature(_))));
+        if let Some(Picture::Creature(creature)) = next.picture {
+            portrait.set_if_neq(Portrait { creature, ..*portrait });
+        }
     }
     if let Ok(mut visibility) = plate.single_mut() {
         visibility.set_if_neq(if next.name.is_empty() { Visibility::Hidden } else { Visibility::Inherited });

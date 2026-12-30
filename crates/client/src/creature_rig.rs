@@ -120,13 +120,18 @@ impl RigBody {
             .clone()
     }
 
+    /// The skin painted in `coat`.
+    pub fn painted(&self, coat: &Coat) -> Pixels {
+        coat::paint(&self.rig, &self.chart, &self.skin, self.slots.as_ref(), coat)
+    }
+
     /// The skin in `coat`, painted the first time it is seen. A quarter of a millisecond or
     /// so, once for each coat.
     pub fn worn(&mut self, coat: Coat, images: &mut Assets<Image>) -> Handle<Image> {
         if let Some((_, image)) = self.coats.iter().find(|(c, _)| *c == coat) {
             return image.clone();
         }
-        let painted = coat::paint(&self.rig, &self.chart, &self.skin, self.slots.as_ref(), &coat);
+        let painted = self.painted(&coat);
         let extent = Extent3d { width: painted.width, height: painted.height, depth_or_array_layers: 1 };
         let mut image = Image::new(extent, TextureDimension::D2, painted.data, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
         image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor { mag_filter: ImageFilterMode::Nearest, min_filter: ImageFilterMode::Nearest, ..default() });

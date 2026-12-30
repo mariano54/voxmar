@@ -16,7 +16,8 @@
 //! quest's page says first why it is worth doing (the reason and the reward), then what
 //! comes first if anything, its routes (any one finishes it) with each goal's progress,
 //! and its rewards, and pins it while it is open. The quests pinned (`core/quests.ron`'s
-//! tracker says how many) stand at the right of the screen with their live progress, and
+//! tracker says how many) stand at the right of the screen with their live progress, the first
+//! under way in full and the rest a line each, recede while nothing in them changes, and
 //! drop off a moment after they are done. The quests and their progress are the server's
 //! (`voxmar_engine::quest`, docs/quests.md).
 
@@ -42,9 +43,11 @@ use crate::player::{LocalPlayer, UiState};
 use crate::session::Launch;
 use crate::settings::Settings;
 use crate::ui::skin::{PX, Piece};
+use crate::ui::motion::Arrive;
+use crate::ui::presence::{Presence, Wanted};
 use crate::ui::sound::UiSound;
 use crate::ui::widgets::{
-    ACCENT, BODY, ButtonStyle, GOLD, MUTED, SCRIM, SHADOW, SOFT, ScrollList, TEXT, UiFont, button_row, panel, screen, shadowed, space, spawn_button, spawn_scroll_more,
+    ACCENT, BODY, ButtonStyle, GOLD, MUTED, SCRIM, SHADOW, SOFT, ScrollList, TEXT, UiFont, button_row, ink, panel, screen, shadowed, space, spawn_button, spawn_scroll_more,
     text,
 };
 
@@ -66,7 +69,8 @@ impl Plugin for QuestsPlugin {
                     shown.set_if_neq(Visibility::Hidden);
                 }
             })
-            .add_systems(Update, ((open_start, choose_on_open, show, pick, show_card, go_to_path, claim, turn_ways, keep_web_in_range, drag_web, zoom_web, go_to_current, draw).chain().after(crate::ui::prune::PruneWakeSystems), (fit_lines.after(crate::ui::widgets::scroll_lists), run_light, swell, breathe, lay_ground).chain().after(draw).run_if(book_shown), (seed_pins, retire, track, measure_room, squeeze).chain(), hear_quests).run_if(in_state(Screen::InGame)));
+            .add_systems(Update, open_start.in_set(super::screens::ScreenSystems).run_if(in_state(Screen::InGame)))
+            .add_systems(Update, ((choose_on_open, pick, show_card, go_to_path, claim, turn_ways, keep_web_in_range, drag_web, zoom_web, go_to_current, draw).chain().after(crate::ui::presence::PresenceSystems), (fit_lines.after(crate::ui::widgets::scroll_lists), run_light, swell, breathe, lay_ground).chain().after(draw).run_if(book_shown), (seed_pins, retire, track, recede, measure_room, squeeze).chain(), hear_quests).run_if(in_state(Screen::InGame)));
     }
 }
 
@@ -344,6 +348,15 @@ fn skill_words(locale: &Locale, content: &Content, name: &str) -> String {
         Some(id) => locale.skill(content.skills.get(id)),
         None => title_from_id(name),
     }
+}
+
+/// What a quest gives, a picture for each reward.
+pub(crate) fn reward_icons(content: &Content, images: &HudImages, quest: &QuestDef) -> Vec<Handle<Image>> {
+    let picture = |reward: &Reward| match reward {
+        Reward::Item(item, _) => item_id(content, package(quest), item).and_then(|id| images.icons.get(id.0 as usize)).cloned(),
+        Reward::Xp(skill, _) => skill_id(content, skill).and_then(|id| images.skills.get(id.0 as usize)).cloned(),
+    };
+    quest.rewards.iter().filter_map(picture).collect()
 }
 
 /// What a quest gives, each reward in words.
@@ -739,13 +752,14 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, style: Res<InterfaceStyle>) 
     // down from under the bar of the screens' keys to the HUD's foot (`screens::clear_of_hud`
     // keeps it clear of both). The bar names the screen, so the book needs no heading.
     let (root, backdrop) = screen(SCRIM);
-    commands.spawn((QuestScreen, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Quests), root, backdrop, Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
-        let (mut card, image) = panel(0.0);
-        card.width = Val::Percent(style.book_width);
-        card.flex_grow = 1.0;
-        card.min_height = Val::ZERO;
-        card.padding = UiRect::all(Val::Px(space::INNER));
-        root.spawn((card, image)).with_children(|card| {
+    commands.spawn((QuestScreen, Presence::new(Wanted::Quests), root, backdrop, GlobalZIndex(1))).with_children(|root| {
+        let mut book = panel(0.0);
+        book.0.width = Val::Percent(style.book_width);
+        book.0.flex_grow = 1.0;
+        book.0.min_height = Val::ZERO;
+        // Within the trim's corner plates.
+        book.0.padding = UiRect::all(Val::Px(9.0 * PX));
+        root.spawn(book).with_children(|card| {
             // The chapters, the web filling what is left, and the picked quest's page at the
             // right.
             card.spawn(Node { flex_grow: 1.0, min_height: Val::ZERO, column_gap: Val::Px(space::GAP), ..default() }).with_children(|columns| {
@@ -763,7 +777,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, style: Res<InterfaceStyle>) 
                 // The web fills the rest, over its dotted ground (which `fit_lines` moves with
                 // it); the picked quest's card stands over its right side.
                 let stage = Node { flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, overflow: Overflow::clip(), ..default() };
-                columns.spawn((Stage, stage, Piece::Well.image())).with_children(|stage| {
+                columns.spawn((Stage, stage, Piece::Tray.image())).with_children(|stage| {
                     let ground = Node { position_type: PositionType::Absolute, left: Val::ZERO, top: Val::ZERO, right: Val::ZERO, bottom: Val::ZERO, ..default() };
                     stage.spawn((ground, Ground));
                     // Beside the card while it shows (`show_card`), so no quest stands under it.
@@ -776,10 +790,10 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, style: Res<InterfaceStyle>) 
                         bottom: Val::Px(space::HAIR),
                         width: Val::Px(SIDEBAR),
                         flex_direction: FlexDirection::Column,
-                        padding: UiRect::all(Val::Px(space::INNER)),
+                        padding: UiRect::all(Val::Px(space::GAP)),
                         ..default()
                     };
-                    stage.spawn((QuestCard, card, Piece::Tooltip.image(), Visibility::Hidden, bevy::ui::FocusPolicy::Block)).with_children(|card| {
+                    stage.spawn((QuestCard, card, Piece::Page.image(), Visibility::Hidden, bevy::ui::FocusPolicy::Block)).with_children(|card| {
                         // A line kept under the page for its "more below" arrow, so the arrow
                         // never sits over its words.
                         let side = Node { flex_grow: 1.0, min_height: Val::ZERO, flex_direction: FlexDirection::Column, padding: UiRect::bottom(Val::Px(BODY + space::HAIR)), ..default() };
@@ -805,12 +819,6 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, style: Res<InterfaceStyle>) 
         let name = Node { position_type: PositionType::Absolute, padding: UiRect::axes(Val::Px(space::INNER), Val::Px(space::HAIR)), ..default() };
         root.spawn((QuestName, name, Piece::Tooltip.image(), Visibility::Hidden, GlobalZIndex(2), bevy::ui::FocusPolicy::Pass)).with_child((shadowed(font, "", BODY, TEXT), TightLine));
     });
-}
-
-fn show(ui: Res<UiState>, mut root: Query<&mut Visibility, (With<QuestScreen>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>) {
-    if let Ok(mut visibility) = root.single_mut() {
-        visibility.set_if_neq(if book_shown(ui) { Visibility::Inherited } else { Visibility::Hidden });
-    }
 }
 
 /// Whether the book is on screen: what only moves what it shows waits on it.
@@ -1222,7 +1230,7 @@ fn draw(
                     let head_name = head.map(|i| quests[i].name.clone());
                     let at = head.map_or(Vec2::ZERO, brought);
                     let (words, faint) = if finished { (MUTED, 0.45) } else { (TEXT, 1.0) };
-                    area.spawn((Button, crate::ui::widgets::HoverLight, LaneHead { head: head_name, at }, node, BackgroundColor(SHADOW.with_alpha(0.45)))).with_children(|header| {
+                    area.spawn((Button, crate::ui::widgets::HoverLight, LaneHead { head: head_name, at }, node, BackgroundColor(Color::srgba(0.035, 0.05, 0.09, 0.94)))).with_children(|header| {
                         header.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::HAIR), ..default() }).with_children(|top| {
                             let icon = images.icons.get(path.icon.0 as usize).cloned().unwrap_or_default();
                             top.spawn((Node { width: Val::Px(PATH_ICON), height: Val::Px(PATH_ICON), flex_shrink: 0.0, ..default() }, ImageNode::new(icon).with_color(Color::WHITE.with_alpha(faint))));
@@ -1242,7 +1250,7 @@ fn draw(
     if let Ok(detail) = detail.single() {
         commands.entity(detail).despawn_children().with_children(|detail| {
             let Some(quest) = view.picked.as_deref().and_then(|name| content.quests.get(name)) else {
-                detail.spawn((Localized("quest.pick"), text(font, "", BODY, MUTED)));
+                detail.spawn((Localized("quest.pick"), text(font, "", BODY, ink::MUTED)));
                 return;
             };
             let standing = standing(content, &player, quest);
@@ -1250,12 +1258,12 @@ fn draw(
             // Its name and where it stands, then what can be done with it: claim its rewards,
             // pin it.
             detail.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::FlexStart, column_gap: Val::Px(space::GAP), flex_shrink: 0.0, ..default() }).with_children(|top| {
-                top.spawn((Node { flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, ..default() }, shadowed(font, title(&locale, quest), BODY, GOLD)));
+                top.spawn((Node { flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, ..default() }, text(font, title(&locale, quest), BODY, ink::HEAD)));
                 let status = match standing {
-                    Standing::Done if claimable(&player, &quest.name) => (locale.get("quest.status.ready").to_owned(), GOLD),
-                    Standing::Done => (locale.get("quest.status.done").to_owned(), GOLD),
-                    Standing::Open => (locale.get("quest.status.open").to_owned(), ACCENT),
-                    Standing::Waiting => (locale.get("quest.status.waiting").to_owned(), MUTED),
+                    Standing::Done if claimable(&player, &quest.name) => (locale.get("quest.status.ready").to_owned(), ink::HEAD),
+                    Standing::Done => (locale.get("quest.status.done").to_owned(), ink::GOOD),
+                    Standing::Open => (locale.get("quest.status.open").to_owned(), ink::GOOD),
+                    Standing::Waiting => (locale.get("quest.status.waiting").to_owned(), ink::MUTED),
                 };
                 top.spawn((text(font, status.0, BODY, status.1), TightLine));
                 // Closed, the card goes and the quest is no longer picked.
@@ -1278,15 +1286,15 @@ fn draw(
             }
             // A pixel in from the left: a Japanese line may begin on a glyph that reaches a
             // pixel left of its start.
-            detail.spawn((Node { flex_shrink: 0.0, padding: UiRect::left(Val::Px(PX)), ..default() }, text(font, why(&locale, quest), BODY, SOFT)));
+            detail.spawn((Node { flex_shrink: 0.0, padding: UiRect::left(Val::Px(PX)), ..default() }, text(font, why(&locale, quest), BODY, ink::TEXT)));
             if quest.capstone {
-                detail.spawn((Node { flex_shrink: 0.0, padding: UiRect::left(Val::Px(PX)), ..default() }, Localized("quest.capstone"), shadowed(font, "", BODY, GOLD)));
+                detail.spawn((Node { flex_shrink: 0.0, padding: UiRect::left(Val::Px(PX)), ..default() }, Localized("quest.capstone"), text(font, "", BODY, ink::HEAD)));
             }
             // What it gives, one line each: an item with its count, or experience in a skill
             // with the skill's mark.
             if !quest.rewards.is_empty() {
                 let claimed = state.is_some_and(|s| s.claimed);
-                detail.spawn((Node { flex_shrink: 0.0, margin: UiRect::top(Val::Px(space::INNER)), ..default() }, Localized(if claimed { "quest.rewards.claimed" } else { "quest.rewards" }), shadowed(font, "", BODY, if claimed { MUTED } else { ACCENT })));
+                detail.spawn((Node { flex_shrink: 0.0, margin: UiRect::top(Val::Px(space::INNER)), ..default() }, Localized(if claimed { "quest.rewards.claimed" } else { "quest.rewards" }), text(font, "", BODY, if claimed { ink::MUTED } else { ink::HEAD })));
                 for reward in &quest.rewards {
                     detail.spawn(Node { flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), ..default() }).with_children(|row| {
                         let words = match reward {
@@ -1297,13 +1305,13 @@ fn draw(
                             Reward::Xp(skill, xp) => {
                                 let mark = skill_id(content, skill).and_then(|id| images.skills.get(id.0 as usize).cloned()).unwrap_or_default();
                                 let inset = (SLOT - 16.0 * PX) / 2.0;
-                                row.spawn((Node { width: Val::Px(SLOT), height: Val::Px(SLOT), padding: UiRect::all(Val::Px(inset)), flex_shrink: 0.0, ..default() }, Piece::Well.image())).with_children(|cell| {
+                                row.spawn((Node { width: Val::Px(SLOT), height: Val::Px(SLOT), padding: UiRect::all(Val::Px(inset)), flex_shrink: 0.0, ..default() }, Piece::Slot.image())).with_children(|cell| {
                                     cell.spawn((Node { width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), ..default() }, ImageNode::new(mark)));
                                 });
                                 locale.format("quest.reward.xp", &[("xp", &(*xp as u32)), ("skill", &skill_words(&locale, content, skill))])
                             }
                         };
-                        row.spawn((Node { flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, ..default() }, text(font, words, BODY, if claimed { MUTED } else { TEXT })));
+                        row.spawn((Node { flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, ..default() }, text(font, words, BODY, if claimed { ink::MUTED } else { ink::TEXT })));
                     });
                 }
             }
@@ -1311,7 +1319,7 @@ fn draw(
             if !firsts.is_empty() {
                 let names: Vec<String> = firsts.iter().map(|q| title(&locale, q)).collect();
                 let line = locale.format("quest.after", &[("list", &names.join(locale.get("language.comma")))]);
-                let color = if standing == Standing::Waiting { TEXT } else { MUTED };
+                let color = if standing == Standing::Waiting { ink::BAD } else { ink::MUTED };
                 detail.spawn((Node { flex_shrink: 0.0, ..default() }, text(font, line, BODY, color)));
             }
             // And what it leads to, so the way on is never a guess.
@@ -1319,7 +1327,7 @@ fn draw(
             if !next.is_empty() {
                 let names: Vec<String> = next.iter().map(|q| title(&locale, q)).collect();
                 let line = locale.format("quest.leads", &[("list", &names.join(locale.get("language.comma")))]);
-                detail.spawn((Node { flex_shrink: 0.0, ..default() }, text(font, line, BODY, MUTED)));
+                detail.spawn((Node { flex_shrink: 0.0, ..default() }, text(font, line, BODY, ink::SOFT)));
             }
             // What to do while its work waits, each pressed to turn the book to it.
             for other in waiting_on(content, &player, quest) {
@@ -1330,10 +1338,10 @@ fn draw(
             }
             // What it asks: its goals, or its routes when there are several.
             let asks = if quest.tasks.len() > 1 { "quest.routes" } else { "quest.goals" };
-            detail.spawn((Node { flex_shrink: 0.0, margin: UiRect::top(Val::Px(space::INNER)), ..default() }, Localized(asks), shadowed(font, "", BODY, ACCENT)));
+            detail.spawn((Node { flex_shrink: 0.0, margin: UiRect::top(Val::Px(space::INNER)), ..default() }, Localized(asks), text(font, "", BODY, ink::HEAD)));
             for (t, task) in quest.tasks.iter().enumerate() {
                 if quest.tasks.len() > 1 {
-                    detail.spawn((Node { flex_shrink: 0.0, ..default() }, text(font, locale.format("quest.route", &[("n", &(t + 1))]), BODY, MUTED)));
+                    detail.spawn((Node { flex_shrink: 0.0, ..default() }, text(font, locale.format("quest.route", &[("n", &(t + 1))]), BODY, ink::SOFT)));
                 }
                 for (g, goal) in task.iter().enumerate() {
                     let progress = state.and_then(|s| s.tasks.get(t)?.get(g).copied()).unwrap_or((0, 1));
@@ -1344,9 +1352,9 @@ fn draw(
                     let met = progress.0 >= progress.1 || done;
                     // Waiting, its goals are what is ahead, not progress under way.
                     let color = match (standing, met) {
-                        (Standing::Waiting, _) => MUTED,
-                        (_, true) => GOLD,
-                        _ => TEXT,
+                        (Standing::Waiting, _) => ink::MUTED,
+                        (_, true) => ink::GOOD,
+                        _ => ink::TEXT,
                     };
                     let line = text(font, goal_line(&locale, content, quest, goal, progress, met), BODY, color);
                     // The item it asks for, to click for its recipes (a right click, its uses).
@@ -1910,14 +1918,14 @@ fn item_ways(content: &Content, book: &RecipeBook, goal: &Goal, item: BlockId) -
 /// still fits the column); under it, the recipe viewer's words for how it is done.
 fn way_card(detail: &mut ChildSpawnerCommands, font: &Handle<Font>, images: &HudImages, launch: &Launch, locale: &Locale, entry: &Entry, (key, shown, of): (String, usize, usize)) {
     let content = &launch.content;
-    let card = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(space::HAIR), padding: UiRect::all(Val::Px(space::HAIR)), flex_shrink: 0.0, align_self: AlignSelf::FlexStart, max_width: Val::Percent(100.0), ..default() };
+    let card = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(space::HAIR), padding: UiRect::all(Val::Px(space::INNER)), flex_shrink: 0.0, align_self: AlignSelf::FlexStart, max_width: Val::Percent(100.0), ..default() };
     let line = || Node { align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), ..default() };
-    detail.spawn((card, Piece::Well.image())).with_children(|card| {
+    detail.spawn((card, Piece::Tray.image())).with_children(|card| {
         // A recipe of more inputs than the column holds (a mod's) wraps onto more lines.
         let recipe = Node { flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, row_gap: Val::Px(space::HAIR), max_width: Val::Percent(100.0), ..line() };
         card.spawn(recipe).with_children(|card| {
             super::recipes::way_inputs(card, font, images, content, &entry.method, None, None);
-            card.spawn(shadowed(font, "→", BODY, GOLD));
+            card.spawn((Node { width: Val::Px(12.0 * PX), height: Val::Px(9.0 * PX), flex_shrink: 0.0, ..default() }, Piece::Arrow.image()));
             let (low, high) = entry.count;
             super::recipes::item_cell(card, font, images, Some(entry.output), (high > 1 && low == high).then(|| high.to_string()));
         });
@@ -1925,7 +1933,7 @@ fn way_card(detail: &mut ChildSpawnerCommands, font: &Handle<Font>, images: &Hud
             card.spawn(line()).with_children(|card| {
                 let arrow = |card: &mut ChildSpawnerCommands, label: &str, step: i32| {
                     let node = Node { width: Val::Px(SLOT), height: Val::Px(SLOT), justify_content: JustifyContent::Center, align_items: AlignItems::Center, flex_shrink: 0.0, ..default() };
-                    card.spawn((Button, crate::ui::widgets::HoverLight, WayStep { key: key.clone(), step, of }, node, Piece::Well.image())).with_children(|b| {
+                    card.spawn((Button, crate::ui::widgets::HoverLight, WayStep { key: key.clone(), step, of }, node, Piece::Button.image())).with_children(|b| {
                         b.spawn((shadowed(font, label.to_owned(), BODY, TEXT), TightLine));
                     });
                 };
@@ -1936,7 +1944,7 @@ fn way_card(detail: &mut ChildSpawnerCommands, font: &Handle<Font>, images: &Hud
         }
     });
     for (words, color) in super::recipes::describe(locale, launch, &entry.method) {
-        detail.spawn((Node { flex_shrink: 0.0, padding: UiRect::left(Val::Px(PX)), ..default() }, text(font, words, BODY, color)));
+        detail.spawn((Node { flex_shrink: 0.0, padding: UiRect::left(Val::Px(PX)), ..default() }, text(font, words, BODY, ink::of(color))));
     }
 }
 
@@ -1953,8 +1961,8 @@ fn spawn_tracker(mut commands: Commands) {
         position_type: PositionType::Absolute,
         right: Val::Px(space::SECTION),
         top: Val::Percent(8.0),
-        width: Val::Px(130.0 * PX),
-        max_height: Val::Percent(28.0),
+        width: Val::Px(150.0 * PX),
+        max_height: Val::Percent(44.0),
         overflow: Overflow::clip(),
         flex_direction: FlexDirection::Column,
         row_gap: Val::Px(space::GAP),
@@ -2046,7 +2054,7 @@ fn track(
     viewer: Res<super::recipes::RecipeViewer>,
     mut drawn: Local<Option<(Vec<String>, u32, String, String, usize, Vec<BlockId>, Vec<bool>)>>,
     (mut way_cache, mut chosen): (Local<WayCache>, Local<Option<(ChosenFor, Vec<(String, (Goal, Option<Entry>))>, Vec<BlockId>)>>),
-    (world, time, mut near): (Res<crate::world::ClientWorld>, Res<Time>, Local<(f32, Vec<bool>)>),
+    (world, time, images, mut near): (Res<crate::world::ClientWorld>, Res<Time>, Res<HudImages>, Local<(f32, Vec<bool>)>),
 ) {
     let content = &launch.content;
     way_cache.keep_for(&viewer);
@@ -2116,21 +2124,55 @@ fn track(
     if drawn.as_ref() == Some(&wanted) {
         return;
     }
-    *drawn = Some(wanted);
+    let before = drawn.replace(wanted).map(|(pins, ..)| pins).unwrap_or_default();
     let Ok(tracker) = tracker.single() else { return };
     let font = &font.0;
     let look = content.quests.tracker();
-    let backing = SHADOW.with_alpha(look.backing_alpha);
+    let backing = Color::srgba(0.03, 0.045, 0.10, look.backing_alpha);
+    // The first quest under way is told in full; the rest are a line each, their name and how
+    // far they have come, so the tracker takes a corner of the view and not its side. One
+    // just done says so in full, whichever it is, before it goes.
+    let is_done = |name: &String| self::state(&player, name).is_some_and(|s| s.done);
+    let told = settings.pinned_quests.iter().find(|name| content.quests.get(name).is_some() && !is_done(name));
     commands.entity(tracker).despawn_children().with_children(|tracker| {
         for (n, name) in settings.pinned_quests.iter().enumerate() {
             let Some(quest) = content.quests.get(name) else { continue };
             let state = state(&player, name);
             let done = state.is_some_and(|s| s.done);
-            let card = Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(PX), padding: UiRect::all(Val::Px(space::INNER)), flex_shrink: 0.0, ..default() };
+            if !done && Some(name) != told {
+                let line = Node { align_items: AlignItems::Center, justify_content: JustifyContent::FlexEnd, column_gap: Val::Px(space::INNER), padding: UiRect::right(Val::Px(space::INNER)), flex_shrink: 0.0, ..default() };
+                let mut row = tracker.spawn(line);
+                if !before.contains(name) {
+                    row.insert(Arrive::slide(Vec2::new(60.0, 0.0)));
+                }
+                row.with_children(|row| {
+                    row.spawn((shadowed(font, title(&locale, quest), BODY, SOFT), TightLine));
+                    // The first thing still to do, where it is counted.
+                    if let Some((_, (have, of))) = best_task(quest, state).into_iter().find(|(_, (have, of))| have < of && *of > 1) {
+                        row.spawn((shadowed(font, format!("{have}/{of}"), BODY, GOLD), TightLine));
+                    }
+                });
+                continue;
+            }
+            let card = Node { column_gap: Val::Px(space::INNER), padding: UiRect::axes(Val::Px(space::GAP), Val::Px(space::INNER)), border: UiRect::right(Val::Px(PX)), flex_shrink: 0.0, ..default() };
             // The key that opens the book here, under the top quest, done or not: a quest
             // done is claimed there.
             let book_line = (n == 0 && look.book_key).then(|| shadowed(font, locale.format("quest.tracker.book", &[("key", &book_key)]), BODY, MUTED));
-            tracker.spawn((card, BackgroundColor(backing))).with_children(|card| {
+            // A shade that fades out to the left, edged in the colour of how it stands: no box.
+            let shade = BackgroundGradient::from(LinearGradient::to_right(vec![
+                ColorStop::percent(backing.with_alpha(0.0), 0.0),
+                ColorStop::percent(backing, 14.0),
+                ColorStop::percent(backing, 100.0),
+            ]));
+            let mut row = tracker.spawn((card, shade, BorderColor::all(if done { GOLD } else { ACCENT.with_alpha(0.75) })));
+            // One just taken up slides in.
+            if !before.contains(name) {
+                row.insert(Arrive::slide(Vec2::new(60.0, 0.0)));
+            }
+            row.with_child((Node { width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), flex_shrink: 0.0, ..default() }, ImageNode::new(quest_icon(content, &images, quest))));
+            let words = Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(PX), flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, ..default() };
+            row.with_children(|row| {
+                row.spawn((TrackerCard, words)).with_children(|card| {
                 card.spawn(Node { justify_content: JustifyContent::SpaceBetween, column_gap: Val::Px(space::INNER), ..default() }).with_children(|top| {
                     top.spawn((Node { flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, ..default() }, shadowed(font, title(&locale, quest), BODY, GOLD)));
                     top.spawn((Button, Unpin(name.clone()), Node { padding: UiRect::horizontal(Val::Px(PX)), ..default() })).with_child((shadowed(font, "×", BODY, MUTED), TightLine));
@@ -2166,6 +2208,12 @@ fn track(
                     let lines = Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(PX), ..default() };
                     card.spawn((lines, TrackerGoal)).with_children(|lines| {
                         lines.spawn((shadowed(font, goal_line(&locale, content, quest, goal, progress, met), BODY, if met { GOLD } else { TEXT }), TrackerLine));
+                        // How far a counted goal has come, once it has begun.
+                        if !met && progress.0 > 0 && progress.1 > 1 {
+                            let track = Node { height: Val::Px(2.0 * PX), margin: UiRect::vertical(Val::Px(PX)), ..default() };
+                            let fill = Node { width: Val::Percent(progress.0 as f32 * 100.0 / progress.1 as f32), height: Val::Percent(100.0), ..default() };
+                            lines.spawn((track, BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.16)))).with_child((fill, BackgroundColor(ACCENT)));
+                        }
                         if let Some((((_, way), station_near), book)) = how {
                             let words = match way {
                                 Some(way) => tracker_way(&locale, &launch, book, package(quest), way, &held, station_near),
@@ -2185,6 +2233,7 @@ fn track(
                 if let Some(line) = book_line {
                     card.spawn(line);
                 }
+                });
             });
         }
     });
@@ -2342,6 +2391,9 @@ pub struct TrackerHow;
 #[derive(Component)]
 pub struct TrackerLine;
 
+/// A tracker card's words, beside its picture.
+#[derive(Component)]
+struct TrackerCard;
 /// A goal's line on a tracker card, which [`squeeze`] may fold away.
 #[derive(Component)]
 struct TrackerGoal;
@@ -2361,6 +2413,83 @@ fn measure_room(tracker: Query<&bevy::ui::ComputedUiRenderTargetInfo, With<Track
     room.set_if_neq(TrackerRoom(target.physical_size(), scale.0));
 }
 
+/// Seconds after the tracker last changed, or was last out of sight, that it starts to
+/// fade; seconds it takes; and how much of it stays.
+const QUIET_AFTER: f32 = 10.0;
+const QUIET_FADE: f32 = 1.5;
+const QUIET: f32 = 0.3;
+
+/// Lets the tracker recede while nothing in it changes: its words and pictures fade to a
+/// share of themselves and the shade behind them goes. Any progress, a new pin, or coming
+/// back from a screen brings it up again.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn recede(
+    time: Res<Time>,
+    tracker: Query<(Entity, &Visibility, Ref<Children>), With<Tracker>>,
+    children: Query<&Children>,
+    mut parts: Query<(Option<&mut TextColor>, Option<&mut TextShadow>, Option<&mut ImageNode>, Option<&mut BorderColor>, Option<&mut BackgroundGradient>, Option<&mut BackgroundColor>)>,
+    mut woken: Local<f32>,
+    mut shown_at: Local<f32>,
+    mut full: Local<bevy::platform::collections::HashMap<Entity, [f32; 5]>>,
+    mut gradients: Local<bevy::platform::collections::HashMap<Entity, BackgroundGradient>>,
+) {
+    let Ok((tracker, visibility, cards)) = tracker.single() else { return };
+    let now = time.elapsed_secs();
+    // Drawn again, every part is new and at its full strength.
+    if cards.is_changed() {
+        full.clear();
+        gradients.clear();
+        (*woken, *shown_at) = (now, 1.0);
+    }
+    if *visibility == Visibility::Hidden {
+        *woken = now;
+    }
+    let left = 1.0 - ((now - *woken - QUIET_AFTER) / QUIET_FADE).clamp(0.0, 1.0);
+    let wanted = QUIET + (1.0 - QUIET) * left;
+    if *shown_at == wanted {
+        return;
+    }
+    *shown_at = wanted;
+    for part in children.iter_descendants(tracker) {
+        let Ok((words, shadow, image, border, gradient, background)) = parts.get_mut(part) else { continue };
+        // Each part's own strength, kept from before it first faded.
+        let alphas = *full.entry(part).or_insert_with(|| {
+            [
+                words.as_ref().map_or(0.0, |c| c.0.alpha()),
+                shadow.as_ref().map_or(0.0, |s| s.color.alpha()),
+                image.as_ref().map_or(0.0, |i| i.color.alpha()),
+                border.as_ref().map_or(0.0, |b| b.right.alpha()),
+                background.as_ref().map_or(0.0, |b| b.0.alpha()),
+            ]
+        });
+        if let Some(mut words) = words {
+            words.0.set_alpha(alphas[0] * wanted);
+        }
+        if let Some(mut shadow) = shadow {
+            shadow.color.set_alpha(alphas[1] * wanted);
+        }
+        if let Some(mut image) = image {
+            image.color.set_alpha(alphas[2] * wanted);
+        }
+        if let Some(mut border) = border {
+            border.right.set_alpha(alphas[3] * left);
+        }
+        if let Some(mut background) = background {
+            background.0.set_alpha(alphas[4] * wanted);
+        }
+        if let Some(mut gradient) = gradient {
+            let whole = gradients.entry(part).or_insert_with(|| gradient.clone());
+            let mut faded = whole.clone();
+            for one in &mut faded.0 {
+                if let Gradient::Linear(linear) = one {
+                    linear.stops.iter_mut().for_each(|stop| stop.color.set_alpha(stop.color.alpha() * left));
+                }
+            }
+            *gradient = faded;
+        }
+    }
+}
+
 /// Folds goal lines away while the pinned cards run past the bottom of the tracker, which
 /// would cut a card off mid-line: the last card's last lines first, a card's first goal
 /// only once every other is folded, as many as the overrun's height at once (and more the next frame, should a card's
@@ -2372,6 +2501,7 @@ fn squeeze(
     cards: Query<(&ComputedNode, &bevy::ui::UiGlobalTransform, &Children)>,
     mut goals: Query<(&mut Node, &ComputedNode), (With<TrackerGoal>, Without<TrackerMore>)>,
     mut more: Query<(&mut Node, &mut Text), (With<TrackerMore>, Without<TrackerGoal>)>,
+    words: Query<&Children, With<TrackerCard>>,
     mut room: Local<TrackerRoom>,
 ) {
     let Ok((column, at, children)) = tracker.single() else { return };
@@ -2400,7 +2530,9 @@ fn squeeze(
     // its first goal only if there is room for it.
     for keep in [1, 0] {
         for card in children.iter().rev() {
-            let Ok((_, _, lines)) = cards.get(card) else { continue };
+            let Ok((_, _, inside)) = cards.get(card) else { continue };
+            // Its words stand beside its picture.
+            let lines = inside.iter().find_map(|child| words.get(child).ok()).unwrap_or(inside);
             let shown: Vec<(Entity, f32)> = lines.iter().filter_map(|line| goals.get(line).ok().filter(|(node, _)| node.display != Display::None).map(|(_, size)| (line, size.size().y))).collect();
             let Some(note) = lines.iter().find(|&line| more.contains(line)).filter(|_| shown.len() > keep) else { continue };
             let Ok((note_node, _)) = more.get(note) else { continue };
@@ -3085,7 +3217,7 @@ pub(crate) mod tests {
         for age in chapters(&content) {
             assert!(ja.find(&format!("quest.age.{age}")).is_some(), "no Japanese name for the {age} chapter");
         }
-        assert_eq!(content.quests.tracker(), voxmar_engine::quest::Tracker { pins: 3, done_stays: 5.0, backing_alpha: 0.5, follow_on: true, ways: 1, book_key: true });
+        assert_eq!(content.quests.tracker(), voxmar_engine::quest::Tracker { pins: 3, done_stays: 5.0, backing_alpha: 0.88, follow_on: true, ways: 1, book_key: true });
     }
 
     /// What a quest gives to do meanwhile is named in its words in every language, as the
