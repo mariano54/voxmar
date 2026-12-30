@@ -901,15 +901,48 @@ fn animation_frame(layer: i32) -> i32 {
     return select(i32(first + frame) - 1, layer, frame == 0u);
 }
 
+// Texture coordinates within one block's piece of a drawing several blocks across. A piece does
+// not repeat, so nothing may be sampled past its edge, where the texture would wrap round to
+// its far side and draw a hairline between blocks: coordinates that rounding put on the other
+// side of the edge from `cell` come back, and all stay half a texel (or half of what the
+// pixel covers) inside.
+fn within_piece(look: Laid, at: vec3<f32>, cell: vec3<i32>, face: u32) -> vec2<f32> {
+    let place = 0.5 + face_uv(at - vec3<f32>(cell) - 0.5, face);
+    var uv = fract(look.uv);
+    uv += select(vec2(0.0), sign(place - uv), abs(place - uv) > vec2(0.9));
+    let texel = 0.5 / vec2<f32>(textureDimensions(block_textures).xy);
+    let inset = clamp(0.5 * (abs(look.dx) + abs(look.dy)), texel, vec2(0.5));
+    return clamp(uv, inset, 1.0 - inset);
+}
+
 // The drawing of a layer with others (render/mod.rs, `layer_table`) the block at `cell`
-// shows: the layer itself or one of the others, by the block's position.
-fn variant_layer(layer: i32, cell: vec3<i32>) -> i32 {
+// shows on `face`: the layer itself or one of the others, by the block's position; or its
+// piece of a drawing several blocks across, laid as the face's texture coordinates run
+// (`face_uv`), each plane of blocks set off from the next so parallel walls differ. With it,
+// 1 if that is such a piece.
+fn variant_layer(layer: i32, cell: vec3<i32>, face: u32) -> vec2<i32> {
     let variants = textureLoad(block_layers, vec2(layer, 1), 0);
     let first = u32(variants.r * 255.0 + 0.5) | (u32(variants.g * 255.0 + 0.5) << 8u);
     let count = max(u32(variants.b * 255.0 + 0.5), 1u);
+    let across = i32(variants.a * 255.0 + 0.5);
+    if across > 1 {
+        let back = -1 - cell;
+        var at: vec3<i32>;
+        switch face {
+            case 0u: { at = vec3(back.z, back.y, cell.x); }
+            case 1u: { at = vec3(cell.z, back.y, cell.x); }
+            case 2u: { at = vec3(cell.x, cell.z, cell.y); }
+            case 3u: { at = vec3(cell.x, back.z, cell.y); }
+            case 4u: { at = vec3(cell.x, back.y, cell.z); }
+            default: { at = vec3(back.x, back.y, cell.z); }
+        }
+        let size = vec2(across, i32(count) / across);
+        let piece = ((at.xy + at.z * vec2(1, 2)) % size + size) % size;
+        return vec2(i32(first) + piece.x + piece.y * across, 1);
+    }
     // Bits the turn and mirror (`laid`) do not use, so the drawing does not follow them.
     let pick = (block_hash(cell) >> 8u) % count;
-    return select(i32(first + pick) - 1, layer, pick == 0u);
+    return vec2(select(i32(first + pick) - 1, layer, pick == 0u), 0);
 }
 #endif
 
@@ -951,7 +984,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
     if tint_byte >= VARIED {
         let cell = vec3<i32>(floor(in.world_position - NORMALS[face_in] * 0.5));
         if (tint_byte & VARIED) != 0u {
-            layer = variant_layer(layer, cell);
+            let drawing = variant_layer(layer, cell, face_in);
+            layer = drawing.x;
+            if drawing.y != 0 {
+                look.uv = within_piece(look, in.world_position, cell, face_in);
+            }
         }
         if tint_byte >= 64u {
             look = laid(in.uv, look.dx, look.dy, face_in, cell, (tint_byte & 64u) != 0u, (tint_byte & 128u) != 0u);

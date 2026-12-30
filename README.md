@@ -435,7 +435,7 @@ dye, with the dye's name for `{name}` and its colour as the tint. A family recip
 tag of its own name (`tag:dye:{name}`), and a fill whose tag nothing has is skipped. The decor
 blocks (`blocks_furnishings.ron`: furniture in three woods, cloth things in twelve dyes,
 crockery in three glazes, lights, graves, columns; their boxes are in `shapes.ron`, their
-greyscale drawings in the default pack's `decor.ron`, written by `tools/art/decor.py`) are
+greyscale drawings in the default pack's `decor.ron`) are
 the first users; Voxmar HD shows the default drawings at twice the fineness until the pack
 thread redraws them.
 
