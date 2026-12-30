@@ -32,6 +32,7 @@
 //! any run with the environment variable `VOXMAR_MUTE` set.
 
 mod ambience;
+mod block_layers;
 mod breaking;
 mod fx;
 mod butterflies;
@@ -71,7 +72,6 @@ mod weather;
 mod workers;
 mod world;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -88,7 +88,7 @@ use voxmar_worldgen::WorldContent;
 use crate::hud::HudImages;
 use crate::menu::{FirstScreen, Screen};
 use crate::render::lod::{Lod, LodPalette, WorldGenerator};
-use crate::render::{LayerInfo, SkyMaterial, ui_image};
+use crate::render::{SkyMaterial, ui_image};
 use crate::session::Launch;
 use crate::settings::Settings;
 use crate::textures::{Rgba, Source};
@@ -743,161 +743,12 @@ fn setup(
     world: Res<ClientWorld>,
     terrain: Res<render::terrain::Terrain>,
     launch: Res<Launch>,
+    device: Option<Res<bevy::render::renderer::RenderDevice>>,
 ) {
     let (registry, world_content) = (&registry.blocks, registry.world.clone());
     let mut source = Source::discover(settings.textures, settings.minecraft_assets);
-    let (size, mut block_textures, animations) = source.block_textures(registry.textures());
-    // A pack we don't ship may give an opaque face clear texels, which are filled below; it
-    // hears of it if that is most of the face.
-    let opaque = textures::opaque_faces(registry);
-    for warning in textures::see_through_warnings(registry.textures(), &block_textures, &opaque, &source.servers(registry.textures())) {
-        warn!("{warning}");
-    }
-    // Opaque blocks must not show see-through texels; cut-out and translucent ones, and the
-    // quads of shapes, keep them.
-    let mut see_through = vec![false; block_textures.len()];
-    for id in 0..registry.len() {
-        let block = voxmar_engine::block::BlockId(id as u16);
-        let info = registry.info(block);
-        if !matches!(info.render, RenderKind::Opaque | RenderKind::Invisible) {
-            for &layer in info.layers.iter().chain(registry.shape_layers(block)) {
-                see_through[layer as usize] = true;
-            }
-        }
-    }
-    // But an opaque block's face is always filled, though a shape or a cut-out block shares
-    // it (planks with the slabs): drawn without an alpha test, it would show clear texels
-    // in their own colour.
-    for (keep, block) in see_through.iter_mut().zip(&opaque) {
-        *keep &= block.is_none();
-    }
-    for (texture, &keep) in block_textures.iter_mut().zip(&see_through) {
-        if !keep {
-            texture.fill_transparent();
-        }
-    }
-    // Blocks that give off light glow by themselves, as brightly as the light they give, and
-    // windows by the light through them;
-    // opaque ones vary their textures from block to block as their data says.
-    let mut layers = vec![LayerInfo::default(); block_textures.len()];
-    for (layer, glow) in layers.iter_mut().zip(textures::own_glow(registry)) {
-        layer.glow = glow;
-    }
-    for id in 0..registry.len() {
-        let block = voxmar_engine::block::BlockId(id as u16);
-        let info = registry.info(block);
-        let def = registry.def(block);
-        let variety = def.texture_variety;
-        for face in Face::ALL {
-            let layer = &mut layers[info.layers[face as usize] as usize];
-            // Only a face drawn its own way glows by the light through it (one without a
-            // drawing takes the first layer), as the registry's load check counts them.
-            layer.through |= def.lit_through && def.textures.face(face).is_some();
-            if info.render == RenderKind::Opaque {
-                layer.variety.turn |= variety.turn;
-                layer.variety.mirror |= variety.mirror;
-            }
-        }
-    }
-    // The untinted sides of an opaque block with a tinted top (a grass block) take the
-    // pack's overlay for them, tinted as the top is, after the textures themselves. Leaves
-    // take theirs untinted over the tinted leaves: the blossom and fruit of fruit leaves.
-    let mut overlay_tint: Vec<Option<Tint>> = vec![None; block_textures.len()];
-    for id in 0..registry.len() {
-        let info = registry.info(voxmar_engine::block::BlockId(id as u16));
-        let top = info.tints[Face::PosY as usize];
-        if info.render == RenderKind::Opaque && top != Tint::None {
-            for face in Face::ALL.into_iter().filter(|&f| f != Face::PosY && info.tints[f as usize] == Tint::None) {
-                overlay_tint[info.layers[face as usize] as usize] = Some(top);
-            }
-        } else if info.render == RenderKind::Leaves {
-            for layer in info.layers {
-                overlay_tint[layer as usize] = Some(Tint::None);
-            }
-        }
-    }
-    let overlays = source.overlays(registry.textures(), size, |i| overlay_tint[i].is_some());
-    for (layer, overlay) in overlays.into_iter().enumerate() {
-        if let (Some(overlay), Some(tint)) = (overlay, overlay_tint[layer]) {
-            layers[layer].overlay = Some((block_textures.len() as u16, tint));
-            block_textures.push(overlay);
-            layers.push(LayerInfo::default());
-        }
-    }
-    // An animated texture's frames after its first go after everything else, each a layer
-    // of its own, which the terrain shader steps through by the clock (`LayerInfo`).
-    for (layer, animation) in animations.into_iter().enumerate() {
-        let Some(animation) = animation else { continue };
-        let first = block_textures.len() as u16;
-        let frames = animation.frames.len() as u8 + 1;
-        for mut frame in animation.frames {
-            if !see_through[layer] {
-                frame.fill_transparent();
-            }
-            block_textures.push(frame);
-            layers.push(LayerInfo { animation: None, ..layers[layer].clone() });
-        }
-        layers[layer].animation = Some(render::Animation { first, frames, ticks: animation.ticks });
-    }
-    // The blocks of a drawing larger than a block (`sheets.ron`) go after those: every face
-    // of a texture that has one shows its own piece. So does the rock round an ore, with the
-    // ore alone as an overlay over it, unless the ore glows, which its whole drawing must do.
-    let sheets: HashMap<String, render::Variants> = source
-        .block_sheets(registry.textures(), size)
-        .into_iter()
-        .map(|(name, (blocks, pieces))| {
-            let first = block_textures.len() as u16;
-            let count = pieces.len() as u8;
-            for mut piece in pieces {
-                piece.fill_transparent();
-                block_textures.push(piece);
-                layers.push(LayerInfo::default());
-            }
-            (name, render::Variants { first, count, across: blocks as u8 })
-        })
-        .collect();
-    let mut ores: Vec<(Rgba, u16)> = Vec::new();
-    for (layer, (r, ore)) in registry.textures().iter().zip(source.ores(registry.textures(), size)).enumerate() {
-        let Some(&sheet) = sheets.get(r.under.as_ref().unwrap_or(&r.name)) else { continue };
-        if let Some(ore) = ore {
-            if layers[layer].glow > 0.0 || layers[layer].overlay.is_some() {
-                continue;
-            }
-            // The deep forms share their ores' drawings.
-            let over = ores.iter().find(|(drawn, _)| *drawn == ore).map(|&(_, at)| at).unwrap_or_else(|| {
-                let at = block_textures.len() as u16;
-                block_textures.push(ore.clone());
-                layers.push(LayerInfo::default());
-                ores.push((ore, at));
-                at
-            });
-            layers[layer].overlay = Some((over, Tint::None));
-        }
-        if !see_through[layer] && r.tint.is_none() {
-            layers[layer].variety = default();
-            layers[layer].variants = Some(sheet);
-        }
-    }
-    // Other drawings of a texture its pack gives (`variants.ron`) go after those, each a
-    // layer of its own, which the terrain shader picks among by each block's position. They
-    // are drawn to run on into each other, lit from one side, so such a texture is neither
-    // turned nor mirrored.
-    for (layer, alternates) in source.block_variants(registry.textures(), size).into_iter().enumerate() {
-        if alternates.is_empty() || layers[layer].animation.is_some() || layers[layer].variants.is_some() {
-            continue;
-        }
-        layers[layer].variety = default();
-        let first = block_textures.len() as u16;
-        let count = alternates.len().min(255) as u8;
-        for mut alternate in alternates.into_iter().take(255) {
-            if !see_through[layer] {
-                alternate.fill_transparent();
-            }
-            block_textures.push(alternate);
-            layers.push(LayerInfo { variants: None, ..layers[layer].clone() });
-        }
-        layers[layer].variants = Some(render::Variants { first, count, across: 0 });
-    }
+    let room = device.map_or(2048, |device| device.limits().max_texture_array_layers as usize);
+    let blocks = block_layers::assemble(&mut source, registry, room);
     // How things are held in the hand (`held.ron`), and the models of those that have one.
     let handled = held::load(source.held_books(), registry);
     let mut bank = render::models::ModelBank::default();
@@ -905,14 +756,13 @@ fn setup(
         commands.insert_resource(held::Catalog::load(handling, registry, &mut bank, |name| source.held_model(name)));
     }
     commands.insert_resource(bank);
-    info!("{} block texture layers", block_textures.len());
     ui::skin::load(&mut source, &mut images);
     ui::skin::set_font(settings.font, &mut fonts);
     let colormaps = source.colormaps();
-    render::setup(&mut commands, &mut images, &mut meshes, &mut sky_materials, &block_textures, &layers, render::terrain::shape_table(registry));
+    render::setup(&mut commands, &mut images, &mut meshes, &mut sky_materials, &blocks, render::terrain::shape_table(registry));
     let crack_stages = (0..render::cracks::STAGES).map(|stage| source.read(&format!("block/destroy_stage_{stage}"))).collect();
     render::cracks::setup(&mut commands, &mut images, &mut meshes, &mut crack_materials, crack_stages);
-    let palette = LodPalette::new(registry, &block_textures, &layers);
+    let palette = LodPalette::new(registry, &blocks);
     commands.insert_resource(Lod::new(palette, terrain.clone(), world.view_distance));
     commands.insert_resource(WorldGenerator::new(world_content));
 
@@ -931,11 +781,11 @@ fn setup(
         Tint::Water => [0.25, 0.45, 0.85],
     };
     let face_texture = |info: &voxmar_engine::block::BlockInfo, face: Face| {
-        let layer = info.layers[face as usize] as usize;
-        let mut texture = block_textures[layer].clone();
+        let number = info.layers[face as usize];
+        let mut texture = blocks.texture(number);
         tint(&mut texture, colour(info.tints[face as usize]));
-        if let Some((overlay, kind)) = layers[layer].overlay {
-            let mut overlay = block_textures[overlay as usize].clone();
+        if let Some((overlay, kind)) = blocks.layers[number as usize].overlay {
+            let mut overlay = blocks.textures[overlay as usize].clone();
             tint(&mut overlay, colour(kind));
             blend_over(&mut texture, &overlay);
         }
@@ -962,7 +812,7 @@ fn setup(
         let icon = own.unwrap_or_else(|| match (info.render, registry.shape(shown)) {
             (RenderKind::Plant | RenderKind::Invisible, _) => face_texture(info, Face::PosZ),
             (RenderKind::Model, Some(shape)) => {
-                let textures: Vec<_> = registry.shape_layers(shown).iter().map(|&layer| as_image(block_textures[layer as usize].clone())).collect();
+                let textures: Vec<_> = registry.shape_layers(shown).iter().map(|&number| as_image(blocks.texture(number))).collect();
                 let quads: Vec<_> = shape
                     .quads
                     .iter()

@@ -281,12 +281,12 @@ fn boards(b: &Boards, size: Size, seed: Seed, field: &mut [f32]) {
     for y in 0..size.h {
         let board = (y / height) as i32;
         let ly = y % height;
-        // One or two end joints per board, never too close together; none on a board that
-        // runs right through.
+        // One or two end joints per board, never too close together. Where some boards run
+        // right through, those have none and the others one, or a wall of them is all ends.
         let inner = seed.inner;
         let first = (unit(inner, board, 0) * size.w as f32) as u32;
         let mut joints = vec![first];
-        if unit(inner, board, 1) < 0.4 {
+        if b.through == 0.0 && unit(inner, board, 1) < 0.4 {
             joints.push((first + size.w / 2 + (unit(inner, board, 2) * 3.0) as u32) % size.w);
         }
         joints.sort_unstable();

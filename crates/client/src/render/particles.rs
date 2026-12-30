@@ -65,10 +65,9 @@ use bytemuck::{Pod, Zeroable};
 use rustc_hash::FxHashMap;
 
 use super::atmosphere::{Atmosphere, AtmosphereBuffer};
-use super::LayerInfo;
+use crate::block_layers::BlockLayers;
 use super::cloud_map::{self, CloudMap};
 use super::terrain::{TerrainTextures, mesh_like};
-use crate::textures::Rgba;
 use voxmar_engine::block::{ParticleBlend, Tint};
 
 /// Particles alive at once at most.
@@ -303,16 +302,16 @@ impl Particles {
 /// overlay (the shader draws it over a piece as the terrain does).
 #[derive(Resource)]
 pub struct TexturePieces {
-    /// Per texture layer, one bit per piece of a 4×4 grid (bit `y * 4 + x`).
+    /// By block texture, one bit per piece of a 4×4 grid (bit `y * 4 + x`).
     solid: Vec<u16>,
     overlays: Vec<Tint>,
 }
 
 impl TexturePieces {
-    pub fn new(textures: &[Rgba], layers: &[LayerInfo]) -> Self {
-        let solid = textures
-            .iter()
-            .map(|texture| {
+    pub fn new(blocks: &BlockLayers) -> Self {
+        let solid = (0..blocks.layers.len() as u16)
+            .map(|number| {
+                let texture = blocks.texture(number);
                 let side = texture.width.min(texture.height).max(4);
                 let piece = side / 4;
                 let mut mask = 0u16;
@@ -332,7 +331,7 @@ impl TexturePieces {
                 mask
             })
             .collect();
-        let overlays = layers.iter().map(|layer| layer.overlay.map_or(Tint::None, |(_, tint)| tint)).collect();
+        let overlays = blocks.layers.iter().map(|layer| layer.overlay.map_or(Tint::None, |(_, tint)| tint)).collect();
         Self { solid, overlays }
     }
 
@@ -414,8 +413,8 @@ fn init_gpu(mut commands: Commands, device: Res<RenderDevice>, asset_server: Res
                 (2, storage_buffer_read_only_sized(false, None)),
                 // The air and light, at the binding lighting.wgsl expects.
                 (6, uniform_buffer::<Atmosphere>(false)),
-                // Each texture layer's overlay, at the terrain's binding.
-                (7, texture_2d(TextureSampleType::Float { filterable: false })),
+                // Each texture's layer and overlay, at the terrain's binding.
+                (7, texture_2d(TextureSampleType::Uint)),
             ),
         ),
     );
@@ -805,13 +804,13 @@ mod tests {
                 pixels[(y * size + x) * 4 + 3] = 255;
             }
         }
-        let pieces = TexturePieces::new(&[Rgba { width: 16, height: 16, pixels }], &[]);
+        let pieces = TexturePieces::new(&BlockLayers::plain(vec![Rgba { width: 16, height: 16, pixels }]));
         for i in 0..20 {
             let corner = pieces.corner(0, i as f32 / 20.0);
             assert!(corner.x >= 0.5 && corner.y >= 0.5, "{corner}");
         }
         // A fully transparent texture still gives pieces.
-        let empty = TexturePieces::new(&[Rgba { width: 16, height: 16, pixels: vec![0; 1024] }], &[]);
+        let empty = TexturePieces::new(&BlockLayers::plain(vec![Rgba { width: 16, height: 16, pixels: vec![0; 1024] }]));
         assert!(empty.corner(0, 0.99).max_element() <= 0.75);
     }
 }
