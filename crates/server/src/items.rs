@@ -5,8 +5,8 @@
 //! Each tick moves the items that are moving (resting ones sleep, see
 //! [`Loose::step`]), draws in and picks up those near a player with room for them,
 //! merges neighbouring stacks of the same item now and then, and tells each player about
-//! the items within sight that changed. Items in columns that are not loaded wait, as
-//! Minecraft's do, timer and all.
+//! the items within sight that changed. Items in columns that are not loaded wait where they
+//! are, though their time runs on.
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use voxmar_engine::block::BlockId;
@@ -81,6 +81,12 @@ impl Items {
     #[cfg(test)]
     pub(crate) fn take_all(&mut self) -> impl Iterator<Item = Dropped> + '_ {
         self.all.drain().map(|(_, d)| d)
+    }
+
+    /// Every drop as a player is told of it, for tests to compare.
+    #[cfg(test)]
+    pub(crate) fn views(&self) -> impl Iterator<Item = ItemView> + '_ {
+        self.all.iter().map(|(&id, d)| d.view(id))
     }
 
     /// Older saves may record several spellings of one keeper. Only hashes of known names
@@ -456,9 +462,11 @@ fn merge(items: &mut Items, tick: u64) {
         let moved = from_item.stack.count.min(max_stack(into_item.stack.item).saturating_sub(into_item.stack.count));
         let target = items.all.get_mut(&into).expect("listed");
         target.stack.count += moved;
-        // The merged stack lasts as long as the younger of the two would have, and can be
-        // picked up when both could.
-        target.age = target.age.min(from_item.age);
+        // The merged stack lasts as long as the longer lasting of the two would have, and can
+        // be picked up when both could.
+        if from_item.lifetime.saturating_sub(from_item.age) > target.lifetime.saturating_sub(target.age) {
+            (target.age, target.lifetime) = (from_item.age, from_item.lifetime);
+        }
         target.pickup_in = target.pickup_in.max(from_item.pickup_in);
         items.changed.insert(into);
         if moved == from_item.stack.count {
@@ -616,6 +624,19 @@ mod tests {
         let only = heap.all.values().next().unwrap();
         assert_eq!((only.stack.count, only.age), (6, 80));
         assert_eq!(heap.gone.len(), 2);
+    }
+
+    /// Two graves' things lying together last as long as the later one's would have.
+    #[test]
+    fn merged_stacks_last_as_long_as_the_longer_lasting_would() {
+        let mut items = Items::default();
+        let grave = |count, x, age, lifetime| Dropped { owner: Some(1), lifetime, ..item(count, x, age) };
+        items.all.insert(0, grave(20, 0.0, 500, 1_000));
+        items.all.insert(1, grave(5, 0.3, 600, 2_000));
+        merge(&mut items, MERGE_EVERY);
+        merge(&mut items, MERGE_EVERY * 2);
+        let left: Vec<_> = items.all.values().map(|d| (d.stack.count, d.lifetime - d.age)).collect();
+        assert_eq!(left, [(25, 1_400)]);
     }
 
     /// A worn stack and a fresh one of the same light lie together and stay two: merged,

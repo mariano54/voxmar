@@ -27,6 +27,7 @@ use fastnoise_lite::{FastNoiseLite, FractalType};
 use rustc_hash::FxHashMap;
 use voxmar_engine::glam::IVec2;
 
+use crate::same::Same;
 use crate::SEA_LEVEL;
 use crate::content::{ClimateDef, HumidityDef};
 use crate::dials::WorldDials;
@@ -188,7 +189,7 @@ pub(crate) fn continentalness(continental: f32) -> f32 {
 /// accurate to a few percent over 0.05..0.95.
 fn probit(p: f32) -> f32 {
     let p = p.clamp(0.01, 0.99);
-    (p / (1.0 - p)).ln() / 1.702
+    (p / (1.0 - p)).same_ln() / 1.702
 }
 
 /// Spreads a two-octave noise value evenly over 0 ..= 1 through its measured distribution,
@@ -266,7 +267,7 @@ impl Climate {
             wetness: noise(seed, 12, 1.0 / scales.wetness, FractalType::FBm, 2),
             weirdness: noise(seed, 13, 1.0 / scales.weirdness, FractalType::FBm, 2),
             aether: noise(seed, 14, 1.0 / scales.aether, FractalType::FBm, 2),
-            aether_exponent: dials.fantasy.clamp(0.01, 0.99).ln() / 0.5f32.ln(),
+            aether_exponent: dials.fantasy.clamp(0.01, 0.99).same_ln() / 0.5f32.same_ln(),
             fertility: noise(seed, 15, 1.0 / scales.fertility, FractalType::FBm, 2),
             variant: noise(seed, 16, 1.0 / scales.variant, FractalType::FBm, 2),
             warp: [noise(seed, 17, 1.0 / 1100.0, FractalType::FBm, 2), noise(seed, 18, 1.0 / 1100.0, FractalType::FBm, 2)],
@@ -282,9 +283,11 @@ impl Climate {
     /// position) so their borders are not straight lines.
     fn latitude(&self, z: f32, wander: f32) -> f32 {
         const ROUNDING: f32 = 0.98;
+        // Its arcsine.
+        const ROUNDING_ANGLE: f32 = 1.370_461_6;
         let pole = self.dials.pole_distance;
         let z = z + wander * 0.3 * pole;
-        0.5 - 0.5 * (ROUNDING * (z / pole * PI).sin()).asin() / ROUNDING.asin()
+        0.5 - 0.5 * (ROUNDING * (z / pole * PI).same_sin()).same_asin() / ROUNDING_ANGLE
     }
 
     /// The regional climate at a lattice-free position, for sparse searches.
@@ -353,10 +356,10 @@ impl Climate {
                     let land = continental > crate::geology::COAST;
                     if let Some((last_distance, last_mountain)) = last {
                         if land {
-                            moisture *= (-(last_distance - distance) / RAIN_OUT).exp();
+                            moisture *= (-(last_distance - distance) / RAIN_OUT).same_exp();
                         }
                         // Lifted air rains out on the way up.
-                        moisture *= (-(mountain - last_mountain).max(0.0) * RANGE_RISE / LIFT_OUT).exp();
+                        moisture *= (-(mountain - last_mountain).max(0.0) * RANGE_RISE / LIFT_OUT).same_exp();
                     }
                     if !land {
                         moisture += (1.0 - moisture) * 0.45;
@@ -381,7 +384,7 @@ impl Climate {
                 Base {
                     sea_temperature: self.sea_temperature(latitude, self.anomaly.get_noise_2d(x, z)),
                     precipitation: 2600.0 * (0.55 + 0.9 * humid) * circulation(latitude) * (0.2 + 0.8 * moisture) * wetness,
-                    humidity: h.median * (0.55 + 0.9 * humid) * (h.spread * index).exp(),
+                    humidity: h.median * (0.55 + 0.9 * humid) * (h.spread * index).same_exp(),
                 }
             })
             .collect()
@@ -425,11 +428,11 @@ impl Climate {
                 elevation: 0.4 * relief.elevation.max(sea) + 0.15 * reliefs[1..].iter().map(|r| r.elevation.max(sea)).sum::<f32>(),
                 erosion: (0.4 * landform(&relief) + 0.15 * reliefs[1..].iter().map(landform).sum::<f32>()).max(range(&relief)),
                 weirdness: uniform(weirdness[k]),
-                aether: uniform(aether[k]).powf(self.aether_exponent),
+                aether: uniform(aether[k]).same_powf(self.aether_exponent),
                 fertility: uniform(fertility[k]),
                 variant: uniform(variant[k]),
                 warp: [warp[0][k] * PROVINCE_WARP, warp[1][k] * PROVINCE_WARP],
-                lean: self.levels.lean_at(x[k].hypot(z[k]), uniform(wildness[k])),
+                lean: self.levels.lean_at(x[k].same_hypot(z[k]), uniform(wildness[k])),
             };
         }
     }

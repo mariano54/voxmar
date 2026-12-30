@@ -161,6 +161,7 @@ changes don't move it, and checks:
 | gorge | `/locate gorge`, then goes there | the server's world has water there between walls standing six blocks over it on both sides, within eight blocks |
 | tarns | finds a visible pool filled by the tarn rule near the highlands, then visits it on both peers | at least twenty connected source-water or ice surface columns match on the client and observer; an ordinary high lake cannot replace a missing tarn (shot `tarn`) |
 | quests | crafts ten twine to finish Twine and Thong, opens the quest book (L), holds W and Esc with it open, pins the torch quest and crafts torches for it, pins the finished Crafting Table quest, then opens the book on Twine and Thong and clicks its Claim button | the book opens on a quest; W does not walk with it open and walks with it shut; the tracker counts torches as the server does and reads "Done! Claim it." for a finished quest that pays, then drops it after `done_stays`; the finished quest is waiting to be claimed (a Claim button shows), and after the click the server says it is claimed and its Crafting experience came (shots `quests-en`, `quests-ja`, and `quests-claim`: the book filling most of the window, the picked quest's page with its Claim button and rewards in the sidebar at the right) |
+| meanwhile | marks A Pit Kiln done, gives two charcoal and pins Charcoal, then opens the book on Charcoal and presses its "While you wait" line | the tracker reads "While you wait: A Place to Pray" under Charcoal begun; the book's page for Charcoal shows the line, and pressed it turns the book to A Place to Pray |
 | pipelines | everything from the world loading to leaving it | no pipeline compiles meanwhile: on Metal each is a hitch in the frame it is first needed, a few hundred ms on a fresh build. What shows only now and then is warmed at load (`render::warm`: other players, creatures, breaking, the menu blur); something new drawn on first use fails this until it is warmed too |
 | leave | quits to the title screen | the world closes cleanly |
 
@@ -255,6 +256,18 @@ How the tests are kept cheap:
   and keeps it (`decorations_rest_on_the_ground` asked `height` 440 000 times).
 - The generator's own cost (a column 13 to 18 ms, `site()` 0.15 to 0.5 ms, a village a
   second of planning) is most of what is left in the worldgen suite: that is where to win more.
+
+## Random play: `crates/server/src/fuzz.rs`
+
+Tests of what a client may do in an order nobody thought of, in a fraction of a second each:
+items moved about by two players at the same chests (none made, none lost), every action and
+command at every block, creature and slot (no panic, sound inventories), a player moved as
+their client moves them over every block there is (not put back), and a world after such play
+saved, opened and saved again (the same files). Their seeds are fixed, so a failure names a
+seed and a step that fail every time. `VOXMAR_FUZZ=100 cargo test --profile iter -p
+voxmar_server --lib fuzz` plays a hundred times as long: run it after changing actions,
+inventories, movement, creature brains or saves. The first run (29 December) found a server
+crash in creature brains, one in `/tp`, and honest jumps pulled back.
 
 ## The FPS benchmark: `tools/bench fps`
 

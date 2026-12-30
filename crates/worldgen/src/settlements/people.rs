@@ -17,6 +17,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use voxmar_engine::glam::IVec2;
 
+use crate::same::Same;
 use super::Building;
 use super::def::{HouseDef, Lean, Levers};
 use super::house::Kind;
@@ -664,7 +665,7 @@ fn middle(b: &Building) -> IVec2 {
 /// A count in `range`, more toward the top the more `lean` favours this place.
 fn count(range: (u32, u32), lean: &Lean, levers: &Levers, rng: &mut Rng) -> u32 {
     let bias = lean.weigh(1.0, levers).max(0.05);
-    let u = rng.unit().powf(1.0 / bias);
+    let u = rng.unit().same_powf(1.0 / bias);
     (range.0 + (u * (range.1 - range.0 + 1) as f32) as u32).min(range.1)
 }
 
