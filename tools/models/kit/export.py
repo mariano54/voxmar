@@ -115,7 +115,7 @@ def export(model, path):
     for pb in ob.pose.bones:
         pb.rotation_mode = "QUATERNION"
     ob.animation_data_create()
-    solver = Solver(rig)
+    solver = getattr(rig, "solver", Solver)(rig)
     clips = {}
     for clip in model.clips:
         solver.short = 0.0
