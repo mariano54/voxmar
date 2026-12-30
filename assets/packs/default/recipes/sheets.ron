@@ -91,8 +91,8 @@
             Scatter(legend: {'l': "+1", 'd': "-1"}, sprites: [[".llll.", "lllll.", ".ddddd"], [".lll", "llll", "ddd."], ["dddd", ".ll."]], count: 45, spacing: 5.0),
         ]),
         "block/snow_sheet": (size: (48, 48), palettes: {"main": "snow"}, layers: [
-            Paint(palette: "main", base: 0.62, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.084), Noise(cells: (9, 9), octaves: 2, amount: 0.4)], clean: true),
-            Scatter(legend: {'l': "main:5", 'd': "-1"}, sprites: [["l"], [".ll", "dd."], ["dd"], ["ll"]], count: 63, spacing: 4.0),
+            Paint(palette: "main", base: 0.62, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.084), Noise(cells: (9, 9), octaves: 2, amount: 0.28)], clean: true),
+            Scatter(legend: {'l': "main:5", 'd': "-1"}, sprites: [["l"], [".ll", "dd."], ["dd"], ["ll"]], count: 30, spacing: 6.0),
         ]),
         "block/sandstone_top_sheet": (size: (48, 48), palettes: {"main": "sandstone"}, layers: [
             Paint(palette: "main", base: 0.62, shade: [Noise(cells: (12, 12), octaves: 2, amount: 0.35), Speckle(chance: 0.12, amount: -0.25), Speckle(chance: 0.08, amount: 0.25, seed: 5)]),
