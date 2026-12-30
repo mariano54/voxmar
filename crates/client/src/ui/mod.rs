@@ -50,11 +50,22 @@ fn fit_scale(settings: Res<Settings>, windows: Query<&Window, With<PrimaryWindow
         Ok(window) => window.scale_factor(),
         Err(_) => cameras.iter().filter_map(Camera::target_scaling_factor).reduce(f32::max).unwrap_or(1.0),
     };
-    let wanted = sharp_scale(settings.ui_scale.clamp(50, 200) as f32 / 100.0, density, view);
+    let wanted = if settings.ui_scale == 0 { auto_scale(view) } else { settings.ui_scale.clamp(50, 200) as f32 / 100.0 };
+    let wanted = sharp_scale(wanted, density, view);
     if scale.0 != wanted {
         scale.0 = wanted;
     }
 }
+
+/// The scale that suits `view` left to itself: a window's height of interface about as tall
+/// as a full HD screen's, so the hotbar takes the same share of the screen on any.
+fn auto_scale(view: Vec2) -> f32 {
+    // Never under full size where that fits.
+    (view / AUTO_SIZE).min_element().max((view / FULL_SIZE).min_element().min(1.0))
+}
+
+/// The view an interface at full size suits: every screen with air round it.
+const AUTO_SIZE: Vec2 = Vec2::new(1760.0, 990.0);
 
 /// The scale nearest `wanted` that puts a whole number of pixels (`density` to a point) in
 /// each texel, and no larger than fits `view`.
@@ -105,5 +116,18 @@ mod tests {
         assert_eq!(sharp_scale(0.75, 1.0, full_hd), 1.0, "one and a half would be ragged: two");
         assert_eq!(sharp_scale(2.0, 1.0, full_hd), 1.5, "no larger than fits");
         assert_eq!(sharp_scale(1.0, 1.0, Vec2::new(900.0, 600.0)), 0.5, "a small window gets the largest that fits");
+    }
+
+    #[test]
+    fn left_to_itself_it_grows_with_the_screen() {
+        let auto = |width: f32, height: f32, density: f32| {
+            let view = Vec2::new(width, height);
+            sharp_scale(auto_scale(view), density, view)
+        };
+        assert_eq!(auto(1280.0, 720.0, 1.0), 1.0, "a small window still gets the size it was laid out for");
+        assert_eq!(auto(1920.0, 1080.0, 1.0), 1.0);
+        assert_eq!(auto(2560.0, 1440.0, 1.0), 1.5);
+        assert_eq!(auto(3840.0, 2160.0, 1.0), 2.0);
+        assert_eq!(auto(1920.0, 1080.0, 2.0), 1.0, "a 4K display at twice the density is a full HD one, finer");
     }
 }

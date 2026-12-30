@@ -112,6 +112,20 @@ fn clipped(world: &World, parents: &mut QueryState<&ChildOf>, boxes: &mut QueryS
     (seen.width() > 0.0 && seen.height() > 0.0).then_some(seen)
 }
 
+/// The layer a text or an icon is drawn on: a tooltip, on its own backing over a screen,
+/// covers what is under it rather than runs into it.
+fn layer(world: &World, mut entity: Entity) -> i32 {
+    loop {
+        if let Some(z) = world.get::<GlobalZIndex>(entity) {
+            return z.0;
+        }
+        match world.get::<ChildOf>(entity) {
+            Some(parent) => entity = parent.parent(),
+            None => return 0,
+        }
+    }
+}
+
 /// A text drawn only to set off another (the ring round a stack count), which stands where
 /// that one does: the check leaves it out.
 #[derive(Component)]
@@ -216,7 +230,7 @@ pub fn find(world: &mut World) -> Vec<Spill> {
     for (a, &(i, first)) in shown.iter().enumerate() {
         for &(j, second) in &shown[a + 1..] {
             let both = first.intersect(second);
-            if both.width() > slack && both.height() > slack {
+            if both.width() > slack && both.height() > slack && layer(world, candidates[i].0) == layer(world, candidates[j].0) {
                 let text = candidates[i].1.clone();
                 found.push(Spill { text, past: [0.0; 4], own: false, size: second.size(), lines: first.size(), over: Some(candidates[j].1.clone()), broken: None, unmatched: None });
             }
@@ -247,24 +261,13 @@ pub fn find(world: &mut World) -> Vec<Spill> {
         .map(|(entity, _, node, transform, _)| (entity, rect(node, transform)))
         .collect();
     let icons: Vec<(Entity, Rect)> = drawn.into_iter().filter_map(|(entity, icon)| Some((entity, clipped(world, &mut parents, &mut boxes, entity, icon)?))).collect();
-    // A text drawn on a layer above an icon's (a tooltip, on its own backing over the
-    // slots) covers it rather than runs into it.
-    let layer = |mut entity: Entity| loop {
-        if let Some(z) = world.get::<GlobalZIndex>(entity) {
-            return z.0;
-        }
-        match world.get::<ChildOf>(entity) {
-            Some(parent) => entity = parent.parent(),
-            None => return 0,
-        }
-    };
     for &(i, seen) in &shown {
         let text = &candidates[i].1;
         if text.chars().filter(|c| !c.is_whitespace()).count() <= 2 {
             continue;
         }
-        let above = layer(candidates[i].0);
-        if let Some((_, icon)) = icons.iter().filter(|(entity, _)| layer(*entity) >= above).find(|(_, icon)| {
+        let above = layer(world, candidates[i].0);
+        if let Some((_, icon)) = icons.iter().filter(|(entity, _)| layer(world, *entity) >= above).find(|(_, icon)| {
             let both = seen.intersect(*icon);
             both.width() > slack && both.height() > slack
         }) {

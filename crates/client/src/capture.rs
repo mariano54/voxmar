@@ -17,7 +17,8 @@
 //! as `OUT-000.png` on, for checking how things move (wind, water, weather). It starts once
 //! the world has settled, or with `--clip-join` the moment the player joins (to see what
 //! joining shows); `--clip-command LINE` runs a console command as it starts (`/weather
-//! clear`, to watch the weather change).
+//! clear`, to watch the weather change), and `--clip-open SCREEN` opens a screen a third of
+//! the way through and closes it two thirds through, to see how it moves.
 //!
 //! Still shots wait for the weather to be ready (`weather::WeatherReady`) as well as the
 //! world, so they show the place's own weather and air.
@@ -49,6 +50,7 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_dis
 
 use voxmar_protocol::TICKS_PER_DAY;
 
+use crate::hud::screens::GameScreen;
 use crate::menu::Screen;
 use crate::player::{LocalPlayer, UiState};
 use crate::render::DayCycle;
@@ -88,6 +90,8 @@ pub struct CapturePlugin {
     pub clip: Option<f32>,
     /// Start the clip on joining, and run these console lines as it starts.
     pub clip_join: bool,
+    /// A screen opened a third of the way through the clip and closed two thirds through.
+    pub clip_open: Option<GameScreen>,
     pub clip_commands: Vec<String>,
     /// A mouse button to hold at the start of the clip (see the module docs).
     pub press: Option<MouseButton>,
@@ -167,6 +171,7 @@ impl Plugin for CapturePlugin {
             clip: self.clip.map(|seconds| Clip {
                 frames: (seconds * CLIP_RATE as f32).ceil() as u32,
                 join: self.clip_join,
+                open: self.clip_open,
                 commands: self.clip_commands.clone(),
                 ..default()
             }),
@@ -197,6 +202,7 @@ impl Plugin for CapturePlugin {
             Update,
             mine.after(crate::interact::InteractSystems).before(crate::breaking::EffectSystems).run_if(in_state(Screen::InGame)),
         )
+        .add_systems(Update, open_in_clip.in_set(crate::hud::screens::ScreenSystems).run_if(in_state(Screen::InGame)))
         .add_systems(Update, (hold, wear, press, dig, showcase, fill_grid).before(crate::interact::InteractSystems).run_if(in_state(Screen::InGame)))
         .add_systems(
             PostUpdate,
@@ -276,6 +282,7 @@ struct Clip {
     frames: u32,
     /// Starts on joining rather than once settled, and runs these lines as it starts.
     join: bool,
+    open: Option<GameScreen>,
     commands: Vec<String>,
     started: bool,
     /// Shots asked for, and shots written.
@@ -963,6 +970,17 @@ fn record_clip(mut commands: Commands, mut state: ResMut<Capture>, real: Res<Tim
         info!("clip: {} frames saved", clip.frames);
         state.taken_at = Some(real.elapsed_secs());
     }
+}
+
+/// Opens and closes `--clip-open`'s screen, as its key would.
+fn open_in_clip(state: Res<Capture>, mut ui: ResMut<UiState>, mut last: Local<u32>) {
+    let Some(clip) = state.clip.as_ref().filter(|clip| clip.started) else { return };
+    let Some(screen) = clip.open else { return };
+    let crossed = |frame: u32| *last < frame && clip.taken >= frame;
+    if crossed(clip.frames / 3) || crossed(clip.frames * 2 / 3) {
+        crate::hud::screens::toggle(&mut ui, screen);
+    }
+    *last = clip.taken;
 }
 
 /// Compares two RGBA8 images: how many pixels changed by more than `FLICKER_LEVELS` in any

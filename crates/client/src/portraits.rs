@@ -13,7 +13,7 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
 use bevy::math::{Mat4, Quat, Vec2, Vec3};
-use bevy::prelude::{App, Assets, Component, Handle, Image, ImageNode, IntoScheduleConfigs, Node, Plugin, PostUpdate, Query, Ref, Res, ResMut, Resource, Val, default, DetectChanges};
+use bevy::prelude::{App, Assets, Color, Component, Handle, Image, ImageNode, IntoScheduleConfigs, Node, Plugin, PostUpdate, Query, Ref, Res, ResMut, Resource, Val, default, DetectChanges};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, futures_lite::future};
 use rustc_hash::FxHashMap;
@@ -329,7 +329,7 @@ impl Portrait {
     /// The picture's place, at its own size: empty until it is hung.
     pub fn framed(self) -> (Self, Node, ImageNode) {
         let (width, height) = if self.large { PLATE } else { TILE };
-        (self, Node { width: Val::Px(width as f32 * TEXEL), height: Val::Px(height as f32 * TEXEL), flex_shrink: 0.0, ..default() }, ImageNode::default())
+        (self, Node { width: Val::Px(width as f32 * TEXEL), height: Val::Px(height as f32 * TEXEL), flex_shrink: 0.0, ..default() }, ImageNode::default().with_color(Color::NONE))
     }
 }
 
@@ -360,9 +360,9 @@ fn hang(launch: Option<Res<Launch>>, mut portraits: ResMut<Portraits>, mut image
             continue;
         }
         let picture = portraits.of(portrait.creature, portrait.known, &launch.content.creatures).map(|pair| pair[portrait.large as usize].clone()).unwrap_or_default();
-        if node.image != picture {
-            node.image = picture;
-        }
+        // Clear while it waits: a node with no image is drawn as a white square.
+        node.color = if picture == Handle::default() { Color::NONE } else { Color::WHITE };
+        node.image = picture;
     }
 }
 

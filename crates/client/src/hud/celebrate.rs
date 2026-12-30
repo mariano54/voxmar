@@ -422,9 +422,9 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
     // Centred, under the way home at the top of the screen: the icon before its turning rays,
     // the title on a nameplate, and the rest under it. No box: play goes on behind it.
     let row = Node { position_type: PositionType::Absolute, top: Val::Percent(8.0), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() };
-    let plate = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(PX), ..default() };
+    let plate = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(PX), padding: UiRect::horizontal(Val::Px(30.0 * PX)), ..default() };
     commands.spawn((row, GlobalZIndex(1), BannerRow, Visibility::Hidden)).with_children(|row| {
-        row.spawn((plate, BannerPlate)).with_children(|plate| {
+        row.spawn((plate, BannerPlate, BackgroundGradient::default())).with_children(|plate| {
             let line = |lines: &mut ChildSpawnerCommands, line: BannerText, size: f32, color: Color| {
                 lines.spawn((Node { max_width: Val::Px(220.0 * PX), ..default() }, shadowed(font, "", size, color), TextLayout::default().with_justify(Justify::Center), line));
             };
@@ -494,7 +494,7 @@ fn draw(
     images: Option<Res<super::HudImages>>,
     stage: Res<Stage>,
     mut row: Query<&mut Visibility, With<BannerRow>>,
-    mut plate: Query<&mut UiTransform, (With<BannerPlate>, Without<BannerRays>)>,
+    mut plate: Query<(&mut UiTransform, &mut BackgroundGradient), (With<BannerPlate>, Without<BannerRays>)>,
     (mut rays, mut name): (
         Query<(&mut ImageNode, &mut UiTransform), (With<BannerRays>, Without<BannerIcon>, Without<BannerPlate>)>,
         Query<&mut ImageNode, (With<BannerName>, Without<BannerIcon>, Without<BannerRays>)>,
@@ -520,7 +520,14 @@ fn draw(
         *drawn = Some(moment.clone());
     }
     let (texts, image) = if new || locale.is_changed() { words(moment, &celebrations, &locale, &launch, images.as_deref()) } else { Default::default() };
-    if let Ok(mut transform) = plate.single_mut() {
+    if let Ok((mut transform, mut shade)) = plate.single_mut() {
+        // A dusk behind it, so its words read over a bright sky.
+        let dusk = Color::srgb(0.02, 0.03, 0.08);
+        *shade = BackgroundGradient::from(RadialGradient::new(
+            UiPosition::CENTER,
+            RadialGradientShape::ClosestSide,
+            vec![ColorStop::percent(dusk.with_alpha(0.55 * alpha), 0.0), ColorStop::percent(dusk.with_alpha(0.38 * alpha), 55.0), ColorStop::percent(dusk.with_alpha(0.0), 100.0)],
+        ));
         transform.scale = Vec2::splat(if settings.reduce_motion { 1.0 } else { scale });
     }
     if let Ok(mut name) = name.single_mut() {

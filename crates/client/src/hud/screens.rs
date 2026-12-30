@@ -55,6 +55,11 @@ impl GameScreen {
         }
     }
 
+    /// The screen `menu_bar.ron` and `--clip-open` call `name`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        GameScreen::ALL.into_iter().find(|screen| screen.name() == name)
+    }
+
     /// The key of its name (see `lang`).
     fn title(self) -> &'static str {
         match self {
@@ -135,7 +140,7 @@ impl MenuBar {
             let names = names.ok_or(format!("no package's {FILE} gives {field}"))?;
             let mut screens = Vec::new();
             for name in &names {
-                let screen = GameScreen::ALL.into_iter().find(|s| s.name() == name).ok_or(format!("{FILE}: {field} names `{name}`, which is no screen"))?;
+                let screen = GameScreen::from_name(name).ok_or(format!("{FILE}: {field} names `{name}`, which is no screen"))?;
                 if screens.contains(&screen) {
                     return Err(format!("{FILE}: {field} names `{name}` twice"));
                 }
@@ -167,7 +172,7 @@ pub fn mark_screen(parent: &mut ChildSpawnerCommands, screen: GameScreen) {
 }
 
 /// Opens `screen` (closing any other), or closes it if it is the one open.
-fn toggle(ui: &mut UiState, screen: GameScreen) {
+pub(crate) fn toggle(ui: &mut UiState, screen: GameScreen) {
     let open = !screen.is_open(ui);
     ui.inventory_open = open && screen == GameScreen::Inventory;
     ui.character_open = open && screen == GameScreen::Character;
@@ -316,8 +321,8 @@ fn label_hotkeys(
 /// Keeps every screen clear of the bar, and of its own nameplate's rise,
 /// and of what stays in sight along the bottom edge with a screen open (the hotbar, health,
 /// the prayer strip and effects): each screen's root leaves that much room, however tall
-/// the HUD there grows. The menu, the tallest screen, pauses the game instead and puts the
-/// HUD away while it is up.
+/// the HUD there grows. The menu and the recipe viewer, the tallest, put the HUD away
+/// while they are up.
 #[allow(clippy::type_complexity)]
 fn clear_of_hud(
     ui: Res<UiState>,
@@ -328,7 +333,7 @@ fn clear_of_hud(
     mut beside: Query<(&UnderBar, &mut Node), (Without<HotkeyBar>, Without<ScreenRoot>)>,
 ) {
     let Ok((bottom, at, mut shown)) = hud.single_mut() else { return };
-    shown.set_if_neq(if ui.menu_open { Visibility::Hidden } else { Visibility::Inherited });
+    shown.set_if_neq(if ui.menu_open || ui.recipes_open { Visibility::Hidden } else { Visibility::Inherited });
     let Ok((mut band, band_size)) = bar.single_mut() else { return };
     let open = GameScreen::open(&ui);
     let scale = bottom.inverse_scale_factor();

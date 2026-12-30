@@ -1961,4 +1961,27 @@ mod tests {
             }
         }
     }
+
+    /// Sorting merges what stacks, puts like beside like and the fullest first, loses
+    /// nothing, leaves the hotbar alone, and has nothing to do in a pack already sorted.
+    #[test]
+    fn sorting_puts_the_pack_in_order() {
+        let block = voxmar_engine::block::BlockId;
+        let mut pack = Inventory::default();
+        pack.slots[0] = Some(ItemStack::new(block(9), 3));
+        for (slot, item, count) in [(9, 7, 10), (12, 3, 60), (13, 7, 2), (20, 3, 30), (35, 1, 1)] {
+            pack.slots[slot] = Some(ItemStack::new(block(item), count));
+        }
+        let mut sorted = pack.clone();
+        let moves = sorting(&pack, |item| item.0);
+        for action in &moves {
+            let Move::Items { from, to, count } = *action else { panic!("{action:?}") };
+            assert!(sorted.move_items(from, to, count), "the server would refuse {action:?}");
+        }
+        let held: Vec<(u16, u8)> = sorted.slots[HOTBAR_SLOTS..].iter().flatten().map(|s| (s.item.0, s.count)).collect();
+        assert_eq!(held, [(1, 1), (3, 64), (3, 26), (7, 12)]);
+        assert!(sorted.slots[HOTBAR_SLOTS..HOTBAR_SLOTS + 4].iter().all(Option::is_some), "from the first slot on");
+        assert_eq!(sorted.slots[0], pack.slots[0], "the hotbar is the player's own");
+        assert_eq!(sorting(&sorted, |item| item.0), [], "sorted, there is nothing to move");
+    }
 }

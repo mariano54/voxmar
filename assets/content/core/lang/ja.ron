@@ -211,6 +211,7 @@
     "settings.language.hint": "メニュー、HUD、アイテム名の言語。",
     "settings.font": "フォント",
     "settings.ui_scale": "UIの大きさ",
+    "settings.ui_scale.auto": "自動",
     "settings.ui_scale.hint": "メニューや文字、HUDの大きさ。",
     "settings.font.hint": "メニュー、HUD、チャットに使うピクセルフォント。",
     "settings.font.ledger": "台帳",

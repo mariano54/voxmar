@@ -326,7 +326,7 @@ fn draw(
                     let def = content.blocks.def(makeable.output);
                     let color = if ready { crate::ui::widgets::rarity_color(def.rarity) } else { SOFT };
                     words.spawn(shadowed(font, locale.block(def), BODY, color));
-                    words.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::HAIR), ..default() }).with_children(|needs| {
+                    words.spawn(Node { flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, column_gap: Val::Px(space::HAIR), row_gap: Val::Px(PX), ..default() }).with_children(|needs| {
                         for &(item, count, here) in makeable.needs.iter().take(NEEDS) {
                             spawn_small(needs, icon(item));
                             needs.spawn((text(font, count.to_string(), BODY, if here { MUTED } else { ERROR }), TightLine));

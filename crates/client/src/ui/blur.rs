@@ -73,7 +73,7 @@ struct MenuBlur {
 /// anything is blurred.
 fn blur(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     screen: Res<State<Screen>>,
     ui: Res<UiState>,
     mut strength: ResMut<Strength>,

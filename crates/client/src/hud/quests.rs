@@ -1193,7 +1193,7 @@ fn draw(
                     let head_name = head.map(|i| quests[i].name.clone());
                     let at = head.map_or(Vec2::ZERO, brought);
                     let (words, faint) = if finished { (MUTED, 0.45) } else { (TEXT, 1.0) };
-                    area.spawn((Button, crate::ui::widgets::HoverLight, LaneHead { head: head_name, at }, node, BackgroundColor(SHADOW.with_alpha(0.45)))).with_children(|header| {
+                    area.spawn((Button, crate::ui::widgets::HoverLight, LaneHead { head: head_name, at }, node, BackgroundColor(Color::srgba(0.035, 0.05, 0.09, 0.94)))).with_children(|header| {
                         header.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::HAIR), ..default() }).with_children(|top| {
                             let icon = images.icons.get(path.icon.0 as usize).cloned().unwrap_or_default();
                             top.spawn((Node { width: Val::Px(PATH_ICON), height: Val::Px(PATH_ICON), flex_shrink: 0.0, ..default() }, ImageNode::new(icon).with_color(Color::WHITE.with_alpha(faint))));

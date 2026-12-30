@@ -63,7 +63,7 @@ impl Arrive {
     }
 }
 
-fn arrive(mut commands: Commands, time: Res<Time<Real>>, settings: Res<Settings>, mut nodes: Query<(Entity, &mut Arrive, &mut UiTransform)>) {
+fn arrive(mut commands: Commands, time: Res<Time>, settings: Res<Settings>, mut nodes: Query<(Entity, &mut Arrive, &mut UiTransform)>) {
     for (entity, mut arrive, mut transform) in &mut nodes {
         // Its first frame shows where it starts, whatever that frame took to make.
         let first = arrive.is_added();
@@ -98,7 +98,7 @@ impl Bounce {
     }
 }
 
-fn bounce(mut commands: Commands, time: Res<Time<Real>>, settings: Res<Settings>, mut nodes: Query<(Entity, &mut Bounce, &mut UiTransform)>) {
+fn bounce(mut commands: Commands, time: Res<Time>, settings: Res<Settings>, mut nodes: Query<(Entity, &mut Bounce, &mut UiTransform)>) {
     for (entity, mut bounce, mut transform) in &mut nodes {
         bounce.age += time.delta_secs();
         let t = bounce.age / Bounce::SECONDS;

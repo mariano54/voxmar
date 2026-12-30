@@ -164,7 +164,8 @@ pub struct Settings {
     pub resolution: i32,
     /// The pixel font the interface writes with.
     pub font: InterfaceFont,
-    /// How large the interface is drawn, in percent: one of `UI_SCALES`.
+    /// How large the interface is drawn, in percent: one of `UI_SCALES`, or 0 to suit the
+    /// window (`ui::auto_scale`).
     pub ui_scale: i32,
     /// Whether screens, notes and icons show where they end up at once, without moving there.
     pub reduce_motion: bool,
@@ -196,7 +197,7 @@ pub struct Settings {
 
 /// The sizes the interface can be drawn at, in percent. Steps of a quarter keep the pixel
 /// art whole on a Retina screen (each art pixel a whole number of the screen's).
-pub const UI_SCALES: [i32; 6] = [50, 75, 100, 125, 150, 200];
+pub const UI_SCALES: [i32; 7] = [0, 50, 75, 100, 125, 150, 200];
 
 /// The step of `steps` nearest `value`.
 fn nearest(steps: &[i32], value: i32) -> i32 {
@@ -380,7 +381,7 @@ impl Default for Settings {
             resolution: 50,
             font: InterfaceFont::default(),
             // A little smaller than the art's own size: still whole pixels on a Retina screen.
-            ui_scale: 75,
+            ui_scale: 0,
             reduce_motion: false,
             tips_seen: Vec::new(),
             pinned_quests: Vec::new(),
@@ -826,6 +827,7 @@ impl Choice {
             Choice::FarDetail => words(settings.far_detail.key()),
             // Fonts are named in lang, and shader packs too where a language names them.
             Choice::Font => words(settings.font.key()),
+            Choice::UiScale if settings.ui_scale == 0 => words("settings.ui_scale.auto"),
             Choice::UiScale => format!("{}%", settings.ui_scale),
             Choice::UiSounds => words(settings.ui_sounds.key()),
             Choice::AntiAliasing => words(settings.anti_aliasing.key()),

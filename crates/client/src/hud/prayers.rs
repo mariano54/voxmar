@@ -71,7 +71,7 @@ struct StripNames;
 
 const WIDTH: f32 = 540.0 * PX;
 /// How tall the list of prayers is before it scrolls: five or six rows.
-const LIST_HEIGHT: f32 = 170.0 * PX;
+const LIST_HEIGHT: f32 = 122.0 * PX;
 /// The column at a row's right: Magic level, drain and quick key.
 const SIDE: f32 = 64.0 * PX;
 /// Room for the meter's label.

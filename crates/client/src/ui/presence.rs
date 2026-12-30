@@ -206,7 +206,7 @@ fn open(
 #[allow(clippy::type_complexity)]
 fn settle(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    time: Res<Time>,
     wants: Wants,
     settings: Res<Settings>,
     mut roots: Query<(Entity, &mut Presence, &mut Visibility, &mut BackgroundColor)>,
@@ -283,7 +283,7 @@ mod tests {
             .insert_resource(UiScale(1.0))
             .insert_resource(Settings::default())
             .insert_resource(Locale::load(&assets, "en"))
-            .init_resource::<Time<Real>>()
+            .init_resource::<Time>()
             .add_message::<WindowResized>()
             .add_plugins(PresencePlugin)
             // Stands for a screen's own system, which finds its parts only while it is up.
@@ -295,7 +295,7 @@ mod tests {
     }
 
     fn frame(app: &mut App) {
-        app.world_mut().resource_mut::<Time<Real>>().advance_by(Duration::from_millis(16));
+        app.world_mut().resource_mut::<Time>().advance_by(Duration::from_millis(16));
         app.update();
     }
 

@@ -22,7 +22,7 @@ use crate::ui::skin::{PX, Piece};
 use crate::portraits::Portrait;
 use crate::ui::presence::{Presence, Wanted};
 use crate::ui::widgets::{
-    BODY, ButtonStyle, HoverShade, LARGE, MUTED, SCRIM, ScrollList, TEXT, UiFont, ink, panel, screen, shadowed, space, spawn_heading, spawn_rule, spawn_scroll_more,
+    BODY, ButtonStyle, HoverShade, LARGE, MUTED, SCRIM, ScrollList, TEXT, UiFont, ink, panel, screen, shadowed, space, spawn_heading, spawn_scroll_more,
     text,
 };
 
@@ -196,7 +196,7 @@ struct Detail;
 const WIDTH: f32 = 580.0 * PX;
 const PAGES: f32 = 108.0 * PX;
 /// The leaves' height: the same whatever the page, so the panel never jumps.
-const HEIGHT: f32 = 238.0 * PX;
+const HEIGHT: f32 = 236.0 * PX;
 /// The right leaf's width.
 const LEAF: f32 = 158.0 * PX;
 /// Pictures across the left leaf, of creatures and of items.
@@ -244,8 +244,6 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
                     });
                 });
             });
-            spawn_rule(card, space::GAP);
-            card.spawn((Localized("journal.hint"), text(font, "", BODY, MUTED)));
         });
         mark_screen(root, GameScreen::Journal);
     });

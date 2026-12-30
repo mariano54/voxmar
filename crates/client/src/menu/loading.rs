@@ -9,7 +9,7 @@ use voxmar_engine::coords::ColumnPos;
 use super::Screen;
 use crate::lang::Locale;
 use crate::ui::skin::{PX, Piece};
-use crate::ui::widgets::{BODY, GOLD, LARGE, SOFT, UiFont, shadowed};
+use crate::ui::widgets::{BODY, GOLD, LARGE, SOFT, UiFont, shadowed, window};
 use crate::ui::widgets::space;
 use crate::net::Net;
 use crate::player::LocalPlayer;
@@ -75,8 +75,10 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, assets: Res<AssetServer>) {
             let image = ImageNode { image: reel.clone().unwrap_or_default(), image_mode: NodeImageMode::Stretch, rect: Some(frame_rect(0)), ..default() };
             cover.spawn((full(), image, ReelLayer { next }));
         }
-        // A wash of night blue over the reel keeps the text readable.
-        cover.spawn((full(), BackgroundColor(Color::srgba(0.03, 0.05, 0.12, 0.45))));
+        // A wash of night blue over the reel, deepest where the words are, keeps them readable.
+        let night = |alpha: f32| Color::srgba(0.03, 0.05, 0.12, alpha);
+        let wash = RadialGradient::new(UiPosition::CENTER, RadialGradientShape::FarthestCorner, vec![ColorStop::percent(night(0.62), 0.0), ColorStop::percent(night(0.30), 60.0), ColorStop::percent(night(0.55), 100.0)]);
+        cover.spawn((full(), BackgroundGradient::from(wash)));
         let logo = Piece::Logo.size();
         cover.spawn((Node { width: Val::Px(logo.x), height: Val::Px(logo.y), margin: UiRect::bottom(Val::Px(space::OUTER)), ..default() }, Piece::Logo.image()));
         cover.spawn((Title, shadowed(font, "", LARGE, GOLD)));
@@ -89,7 +91,9 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, assets: Res<AssetServer>) {
             ..default()
         };
         let pulse = Node { width: Val::Px(PULSE), height: Val::Percent(100.0), ..default() };
-        cover.spawn((track, Piece::Meter.image())).with_child((Pulse, pulse, Piece::Bar.image()));
+        // Its shadow is a window's: drawn first here, its pipeline is built behind the cover
+        // rather than on the frame the first window opens.
+        cover.spawn((track, Piece::Meter.image(), window().2)).with_child((Pulse, pulse, Piece::Bar.image()));
     });
 }
 

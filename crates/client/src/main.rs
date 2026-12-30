@@ -151,6 +151,7 @@ struct Options {
     /// `--clip-join`: start the clip on joining; `--clip-command LINE`: run it as the clip
     /// starts.
     clip_join: bool,
+    clip_open: Option<hud::screens::GameScreen>,
     clip_commands: Vec<String>,
     /// `--press left|right`: hold a mouse button at the start of the clip.
     press: Option<MouseButton>,
@@ -213,6 +214,7 @@ fn parse_options() -> Result<Options, String> {
         flicker: None,
         clip: None,
         clip_join: false,
+        clip_open: None,
         clip_commands: Vec::new(),
         press: None,
         hold: None,
@@ -284,6 +286,10 @@ fn parse_options() -> Result<Options, String> {
             "--face-creature" => options.face_creature = true,
             "--clip" => options.clip = Some(value()?.parse().map_err(|e| format!("--clip: {e}"))?),
             "--clip-join" => options.clip_join = true,
+            "--clip-open" => {
+                let screen = value()?;
+                options.clip_open = Some(hud::screens::GameScreen::from_name(&screen).ok_or_else(|| format!("--clip-open: `{screen}` is no screen"))?);
+            }
             "--clip-command" => options.clip_commands.push(value()?),
             "--press" => {
                 options.press = Some(match value()?.as_str() {
@@ -631,6 +637,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             flicker: options.flicker,
             clip: options.clip,
             clip_join: options.clip_join,
+            clip_open: options.clip_open,
             clip_commands: options.clip_commands,
             press: options.press,
             hold: options.hold,
