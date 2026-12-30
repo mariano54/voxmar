@@ -1683,39 +1683,59 @@ fn creatures_are_tamed_by_feeding_and_kept_ones_breed() {
     let mut client = join_content(content);
     let hen = client.content.creatures.find("junglefowl").expect("junglefowl in the content");
     let wheat = client.content.blocks.id("base:wheat").unwrap();
+    // The two summoned, not a wild one that comes by.
+    let wild: Vec<u32> = client.creatures.keys().copied().collect();
+    let here = client.position;
+    let ours = |c: &Client| -> Vec<u32> {
+        let mut new: Vec<_> = c.creatures.values().filter(|v| v.species == hen && !wild.contains(&v.id)).map(|v| (v.position.distance(here), v.id)).collect();
+        new.sort_by(|a, b| a.0.total_cmp(&b.0));
+        new.into_iter().take(2).map(|(_, id)| id).collect()
+    };
     client.ok("/summon junglefowl 2 ~ ~ ~");
+    client.pump_until(|c| ours(c).len() == 2);
+    let hens = ours(&client);
     client.clear();
     client.ok("/give wheat 64");
-    client.pump_until(|c| c.creatures.values().filter(|v| v.species == hen).count() == 2 && c.inventory.get(0).is_some_and(|s| s.item == wheat));
+    client.pump_until(|c| c.inventory.get(0).is_some_and(|s| s.item == wheat));
     // Hold the wheat.
     client.connection.send(ClientMessage::Input(PlayerInput { teleport: client.teleports, position: client.position, yaw: 0.0, pitch: 0.0, selected_slot: 0, flying: false }));
-    let hens: Vec<u32> = client.creatures.iter().filter(|(_, v)| v.species == hen).map(|(&id, _)| id).collect();
+    // Holds the wheat out to one from beside it, until it is eaten, `done` holds, or half a
+    // server second has gone (it walked off before the server heard): whether it was eaten.
+    let held = |c: &Client| c.inventory.get(0).filter(|s| s.item == wheat).map_or(0, |s| s.count);
+    let feed = |client: &mut Client, id: u32, done: &dyn Fn(&Client) -> bool| {
+        let at = client.creatures[&id].position;
+        client.ok(&format!("/tp {} {} {}", at.x + 0.8, at.y, at.z));
+        let (had, until) = (held(client), client.ticks() + TICKS_PER_SECOND as u64 / 2);
+        client.propose("base:tend", ActionTarget::Creature(id));
+        client.pump_until(|c| held(c) < had || done(c) || c.ticks() >= until);
+        held(client) < had
+    };
     // Feed each until it is ours: three to five feedings at level 1.
     for &id in &hens {
-        let mut fed = 0;
+        let (mut fed, mut offered) = (0, 0);
         while !client.creatures[&id].kept {
-            assert!(fed < 12, "{fed} feedings did not tame it");
-            let at = client.creatures[&id].position;
-            client.ok(&format!("/tp {} {} {}", at.x + 0.8, at.y, at.z));
-            client.propose("base:tend", ActionTarget::Creature(id));
-            fed += 1;
-            let asked = Instant::now();
-            client.pump_until(|c| c.creatures[&id].kept || asked.elapsed() > Duration::from_millis(300));
+            assert!(fed < 12 && offered < 200, "{fed} feedings of {offered} offered did not tame it");
+            fed += u32::from(feed(&mut client, id, &|c| c.creatures[&id].kept));
+            offered += 1;
+            // What came of it is told by the next tick or two.
+            let until = client.ticks() + 4;
+            client.pump_until(|c| c.creatures[&id].kept || c.ticks() >= until);
         }
         assert_eq!(client.creatures[&id].owner, Some(client.id));
     }
-    // Fed again, the two are ready, come together and a young one is born.
-    for &id in &hens {
-        let at = client.creatures[&id].position;
-        client.ok(&format!("/tp {} {} {}", at.x + 0.8, at.y, at.z));
-        client.propose("base:tend", ActionTarget::Creature(id));
-        client.pump_until(|c| c.creatures[&id].ready || !c.creatures.values().any(|v| v.young));
-    }
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !client.creatures.values().any(|v| v.young && v.kept) {
-        assert!(Instant::now() < deadline, "no young one was born");
-        let until = Instant::now() + Duration::from_millis(200);
-        client.pump_until(|_| Instant::now() > until);
+    // Fed again, the two are ready, come together and a young one is born: one not ready
+    // (walked off, or ready so long ago it is over) is fed again, however the waits fall.
+    let born = |c: &Client| c.creatures.values().any(|v| v.young && v.kept);
+    let from = client.ticks();
+    while !born(&client) {
+        assert!(client.ticks() < from + 600 * TICKS_PER_SECOND as u64, "no young one was born in ten minutes");
+        for &id in &hens {
+            if !client.creatures[&id].ready && !born(&client) {
+                feed(&mut client, id, &|c| c.creatures[&id].ready || born(c));
+            }
+        }
+        let until = client.ticks() + TICKS_PER_SECOND as u64;
+        client.pump_until(|c| born(c) || c.ticks() >= until);
     }
     // The chick inherits its plumage from its parents: each of its two alleles is one of
     // theirs (mutation is off in this pack; at the game's rate, a few chicks in a
