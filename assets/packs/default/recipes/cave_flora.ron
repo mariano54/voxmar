@@ -148,7 +148,7 @@
             ".b.ecb.bccccefccecbbbedabed.ca..",
             "...eb.a.aabbbbaadaaaaca.ad.aaa..",
         ])]),
-        "block/lumenwort": (size: (32, 32), palettes: {"leaf": (ramp: "#3a6a52", shades: 6, light: 0.34, hue: 16.0, chroma: 0.15), "glow": (ramp: "#7af0d0", shades: 3, light: 0.25), "petal": (ramp: "#3a6a52", shades: 5, light: 0.34), "centre": (ramp: "#3a6a52", shades: 3, light: 0.3), "second": (ramp: "#3a6a52", shades: 5, light: 0.3), "tuft": (ramp: "#3a6a52", shades: 3, light: 0.3), "fruit": (ramp: "#3a6a52", shades: 4, light: 0.4), "wood": (ramp: "#3a6a52", shades: 4, light: 0.3)}, layers: [Grid(rows: [
+        "block/lumenwort": (size: (32, 32), palettes: {"leaf": (ramp: "#406646", shades: 6, light: 0.34, hue: 16.0, chroma: 0.15), "glow": (ramp: "#7af0d0", shades: 3, light: 0.25), "petal": (ramp: "#406646", shades: 5, light: 0.34), "centre": (ramp: "#406646", shades: 3, light: 0.3), "second": (ramp: "#406646", shades: 5, light: 0.3), "tuft": (ramp: "#406646", shades: 3, light: 0.3), "fruit": (ramp: "#406646", shades: 4, light: 0.4), "wood": (ramp: "#406646", shades: 4, light: 0.3)}, layers: [Grid(rows: [
             "................................",
             "................................",
             "................................",

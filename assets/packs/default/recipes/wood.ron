@@ -7,7 +7,7 @@
 (
     palettes: {
         "leaf_grey": ["#5f646b", "#7d8286", "#999c9c", "#b4b5af", "#cfcec0", "#ebe6cf"],
-        "sapling_green": ["#2d4a1c", "#3a5e22", "#4a742a", "#5c8a33", "#70a03f"],
+        "sapling_green": ["#334523", "#41572b", "#516c35", "#638040", "#75954d"],
         "oak_bark": ["#514234", "#5f4e38", "#6e5a3e", "#7d6748", "#8c7554", "#9b8563"],
         "oak_wood": ["#735538", "#8a6843", "#a07b50", "#b38d5f", "#c39e6f", "#d2b082"],
         "birch_bark": ["#a6a5a8", "#bcbab9", "#d0cdc7", "#e1ddd4", "#efebe1"],
@@ -109,11 +109,9 @@
             "block/{name}_log_2": (base: "block/{name}_log", variant: 1),
             "block/{name}_planks_2": (base: "block/{name}_planks", variant: 1),
             "block/{name}_planks_3": (base: "block/{name}_planks", variant: 2),
-            "block/{name}_planks_4": (base: "block/{name}_planks", variant: 3),
             "block/{name}_leaves_2": (base: "block/{name}_leaves", variant: 1),
             "block/{name}_leaves_3": (base: "block/{name}_leaves", variant: 2),
             "block/{name}_leaves_4": (base: "block/{name}_leaves", variant: 3),
-            "block/{name}_leaves_5": (base: "block/{name}_leaves", variant: 4),
             // As Better Leaves Lite bakes them (MIT; the technique, not its images): the
             // leaf tile 3×3 on a canvas twice its size, so the pattern runs on past every
             // edge, cut to a ragged round cluster whose middle is the tile itself.
