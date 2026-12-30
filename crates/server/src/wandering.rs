@@ -767,6 +767,10 @@ impl Server {
             if !suits || weight <= 0.0 {
                 continue;
             }
+            // One of no weight comes only when it is sent for by name.
+            if event.def.weight == 0.0 {
+                continue;
+            }
             // A gathering party comes only where there is something to gather.
             if let Script::Gather { reach, .. } = event.def.script
                 && (self.nearest_block(spot.as_vec3(), reach, &event.seek, 0.0, &[]).is_none()

@@ -250,6 +250,10 @@
         // careful tread. The first of the ways of getting about that are earned.
         (name: "sure_footed", kind: Buff, title: "Sure-footed", description: "Boots broken in: you stride up a whole block without jumping. Hold Shift to tread as before.", announce: true, ladder: "knack",
             when: Some(Done("hide_wraps")), modifiers: (step_up: 1.0)),
+        // Twenty-four clay out of the water, and the knack of it: the rest of a kiln's worth
+        // comes up by the spadeful (engine's `spadework`).
+        (name: "full_spade", kind: Buff, title: "Full spade", description: "A stone shovel lifts the clay or gravel that joins what you dig, up to four more at a stroke.", announce: true, ladder: "knack",
+            when: Some(Done("clay_banks")), modifiers: (digs: 4)),
         // What was learnt, paired with where it is used.
         (name: "stonewise", kind: Buff, title: "Stonewise", description: "A hand that knows stone reads mountain rock: it splits to give more.",
             when: Some(All([Done("a_pile_of_stone"), InBiome("mountain")])), modifiers: (finds: 0.05)),

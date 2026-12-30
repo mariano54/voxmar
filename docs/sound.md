@@ -44,8 +44,8 @@ asks for it, so that leaving it out fails the launch).
 | `died` | the player falls |
 | `fall.small`, `.medium`, `.large` | a creature finishes tipping over dead, by the volume of its body (under 0.12 and 1.2 cubic blocks) |
 | `tread.heavy`, `tread.huge` | a footfall of a creature over 1.2 and 3 cubic blocks, over the ground's own step |
-| `tree.creak.<size>` | a felled tree starts to go: its second log goes within half a second of the cut (`small` under 6 logs, `medium` under 12, `large`) |
-| `tree.crash.<size>` | its trunk gone, its crown comes down; the logs and leaves themselves are quiet |
+| `tree.creak.<size>` | a felled tree starts to go over (`small` under 6 logs, `medium` under 12, `large`), one to three seconds before it lands |
+| `tree.crash.<size>` | it hits the ground, from the middle of its trunk; the logs and leaves themselves are quiet |
 
 A creature's other steps are the ground's own (`Step`, or `Run` over 3.5 blocks a second), louder
 and lower for a heavier one.

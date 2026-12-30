@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::camera::{CameraMainTextureUsages, Hdr};
-use bevy::camera::visibility::NoFrustumCulling;
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::ecs::system::SystemParamItem;
 use bevy::ecs::system::lifetimeless::SRes;
@@ -159,6 +159,10 @@ pub enum TerrainPass {
     /// Leafy sprigs sticking out of crowns, drawn only near the camera.
     Fringe,
 }
+
+/// The layer the sun sees and the eye does not, for meshes that only cast the shadow of what
+/// is drawn some other way (a falling tree's blocks, `timber`).
+pub const SHADOW_ONLY: usize = 1;
 
 /// How sun shadows are drawn: none, one sharp tap, or soft with a penumbra that widens
 /// with distance from the caster (more taps, a longer reach, at higher quality).
@@ -493,6 +497,8 @@ pub fn setup(
         Sun,
         DirectionalLight { shadow_maps_enabled: true, illuminance: 1.0, ..default() },
         ShadowQuality::default().cascades(),
+        // What is drawn, and what only casts a shadow (`SHADOW_ONLY`).
+        RenderLayers::from_layers(&[0, SHADOW_ONLY]),
     ));
     commands.spawn((
         // Water reads the depth of the scene behind it, and so does the volumetric light; without

@@ -456,6 +456,11 @@ pub trait ActionContext {
     fn actor_fells(&self) -> u8 {
         0
     }
+    /// The most blocks of a patch the actor's shovel lifts with the one dug
+    /// ([`crate::spadework`]).
+    fn actor_digs(&self) -> u8 {
+        0
+    }
     /// What tools do, where the context knows.
     fn tools(&self) -> Option<&crate::tool::ToolRegistry> {
         None
@@ -908,6 +913,7 @@ impl ActionDef {
                     let tool = ctx.tools().map_or(1.0, |tools| tools.speed(ctx.actor_held(), b));
                     // A tree that comes down whole takes longer than one log.
                     let effort = if ctx.actor_fells() > 0 { crate::felling::effort(crate::felling::felled(ctx, block).len()) } else { 1.0 };
+                    let effort = if ctx.actor_digs() > 0 { effort * crate::spadework::effort(crate::spadework::lifted(ctx, block).len()) } else { effort };
                     effort * ctx.info(b).hardness.max(0.0) / (ctx.actor_mining_speed() * tool).max(0.05)
                 }),
                 _ => 0.0,
