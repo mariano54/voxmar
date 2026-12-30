@@ -67,7 +67,6 @@ impl Plugin for FightFxPlugin {
             .init_resource::<Heard>()
             .init_resource::<Queued>()
             .add_systems(Startup, load_sounds)
-            .add_systems(PostStartup, spawn_vignette)
             .init_resource::<Pending>()
             .init_resource::<shot::Shots>()
             .add_systems(Update, (react, tell).in_set(Reacted).after(ShowCreatures).run_if(in_state(Screen::InGame)))
@@ -76,7 +75,7 @@ impl Plugin for FightFxPlugin {
             .add_systems(Update, markers.after(Reacted).run_if(in_state(Screen::InGame)))
             .add_systems(Update, play.after(Reacted).in_set(Audible))
             // What `react` set going shows the same frame.
-            .add_systems(Update, (kick_camera.after(crate::player::follow_camera), vignette).after(Reacted).run_if(in_state(Screen::InGame)))
+            .add_systems(Update, kick_camera.after(crate::player::follow_camera).after(Reacted).run_if(in_state(Screen::InGame)))
             .add_systems(OnEnter(Screen::InGame), warm_markers)
             .add_systems(OnExit(Screen::InGame), reset);
     }
@@ -299,6 +298,13 @@ enum Kick {
 }
 
 impl CameraKick {
+    /// How red the screen's edges are now from the last blow that got through, 0 to 1 of
+    /// opaque (`hud::danger` draws them).
+    pub fn edges(&self, look: &style::CameraLook, now: f32) -> f32 {
+        let gone = self.hurt_at.map_or(1.0, |at| ((now - at) / look.vignette_seconds.max(0.01)).clamp(0.0, 1.0));
+        look.vignette_alpha * (1.0 - gone).powi(2)
+    }
+
     /// The view's turn now, in radians: yaw, pitch (down negative) and roll.
     pub fn turn(&self, now: f32) -> Vec3 {
         let mut turn = Vec3::ZERO;
@@ -586,49 +592,6 @@ fn markers(
 /// full as the blow lands, and held there a moment after.
 pub fn marker_fill(t: f32, windup: f32) -> f32 {
     (t / windup.max(0.05)).clamp(0.0, 1.0)
-}
-
-/// The edges of the screen, reddened while the player is hurt.
-#[derive(Component)]
-pub struct Vignette;
-
-fn spawn_vignette(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    use bevy::asset::RenderAssetUsages;
-    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-    // Clear in the middle, rising to full at the corners: a soft ring, in white for the
-    // colour to tint.
-    const SIZE: u32 = 64;
-    let mut pixels = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let (u, v) = ((x as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0, (y as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0);
-            let edge = ((u * u + v * v).sqrt() - 0.55).max(0.0) / 0.85;
-            let alpha = (edge.min(1.0).powf(1.4) * 255.0) as u8;
-            pixels.extend([255, 255, 255, alpha]);
-        }
-    }
-    let image = Image::new(Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 }, TextureDimension::D2, pixels, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
-    commands.spawn((
-        Vignette,
-        ImageNode { image: images.add(image), color: Color::NONE, ..default() },
-        Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
-        Visibility::Hidden,
-        GlobalZIndex(-1),
-    ));
-}
-
-fn vignette(time: Res<Time>, look: Option<Res<FightLook>>, kick: Res<CameraKick>, mut node: Query<(&mut ImageNode, &mut Visibility), With<Vignette>>) {
-    let (Some(look), Ok((mut image, mut shown))) = (look, node.single_mut()) else { return };
-    let camera = &look.camera;
-    let t = kick.hurt_at.map_or(f32::MAX, |at| time.elapsed_secs() - at);
-    let alpha = if t < camera.vignette_seconds { camera.vignette_alpha * (1.0 - t / camera.vignette_seconds).powi(2) } else { 0.0 };
-    let want = if alpha > 0.002 { Visibility::Inherited } else { Visibility::Hidden };
-    if *shown != want {
-        *shown = want;
-    }
-    if alpha > 0.002 {
-        image.color = camera.vignette.color().with_alpha(alpha);
-    }
 }
 
 /// Turns the camera by what kicks it, after it follows the player's eye.

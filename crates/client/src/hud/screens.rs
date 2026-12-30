@@ -13,9 +13,9 @@ use crate::lang::{Locale, Localized};
 use crate::menu::Screen;
 use crate::player::{LocalPlayer, UiState};
 use crate::settings::Settings;
-use crate::ui::skin::Piece;
-use crate::ui::widgets::{BODY, GOLD, MUTED, SHADOW, TEXT, UiFont, shadowed, text};
-use crate::ui::widgets::space;
+use crate::ui::presence::{Presence, PresenceSystems, Wanted};
+use crate::ui::skin::{PX, Piece};
+use crate::ui::widgets::{BODY, GOLD, HoverLight, MUTED, PLATE_RISE, SOFT, TEXT, UiFont, key_cap, shadowed, space, text};
 
 pub struct ScreensPlugin;
 
@@ -23,7 +23,7 @@ impl Plugin for ScreensPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PostStartup, spawn_bar)
             .add_systems(OnExit(Screen::InGame), leave_game)
-            .add_systems(Update, ((switch, click_hotkeys, label_hotkeys).chain(), clear_of_hud).in_set(ScreenSystems).run_if(in_state(Screen::InGame)));
+            .add_systems(Update, ((switch, click_hotkeys).chain().in_set(ScreenSystems), (label_hotkeys, clear_of_hud).after(PresenceSystems)).run_if(in_state(Screen::InGame)));
     }
 }
 
@@ -53,6 +53,11 @@ impl GameScreen {
             GameScreen::Quests => "quests",
             GameScreen::Menu => "menu",
         }
+    }
+
+    /// The screen `menu_bar.ron` and `--clip-open` call `name`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        GameScreen::ALL.into_iter().find(|screen| screen.name() == name)
     }
 
     /// The key of its name (see `lang`).
@@ -135,7 +140,7 @@ impl MenuBar {
             let names = names.ok_or(format!("no package's {FILE} gives {field}"))?;
             let mut screens = Vec::new();
             for name in &names {
-                let screen = GameScreen::ALL.into_iter().find(|s| s.name() == name).ok_or(format!("{FILE}: {field} names `{name}`, which is no screen"))?;
+                let screen = GameScreen::from_name(name).ok_or(format!("{FILE}: {field} names `{name}`, which is no screen"))?;
                 if screens.contains(&screen) {
                     return Err(format!("{FILE}: {field} names `{name}` twice"));
                 }
@@ -167,7 +172,7 @@ pub fn mark_screen(parent: &mut ChildSpawnerCommands, screen: GameScreen) {
 }
 
 /// Opens `screen` (closing any other), or closes it if it is the one open.
-fn toggle(ui: &mut UiState, screen: GameScreen) {
+pub(crate) fn toggle(ui: &mut UiState, screen: GameScreen) {
     let open = !screen.is_open(ui);
     ui.inventory_open = open && screen == GameScreen::Inventory;
     ui.character_open = open && screen == GameScreen::Character;
@@ -178,7 +183,7 @@ fn toggle(ui: &mut UiState, screen: GameScreen) {
 
 /// The inventory and character keys, from play or from any screen. Esc is the menu's,
 /// handled with the pointer grab in `player`.
-fn switch(keys: Res<ButtonInput<KeyCode>>, settings: Res<Settings>, player: Res<LocalPlayer>, mut ui: ResMut<UiState>) {
+pub(crate) fn switch(keys: Res<ButtonInput<KeyCode>>, settings: Res<Settings>, player: Res<LocalPlayer>, mut ui: ResMut<UiState>) {
     if player.dead {
         ui.inventory_open = false;
         ui.character_open = false;
@@ -221,8 +226,10 @@ struct Hotkey(GameScreen);
 #[derive(Component)]
 pub struct LookKey;
 
-/// The band's shade: the world shows through a little, darker than a screen's scrim.
-const BAND: Color = Color::srgba(0.03, 0.035, 0.06, 0.82);
+/// The band's shade, darkest along the window's edge: the world shows through a little.
+const BAND: [Color; 2] = [Color::srgba(0.03, 0.04, 0.075, 0.96), Color::srgba(0.05, 0.065, 0.12, 0.88)];
+/// The brass line under it.
+const TRIM: Color = Color::srgb(0.54, 0.37, 0.16);
 
 fn spawn_bar(mut commands: Commands, bar: Res<MenuBar>) {
     let band = Node {
@@ -232,15 +239,17 @@ fn spawn_bar(mut commands: Commands, bar: Res<MenuBar>) {
         top: if bar.edge == Edge::Top { Val::ZERO } else { Val::Auto },
         bottom: if bar.edge == Edge::Bottom { Val::ZERO } else { Val::Auto },
         align_items: AlignItems::Center,
-        padding: UiRect::axes(Val::Px(space::SECTION), Val::Px(space::HAIR)),
+        // The tabs stand on the trim.
+        padding: UiRect::new(Val::Px(space::SECTION), Val::Px(space::SECTION), Val::Px(space::HAIR), Val::ZERO),
         border: if bar.edge == Edge::Top { UiRect::bottom(Val::Px(crate::ui::skin::PX)) } else { UiRect::top(Val::Px(crate::ui::skin::PX)) },
         ..default()
     };
+    let shade = BackgroundGradient::from(LinearGradient::to_bottom(vec![ColorStop::percent(BAND[0], 0.0), ColorStop::percent(BAND[1], 100.0)]));
     // The keys stand in the middle, between two equal sides; the look-up keys at the right.
     let side = || Node { flex_grow: 1.0, flex_basis: Val::ZERO, min_width: Val::ZERO, justify_content: JustifyContent::FlexEnd, column_gap: Val::Px(space::SECTION), ..default() };
-    commands.spawn((HotkeyBar, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::HotkeyBar), band, BackgroundColor(BAND), BorderColor::all(SHADOW), Visibility::Hidden, GlobalZIndex(3))).with_children(|band| {
+    commands.spawn((HotkeyBar, Presence::new(Wanted::HotkeyBar), band, shade, BorderColor::all(TRIM), GlobalZIndex(3))).with_children(|band| {
         band.spawn(side());
-        band.spawn((BarKeys, Node { justify_content: JustifyContent::Center, column_gap: Val::Px(space::INNER), flex_shrink: 0.0, ..default() }));
+        band.spawn((BarKeys, Node { justify_content: JustifyContent::Center, column_gap: Val::Px(PX), align_items: AlignItems::End, flex_shrink: 0.0, ..default() }));
         band.spawn((BarLooks, side()));
     });
 }
@@ -272,25 +281,23 @@ fn label_hotkeys(
         return;
     }
     *shown = Some(open);
-    let cap = || Node { padding: UiRect::axes(Val::Px(space::INNER), Val::Px(space::HAIR)), min_width: Val::Px(crate::ui::skin::CAP_MIN), justify_content: JustifyContent::Center, ..default() };
     let pair = || Node { align_items: AlignItems::Center, column_gap: Val::Px(space::INNER), ..default() };
     if let Ok(keys) = keys.single() {
         commands.entity(keys).despawn_children().with_children(|row| {
             for &screen in &bar.screens {
                 let current = Some(screen) == open;
-                // A tab: the key's cap and the screen's name, the open one's underlined in gold.
+                // The open one's tab stands a little taller, capped in brass.
                 let tab = Node {
                     align_items: AlignItems::Center,
                     column_gap: Val::Px(space::INNER),
-                    padding: UiRect::axes(Val::Px(space::INNER), Val::Px(crate::ui::skin::PX)),
-                    border: UiRect::bottom(Val::Px(crate::ui::skin::PX)),
+                    height: Val::Px(if current { 20.0 } else { 18.0 } * PX),
+                    padding: UiRect::horizontal(Val::Px(space::GAP)),
                     ..default()
                 };
-                row.spawn((Button, Hotkey(screen), tab, BorderColor::all(if current { GOLD } else { Color::NONE }))).with_children(|key| {
-                    let piece = if current { Piece::ButtonSelected } else { Piece::Button };
-                    let label = shadowed(&font.0, screen.key_label(&settings, &locale), BODY, if current { GOLD } else { TEXT });
-                    key.spawn((cap(), piece.image(), crate::ui::widgets::HoverLight)).with_child((label, crate::lang::TightLine));
-                    key.spawn((Localized(screen.title()), text(&font.0, "", BODY, if current { GOLD } else { MUTED })));
+                let piece = if current { Piece::TabOn } else { Piece::Tab };
+                row.spawn((Button, Hotkey(screen), tab, piece.image(), HoverLight)).with_children(|key| {
+                    key.spawn(key_cap()).with_child((shadowed(&font.0, screen.key_label(&settings, &locale), BODY, if current { GOLD } else { TEXT }), crate::lang::TightLine));
+                    key.spawn((Localized(screen.title()), shadowed(&font.0, "", BODY, if current { GOLD } else { SOFT }), crate::lang::TightLine));
                 });
             }
         });
@@ -302,7 +309,7 @@ fn label_hotkeys(
             commands.entity(looks).with_children(|row| {
                 for (binding, title) in [(&settings.recipes_key, "screen.look.recipes"), (&settings.uses_key, "screen.look.uses")] {
                     row.spawn((LookKey, pair())).with_children(|key| {
-                        key.spawn((cap(), Piece::Well.image())).with_child((shadowed(&font.0, binding.name(&locale), BODY, TEXT), crate::lang::TightLine));
+                        key.spawn(key_cap()).with_child((shadowed(&font.0, binding.name(&locale), BODY, TEXT), crate::lang::TightLine));
                         key.spawn((Localized(title), text(&font.0, "", BODY, MUTED)));
                     });
                 }
@@ -311,25 +318,24 @@ fn label_hotkeys(
     }
 }
 
-/// Shows the bar while a screen is open, along its edge, and keeps every screen clear of it
+/// Keeps every screen clear of the bar, and of its own nameplate's rise,
 /// and of what stays in sight along the bottom edge with a screen open (the hotbar, health,
 /// the prayer strip and effects): each screen's root leaves that much room, however tall
-/// the HUD there grows. The menu, the tallest screen, pauses the game instead and puts the
-/// HUD away while it is up.
+/// the HUD there grows. The menu and the recipe viewer, the tallest, put the HUD away
+/// while they are up.
 #[allow(clippy::type_complexity)]
 fn clear_of_hud(
     ui: Res<UiState>,
     menu_bar: Res<MenuBar>,
     mut hud: Query<(&ComputedNode, &bevy::ui::UiGlobalTransform, &mut Visibility), (With<super::Bottom>, Without<HotkeyBar>)>,
-    mut bar: Query<(&mut Node, &ComputedNode, &mut Visibility), (With<HotkeyBar>, Without<ScreenRoot>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>,
+    mut bar: Query<(&mut Node, &ComputedNode), (With<HotkeyBar>, Without<ScreenRoot>)>,
     mut roots: Query<(&ScreenRoot, &mut Node, &ComputedNode), Without<HotkeyBar>>,
     mut beside: Query<(&UnderBar, &mut Node), (Without<HotkeyBar>, Without<ScreenRoot>)>,
 ) {
     let Ok((bottom, at, mut shown)) = hud.single_mut() else { return };
-    shown.set_if_neq(if ui.menu_open { Visibility::Hidden } else { Visibility::Inherited });
-    let Ok((mut band, band_size, mut band_shown)) = bar.single_mut() else { return };
+    shown.set_if_neq(if ui.menu_open || ui.recipes_open { Visibility::Hidden } else { Visibility::Inherited });
+    let Ok((mut band, band_size)) = bar.single_mut() else { return };
     let open = GameScreen::open(&ui);
-    band_shown.set_if_neq(if open.is_some() { Visibility::Inherited } else { Visibility::Hidden });
     let scale = bottom.inverse_scale_factor();
     let top = at.translation.y - bottom.size().y / 2.0;
     let tall = band_size.size().y * band_size.inverse_scale_factor();
@@ -342,8 +348,8 @@ fn clear_of_hud(
             band.bottom = Val::Px(hud_room);
         }
         let (above, below) = match menu_bar.edge {
-            Edge::Top => (tall + space::HAIR, hud_room),
-            Edge::Bottom => (space::SECTION, hud_room + tall + space::HAIR),
+            Edge::Top => (tall + space::HAIR + PLATE_RISE, hud_room),
+            Edge::Bottom => (space::SECTION + PLATE_RISE, hud_room + tall + space::HAIR),
         };
         if moved(node.padding.top, above) {
             node.padding.top = Val::Px(above);
@@ -360,14 +366,8 @@ fn clear_of_hud(
     }
 }
 
-/// Out of a game the bar goes, and the menu, shown on the title too, has its room back.
-fn leave_game(
-    mut bar: Query<&mut Visibility, (With<HotkeyBar>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>,
-    mut roots: Query<(&ScreenRoot, &mut Node), bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>>,
-) {
-    for mut shown in &mut bar {
-        shown.set_if_neq(Visibility::Hidden);
-    }
+/// Out of a game the menu, shown on the title too, has the bar's room back.
+fn leave_game(mut roots: Query<(&ScreenRoot, &mut Node), bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>>) {
     for (screen, mut node) in &mut roots {
         if screen.0 == GameScreen::Menu {
             (node.padding.top, node.padding.bottom) = (Val::ZERO, Val::ZERO);

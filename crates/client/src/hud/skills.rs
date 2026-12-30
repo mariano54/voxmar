@@ -12,6 +12,7 @@ use crate::lang::Locale;
 use crate::menu::Screen;
 use crate::player::UiState;
 use crate::session::Launch;
+use crate::ui::motion::RollUp;
 use crate::ui::skin::PX;
 use crate::ui::widgets::{ACCENT, BODY, ERROR, GOLD, SHADOW, UiFont, shadowed};
 use crate::ui::widgets::space;
@@ -48,6 +49,8 @@ impl Plugin for SkillHudPlugin {
 struct Line {
     kind: LineKind,
     at: f32,
+    /// The experience it reads as, counting up to what was earned.
+    shown: RollUp,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -91,7 +94,7 @@ impl SkillToasts {
             line.at = now;
             return;
         }
-        self.push(Line { kind: LineKind::Gain { skill, tenths }, at: now });
+        self.push(Line { kind: LineKind::Gain { skill, tenths }, at: now, shown: RollUp::default() });
     }
 
     /// A gain line for `skill` that reads exactly `tenths`, kept fresh at `now`: what a view
@@ -106,7 +109,7 @@ impl SkillToasts {
     /// News at `now` of something the player set going, finished elsewhere.
     pub fn news(&mut self, text: String, now: f32) {
         self.fired.push(now);
-        self.push(Line { kind: LineKind::News { text }, at: now });
+        self.push(Line { kind: LineKind::News { text }, at: now, shown: RollUp::default() });
     }
 
     /// The news lines showing, newest last.
@@ -175,8 +178,18 @@ pub fn xp_text(tenths: u32) -> String {
     if tenths.is_multiple_of(10) { format!("{}", tenths / 10) } else { format!("{}.{}", tenths / 10, tenths % 10) }
 }
 
+/// A line's row: a gain's skill beside its words, over the way to the next level.
+#[derive(Component)]
+struct ToastRow(usize);
 #[derive(Component)]
 struct ToastLine(usize);
+#[derive(Component)]
+struct ToastIcon(usize);
+/// The track under a gain, and what fills it.
+#[derive(Component)]
+struct ToastTrack(usize);
+#[derive(Component)]
+struct ToastFill(usize);
 /// Why the last action was refused, under the crosshair.
 #[derive(Component)]
 pub struct WhyLine;
@@ -186,8 +199,8 @@ pub struct WhyLine;
 #[derive(Component)]
 struct Corner;
 
-fn move_aside(ui: Res<UiState>, catalogue: Query<&Visibility, (With<super::creative::CataloguePanel>, Without<Corner>)>, mut corners: Query<(&mut Node, &mut Visibility), With<Corner>>) {
-    let aside = catalogue.iter().any(|v| *v != Visibility::Hidden);
+fn move_aside(ui: Res<UiState>, mut corners: Query<(&mut Node, &mut Visibility), With<Corner>>) {
+    let aside = ui.inventory_open && !ui.recipes_open;
     let (left, right, align) = if aside { (Val::Px(space::SECTION), Val::Auto, AlignItems::FlexStart) } else { (Val::Auto, Val::Px(space::SECTION), AlignItems::FlexEnd) };
     // The quest book and the journal fill the screen: notes that came while one is open wait
     // under it, rather than being written over its pages.
@@ -207,7 +220,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let column = Node {
         position_type: PositionType::Absolute,
         right: Val::Px(space::SECTION),
-        top: Val::Percent(38.0),
+        top: Val::Percent(56.0),
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::FlexEnd,
         row_gap: Val::Px(space::HAIR),
@@ -215,7 +228,14 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
     };
     commands.spawn((column, GlobalZIndex(1), Corner)).with_children(|column| {
         for i in 0..LINES {
-            column.spawn((Node::default(), shadowed(font, "", BODY, ACCENT), ToastLine(i), Visibility::Hidden));
+            let row = Node { align_items: AlignItems::Center, column_gap: Val::Px(space::INNER), ..default() };
+            column.spawn((row, ToastRow(i), Visibility::Hidden)).with_children(|row| {
+                row.spawn((Node { width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), flex_shrink: 0.0, ..default() }, ImageNode::default(), ToastIcon(i)));
+                row.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(PX), ..default() }).with_children(|words| {
+                    words.spawn((Node::default(), shadowed(font, "", BODY, ACCENT), ToastLine(i)));
+                    words.spawn((Node { height: Val::Px(2.0 * PX), ..default() }, BackgroundColor(Color::NONE), ToastTrack(i))).with_child((Node { height: Val::Percent(100.0), ..default() }, BackgroundColor(Color::NONE), ToastFill(i)));
+                });
+            });
         }
     });
     // Under the crosshair, where the player is looking: why a click did nothing.
@@ -239,15 +259,26 @@ fn show(
     launch: Res<Launch>,
     locale: Res<Locale>,
     mut toasts: ResMut<SkillToasts>,
-    mut lines: Query<(&ToastLine, &mut Text, &mut TextColor, &mut TextShadow, &mut Node, &mut Visibility)>,
-    mut why_line: Query<(&mut Text, &mut TextColor, &mut TextShadow, &mut Visibility), (With<WhyLine>, Without<ToastLine>)>,
-    ui: Res<UiState>,
+    mut lines: Query<(&ToastLine, &mut Text, &mut TextColor, &mut TextShadow)>,
+    (images, mut rows, mut icons, mut bars): (
+        Res<super::HudImages>,
+        Query<(&ToastRow, &mut Node, &mut Visibility), Without<WhyLine>>,
+        Query<(&ToastIcon, &mut ImageNode, &mut Node), Without<ToastRow>>,
+        Query<(Option<&ToastTrack>, Option<&ToastFill>, &mut BackgroundColor, &mut Node), (Or<(With<ToastTrack>, With<ToastFill>)>, Without<ToastRow>, Without<ToastIcon>)>,
+    ),
+    mut why_line: Query<(&mut Text, &mut TextColor, &mut TextShadow, &mut Visibility), (With<WhyLine>, Without<ToastLine>, Without<ToastRow>)>,
+    (ui, settings): (Res<UiState>, Res<crate::settings::Settings>),
     player: Res<crate::player::LocalPlayer>,
 ) {
     let now = time.elapsed_secs();
     let skills = &launch.content.skills;
     toasts.now = now;
     toasts.lines.retain(|line| now - line.at < line.kind.life());
+    for line in &mut toasts.lines {
+        if let LineKind::Gain { tenths, .. } = line.kind {
+            line.shown.step(tenths, time.delta_secs(), settings.reduce_motion);
+        }
+    }
     if let Ok((mut text, mut color, mut shadow, mut visibility)) = why_line.single_mut() {
         // Why a click in the world did nothing: not over a screen, which hides the world.
         let covered = ui.inventory_open || ui.character_open || ui.journal_open || ui.quests_open || ui.menu_open || ui.recipes_open || player.dead;
@@ -267,14 +298,47 @@ fn show(
         }
     }
     let fade = |since: f32, life: f32| ((life - since) / FADE).clamp(0.0, 1.0);
-    for (ToastLine(i), mut text, mut color, mut shadow, mut node, mut visibility) in &mut lines {
-        let Some(line) = toasts.lines.get(*i) else {
-            visibility.set_if_neq(Visibility::Hidden);
-            continue;
-        };
+    let display = |node: &mut Node, shown: bool| {
+        let display = if shown { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
+        }
+    };
+    for (ToastRow(i), mut node, mut visibility) in &mut rows {
+        let line = toasts.lines.get(*i);
+        visibility.set_if_neq(if line.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        if let Some(line) = line {
+            node.top = Val::Px(-RISE * PX * ((now - line.at) / line.kind.life()));
+        }
+    }
+    let gain = |i: usize| toasts.lines.get(i).and_then(|line| if let LineKind::Gain { skill, .. } = &line.kind { Some((*skill, fade(now - line.at, line.kind.life()))) } else { None });
+    for (ToastIcon(i), mut image, mut node) in &mut icons {
+        display(&mut node, gain(*i).is_some());
+        if let Some((skill, alpha)) = gain(*i) {
+            let picture = images.skills.get(skill.0 as usize).cloned().unwrap_or_default();
+            if image.image != picture {
+                image.image = picture;
+            }
+            image.color = Color::WHITE.with_alpha(alpha);
+        }
+    }
+    // How far each gain has brought its skill toward the next level.
+    for (track, fill, mut color, mut node) in &mut bars {
+        let i = track.map(|t| t.0).or(fill.map(|f| f.0)).unwrap_or_default();
+        display(&mut node, gain(i).is_some());
+        let Some((skill, alpha)) = gain(i) else { continue };
+        if fill.is_some() {
+            node.width = Val::Percent(skills.progress(player.skills.xp(skill)) * 100.0);
+            color.0 = GOLD.with_alpha(alpha);
+        } else {
+            color.0 = SHADOW.with_alpha(0.6 * alpha);
+        }
+    }
+    for (ToastLine(i), mut text, mut color, mut shadow) in &mut lines {
+        let Some(line) = toasts.lines.get(*i) else { continue };
         let (words, base) = match &line.kind {
-            LineKind::Gain { skill, tenths } => {
-                (locale.format("skills.gained", &[("xp", &xp_text(*tenths)), ("skill", &locale.skill(skills.get(*skill)))]), ACCENT)
+            LineKind::Gain { skill, .. } => {
+                (locale.format("skills.gained", &[("xp", &xp_text(line.shown.shown())), ("skill", &locale.skill(skills.get(*skill)))]), ACCENT)
             }
             LineKind::News { text } => (text.clone(), GOLD),
         };
@@ -285,8 +349,6 @@ fn show(
         let alpha = fade(since, life);
         color.set_if_neq(TextColor(base.with_alpha(alpha)));
         shadow.color = SHADOW.with_alpha(SHADOW.alpha() * alpha);
-        node.top = Val::Px(-RISE * PX * (since / life));
-        visibility.set_if_neq(Visibility::Inherited);
     }
 }
 
