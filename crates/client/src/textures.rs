@@ -591,6 +591,23 @@ impl Source {
     }
 }
 
+/// How brightly each of the registry's textures glows by itself, 0 to 1: as the light of
+/// the brightest block wearing it, but not at all where an unlit cube wears it too: a
+/// kiln's cobblestone foot must not set every cobblestone in the world shining, nor a
+/// lit block with an undrawn face (which takes the first texture, stone) every cave wall.
+pub fn own_glow(registry: &BlockRegistry) -> Vec<f32> {
+    let mut glow = vec![0.0f32; registry.textures().len()];
+    let mut plain = vec![false; glow.len()];
+    for id in 0..registry.len() {
+        let info = registry.info(BlockId(id as u16));
+        for layer in info.layers {
+            glow[layer as usize] = glow[layer as usize].max(info.emission as f32 / 15.0);
+            plain[layer as usize] |= info.emission == 0 && info.render == RenderKind::Opaque;
+        }
+    }
+    glow.iter().zip(plain).map(|(&glow, plain)| if plain { 0.0 } else { glow }).collect()
+}
+
 /// For each block texture reference, the name of an opaque block one of whose faces it is,
 /// if any (the first by id).
 pub fn opaque_faces(registry: &BlockRegistry) -> Vec<Option<String>> {
@@ -943,6 +960,28 @@ mod tests {
         names.dedup();
         let missing: Vec<&String> = names.iter().filter(|name| hd.read(name).or_else(|| bundled.read(name)).is_none()).collect();
         assert!(missing.is_empty(), "no pack draws {} texture names, so they show placeholders in every look: {missing:?}", missing.len());
+    }
+
+    /// Only textures of light-givers' own glow: a casing they share with plain blocks doesn't.
+    #[test]
+    fn plain_blocks_do_not_glow() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let content = voxmar_server::load_content(&assets).expect("content");
+        let glow = own_glow(&content.blocks);
+        // What the brightest block wearing each texture gives, for the ones it must not light.
+        let mut worn = vec![0u8; glow.len()];
+        for info in (0..content.blocks.len()).map(|id| content.blocks.info(BlockId(id as u16))) {
+            info.layers.iter().for_each(|&layer| worn[layer as usize] = worn[layer as usize].max(info.emission));
+        }
+        let quiet: Vec<_> = (0..glow.len()).filter(|&i| worn[i] > 0 && glow[i] == 0.0).map(|i| (&content.blocks.textures()[i].name, worn[i])).collect();
+        println!("worn by light-givers, but plain: {quiet:?}");
+        let of = |name: &str| glow[content.blocks.textures().iter().position(|r| r.name == name).unwrap_or_else(|| panic!("no texture {name}"))];
+        for plain in ["cobblestone", "kiln_bricks", "iron_casing", "stone"] {
+            assert_eq!(of(plain), 0.0, "{plain}");
+        }
+        for lit in ["glowstone", "campfire", "torch_lit", "candle_grey", "hearthstone_side", "bloomery_side"] {
+            assert!(of(lit) > 0.3, "{lit}: {}", of(lit));
+        }
     }
 
     /// Every block texture, its frames, its other drawings and the pieces of its sheet are

@@ -22,4 +22,5 @@
     "block/red_earth": (texture: "block/red_earth_sheet", blocks: 3),
     "block/snow": (texture: "block/snow_sheet", blocks: 3),
     "block/sandstone_top": (texture: "block/sandstone_top_sheet", blocks: 3),
+    "block/daub": (texture: "block/daub_sheet", blocks: 3),
 }

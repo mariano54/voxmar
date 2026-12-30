@@ -99,10 +99,9 @@ def clump(shape, n=7, width=11, height=17, foot='blades', small=0.3, seed=0):
     return f
 
 
-def grass(tufts=((9, 7), (17, 9), (25, 6)), low=9, high=20, seed=0, through=False):
+def grass(tufts=((9, 7), (17, 9), (25, 6)), low=9, high=20, seed=0):
     """Tufts of grass, each a fan of blades from one root, the outer ones shorter and curving
-    over; `through` for the foot of tall grass, whose middle blades run on up into the block
-    above."""
+    over."""
     def f():
         c = Canvas(); r = random.Random(seed)
         for n, (x, blades) in enumerate(tufts):
@@ -111,28 +110,30 @@ def grass(tufts=((9, 7), (17, 9), (25, 6)), low=9, high=20, seed=0, through=Fals
                 u = (i / (blades - 1) - 0.5) * 2
                 h = high - (high - low) * abs(u) ** 1.3
                 h = h * tall * r.uniform(0.85, 1.05)
-                if through and abs(u) < 0.45:
-                    blade(c, x + u * 7, 31, 36, u * 5 + (n - 1), 1 + (i + n) % 3, 3, width=1.7)
-                    continue
                 blade(c, x + u * 2.4, 31, h, u * h * 0.42, 1 + (i + n) % 3, 4 + (i % 2))
         return c
     return f
 
 
-def tall_top(seed=0):
-    """The upper block of two-block grass: the same tufts' blades curving over to light tips,
-    and a few seed heads."""
+def tall_grass(upper, seed=0):
+    """Two-block grass, drawn as one plant and cut in two: tufts of long blades arching out of a
+    full foot of shorter ones, the outer blades curving over, a few carrying seed heads."""
     def f():
-        c = Canvas(); r = random.Random(seed)
-        for n, (x, blades) in enumerate(((9, 4), (17, 5), (25, 4))):
-            for i in range(blades):
+        c = Canvas(); r = random.Random(seed); foot = 63 if upper else 31
+        for n, (x, blades) in enumerate(((9, 6), (22, 6), (16, 8))):
+            for i in sorted(range(blades), key=lambda i: -abs(i - (blades - 1) / 2) + r.uniform(-0.8, 0.8)):
                 u = (i / (blades - 1) - 0.5) * 2
-                h = (24 if n == 1 else 18) * (1 - 0.35 * abs(u)) * r.uniform(0.85, 1.05); lean = u * h * 0.4 + r.uniform(-1, 1)
-                blade(c, x + u * 2.6, 32, h, lean, 2 + (i + n) % 2)
-                if i == 1 + n % 2:
+                h = (54 if n == 2 else 43) * (1 - 0.5 * abs(u) ** 1.2) * r.uniform(0.9, 1.05)
+                lean = u * h * 0.24 + r.uniform(-1.5, 1.5); sh = 1 + (i + n) % 3
+                blade(c, x + u * 3.4, foot, h, lean, sh, 4 + i % 2, width=2.9)
+                if i % 3 == 1:
                     for k, row in enumerate(('.5.', '54.', '543', '.43', '543', '.43', '.3.')):
                         for dx, ch in enumerate(row):
-                            if ch != '.': c.put(x + u * 2.6 + lean - 1 + dx, 32 - h - 4 + k, 'L', int(ch))
+                            if ch != '.': c.put(x + u * 3.4 + lean - 1 + dx, foot - h - 3 + k, 'L', int(ch))
+        # Short blades close the foot, so it stands as a clump and not as bare stalks.
+        for i in range(11):
+            x = 4 + i * 2.3 + r.uniform(-1, 1); h = r.uniform(13, 24)
+            blade(c, x, foot, h, (x - 16) * 0.28 + r.uniform(-2, 2), 1 + i % 3, 4, width=2.6)
         return c
     return f
 
@@ -227,8 +228,8 @@ for name, (shape, petal, centre, leaf) in F.items():
 
 GRASS = {
     'short_grass': (grass(seed=5), dict(leaf='#a19d8c')),
-    'tall_grass_bottom': (grass(((8, 7), (17, 9), (26, 7)), 12, 27, seed=6, through=True), dict(leaf='#a19d8c')),
-    'tall_grass_top': (tall_top(seed=7), dict(leaf='#a19d8c')),
+    'tall_grass_bottom': (tall_grass(False, seed=7), dict(leaf='#a19d8c')),
+    'tall_grass_top': (tall_grass(True, seed=7), dict(leaf='#a19d8c')),
     # Grey, for the climate's colour, as grass is.
     'sugar_cane': (cane(), dict(leaf='#9ea092')),
 }

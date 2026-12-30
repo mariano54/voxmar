@@ -353,11 +353,11 @@
             Paint(palette: "bark", base: 0.45, shade: [Noise(cells: (16, 16), amount: 0.6)], mask: [Border(width: 1, amount: 1.0)], above: 0.5),
         ]),
         // Autumn leaves, untinted.
-        "block/golden_birch_leaves": (base: "block/birch_leaves", palettes: {"leaves": ["#7e5c30", "#9b7834", "#b6933c", "#ccac4a", "#ddc25e", "#ecd67c"]}),
+        "block/golden_birch_leaves": (base: "block/birch_leaves", palettes: {"leaves": ["#8e6f38", "#a5843c", "#b99843", "#caab4e", "#d6ba5c", "#e0c86e"]}),
         "block/olive_leaves": (base: "block/oak_leaves", palettes: {"leaves": ["#4b5647", "#5f6d58", "#76856b", "#8f9d80", "#a9b597", "#c6cfb2"]}),
         "block/larch_leaves": (base: "block/spruce_leaves", palettes: {"leaves": ["#36552e", "#476b34", "#5c823c", "#739a48", "#8db25a", "#abc974"]}),
         "block/russet_oak_leaves": (base: "block/oak_leaves", palettes: {"leaves": ["#5a2a1e", "#7b3b22", "#9c5029", "#b86934", "#cf8544", "#e2a45c"]}),
-        "block/amber_maple_leaves": (base: "block/maple_leaves", palettes: {"leaves": ["#8c4c22", "#a86228", "#c07a30", "#d2923c", "#dfa84e", "#ecc06a"]}),
+        "block/amber_maple_leaves": (base: "block/maple_leaves", palettes: {"leaves": ["#985a2a", "#ac6b2f", "#bd7d36", "#cb8f40", "#d7a04c", "#e1b05c"]}),
         // Glowcaps: giant mushrooms with pale fibrous stems and glowing teal caps.
         "block/glowcap_stem": (palettes: {"main": ["#8e8676", "#a89f8e", "#c0b8a6", "#d6cfbd", "#e8e2d2"]}, layers: [
             Paint(palette: "main", base: 0.55, shade: [Noise(cells: (16, 2), octaves: 2, amount: 0.5), Stripes(vertical: true, period: 3.0, width: 0.34, amount: -0.2, warp: 0.6)], clean: true),

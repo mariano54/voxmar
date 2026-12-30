@@ -753,6 +753,9 @@ fn setup(
     // windows by the light through them;
     // opaque ones vary their textures from block to block as their data says.
     let mut layers = vec![LayerInfo::default(); block_textures.len()];
+    for (layer, glow) in layers.iter_mut().zip(textures::own_glow(registry)) {
+        layer.glow = glow;
+    }
     for id in 0..registry.len() {
         let block = voxmar_engine::block::BlockId(id as u16);
         let info = registry.info(block);
@@ -760,7 +763,6 @@ fn setup(
         let variety = def.texture_variety;
         for face in Face::ALL {
             let layer = &mut layers[info.layers[face as usize] as usize];
-            layer.glow = layer.glow.max(info.emission as f32 / 15.0);
             // Only a face drawn its own way glows by the light through it (one without a
             // drawing takes the first layer), as the registry's load check counts them.
             layer.through |= def.lit_through && def.textures.face(face).is_some();

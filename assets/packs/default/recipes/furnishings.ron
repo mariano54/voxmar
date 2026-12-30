@@ -66,9 +66,9 @@
             ]),
         ]),
         // Clay and straw smoothed over wattle: pale, uneven, flecked with straw.
-        "block/daub": (palettes: {"main": ["#a8977a", "#bbaa8c", "#ccbc9e", "#dacbae", "#e7dabf"], "straw": ["#b89a60", "#e8d49a"]}, layers: [
-            Paint(palette: "main", base: 0.56, shade: [Noise(cells: (3, 4), octaves: 2, amount: 0.34)], clean: true),
-            Scatter(legend: {'s': "straw:0", 't': "straw:1", 'd': "-1"}, sprites: [["st"], ["t", "s"], [".s", "t."], ["dd"], ["d"]], count: 9, spacing: 3.8),
+        "block/daub": (palettes: {"main": ["#a8977a", "#bbaa8c", "#ccbc9e", "#dacbae", "#e7dabf"], "straw": ["#bda677", "#dccb9f"]}, layers: [
+            Paint(palette: "main", base: 0.56, shade: [Noise(cells: (3, 4), octaves: 2, amount: 0.24)], clean: true),
+            Scatter(legend: {'s': "straw:0", 't': "straw:1", 'd': "-1"}, sprites: [["st"], ["t", "s"], [".s", "t."], ["ddd"], ["dd"]], count: 4, spacing: 5.0),
         ]),
         // Daub in a dark timber frame with a brace across it.
         "block/half_timber": (base: "block/daub", palettes: {"beam": ["#3a271d", "#523828", "#694935", "#7f5b43", "#957055"]}, layers: [
