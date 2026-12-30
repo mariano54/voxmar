@@ -106,6 +106,11 @@ pieces! {
     BarHunger => "ui/bar_hunger", (4, 6), Slicing::Corners(1.0);
     BarGold => "ui/bar_gold", (4, 6), Slicing::Corners(1.0);
     BarMagic => "ui/bar_magic", (4, 6), Slicing::Corners(1.0);
+    /// A boss's bar, its fill, and the stones where its fight changes.
+    BossFrame => "ui/boss_frame", (56, 23), Slicing::Ends(26.0, 11.0);
+    BarBoss => "ui/bar_boss", (4, 6), Slicing::Corners(1.0);
+    BossStone => "ui/boss_stone", (13, 13), Slicing::Whole;
+    BossStoneSpent => "ui/boss_stone_spent", (13, 13), Slicing::Whole;
     Meter => "ui/meter", (10, 10), Slicing::Corners(3.0);
     Knob => "ui/knob", (8, 10), Slicing::Whole;
     KnobSmall => "ui/knob_small", (6, 6), Slicing::Whole;
