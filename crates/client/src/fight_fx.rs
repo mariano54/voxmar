@@ -76,6 +76,7 @@ impl Plugin for FightFxPlugin {
             .add_systems(Update, shot::draw.after(shot::fly).after(crate::drops::shelf_things).run_if(in_state(Screen::InGame)))
             .add_systems(OnExit(Screen::InGame), shot::reset)
             .add_systems(Update, markers.after(Reacted).run_if(in_state(Screen::InGame)))
+            .add_systems(Update, whoosh.after(crate::held::Moved).before(play).run_if(in_state(Screen::InGame)))
             .add_systems(Update, play.after(Reacted).in_set(Audible))
             // What `react` set going shows the same frame.
             .add_systems(Update, (kick_camera.after(crate::player::follow_camera), vignette).after(Reacted).run_if(in_state(Screen::InGame)))
@@ -426,6 +427,8 @@ struct Seen {
     /// (`Fighting::whiffs`).
     cancels: u32,
     whiffs: u32,
+    /// The class of a swing that started this frame, to be heard.
+    swinging: Option<String>,
     dashing: bool,
     guarding: bool,
 }
@@ -459,6 +462,19 @@ fn play(mut commands: Commands, mut queued: ResMut<Queued>, bank: Option<ResMut<
             Some(at) => voice.from(at),
             None => voice,
         });
+    }
+}
+
+/// A swing that started is heard by its class and the stroke the hand makes of it
+/// (`swing.sword.left`): a flourish louder and lower.
+fn whoosh(look: Option<Res<FightLook>>, motion: Res<crate::held::Motion>, mut seen: ResMut<Seen>, mut heard: ResMut<Heard>, mut queued: ResMut<Queued>) {
+    let (Some(look), Some(class)) = (look, seen.swinging.take()) else { return };
+    let (stroke, flourish) = motion.stroke();
+    let name = stroke.map_or(format!("swing.{class}"), |stroke| format!("swing.{class}.{stroke}"));
+    if let Some(name) = resolve(&look, &name) {
+        let (gain, pitch) = if flourish { look.camera.flourish_swing } else { (1.0, 1.0) };
+        *heard.asked.entry(name.to_owned()).or_default() += 1;
+        queued.0.push((name.to_owned(), gain, pitch, false, None));
     }
 }
 
@@ -636,7 +652,7 @@ fn spawn_vignette(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let image = Image::new(Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 }, TextureDimension::D2, pixels, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
     commands.spawn((
         Vignette,
-        ImageNode { image: images.add(image), color: Color::NONE, ..default() },
+        ImageNode { image: images.add(image), color: Color::NONE, image_mode: NodeImageMode::Stretch, ..default() },
         Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
         Visibility::Hidden,
         GlobalZIndex(-1),
@@ -724,8 +740,13 @@ fn react(
         say(&format!("whiff.{class}"), 1.0, 1.0, None, &mut heard);
     }
     if held == seen.held && since < seen.since - 1e-3 && !cancelled {
-        // What looses a shot is heard drawn now, and loosed as it lets go (`shot::fly`).
-        say(&format!("{}.{class}", if shooting.is_some() { "draw" } else { "swing" }), 1.0, 1.0, None, &mut heard);
+        // What looses a shot is heard drawn now, and loosed as it lets go (`shot::fly`); a
+        // blow by the stroke the hand makes, once it has moved (`whoosh`).
+        if shooting.is_some() {
+            say(&format!("draw.{class}"), 1.0, 1.0, None, &mut heard);
+        } else {
+            seen.swinging = Some(class.to_owned());
+        }
         // Its shot, if it draws one, is the one a cancel takes back.
         shots.last = None;
         // A shot is drawn, if there is one to loose: it lets go to reach the creature
@@ -867,7 +888,19 @@ fn react(
                     kick.add(Kick::Shake { at: now, degrees: camera.block_shake * if defended == Defended::Perfect { 0.6 } else { 1.0 }, seconds: 0.2 });
                     heard.kicks += 1;
                 }
-                if defended == Defended::Perfect {
+                // Where it met the guard: a thud, or a perfect block's star.
+                let perfect = defended == Defended::Perfect;
+                let (small, large) = camera.guard_marks;
+                marks.0.push(Mark {
+                    at: eye + player.look_direction().normalize_or(Vec3::NEG_Z) * 1.1 - Vec3::Y * 0.12,
+                    angle: (now * 7.0).sin(),
+                    size: if perfect { large } else { small },
+                    cut: if perfect { Cut::Star } else { Cut::Thud },
+                    colour: Vec3::from(if perfect { look.hit.mark.strong } else { look.hit.mark.colour }),
+                    born: now,
+                    life: look.hit.mark.life * if perfect { 1.8 } else { 1.0 },
+                });
+                if perfect {
                     hand.flashed = Some(now);
                     let look_dir = player.look_direction().normalize_or(Vec3::NEG_Z);
                     let at = eye + look_dir * 0.7 + Vec3::Y * -0.1;
@@ -899,6 +932,8 @@ fn react(
         say("stagger", gain, pitch, Some(head), &mut heard);
         let sparks = look.stagger.sparks;
         let colour = sparks.color.map_or(coat, |c| [c.0, c.1, c.2]);
+        // Never so near the eye that a spark fills the view.
+        let head = eye + (head - eye).clamp_length_min(2.2);
         dizzy(&mut particles, &sparks, amount, head, height, colour, light_at(head), head.to_array().iter().map(|v| v.to_bits() as u64).fold(11, |a, b| a ^ b.rotate_left(23)));
         heard.bursts += 1;
     }

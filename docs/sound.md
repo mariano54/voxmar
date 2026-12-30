@@ -22,7 +22,7 @@ one. The code is `crates/client/src/mix.rs` (the mix), `mix/desk.rs` (what plays
 |---|---|
 | something a block does | `SoundCue::for_block(&world, block, Cue::Hit)`, `.at(pos)`, `.scaled(x)`, `.pitched(x)` |
 | something that happens to the player or near them | `sfx::events::Event::new("heartbeat")`, the same shapes |
-| a fight | `say("swing.sword.left", …)` in `fight_fx::react`; a name not listed is heard as the name without its last part |
+| a fight | `say("hit.slash", …)` in `fight_fx::react` (a swing in `whoosh`, by its stroke: `swing.sword.left`); a name not listed is heard as the name without its last part |
 | the interface | `UiSound::Tab` |
 | a creature | `CreatureSounds::push(CreatureSound { … })` |
 | any clip at all | spawn `mix::Voice::new(category, clip, volume)`; nothing plays a sound another way |
@@ -61,7 +61,7 @@ little higher as the block nears giving; the break answers them.
 
 | name | when |
 |---|---|
-| `swing.<class>` | a swing starts; loudest as the wind-up ends. `.overhead` is given for a sword's; `.left`, `.right` and any class's `.overhead` fall back to the class's until given |
+| `swing.<class>` | a swing starts; loudest as the wind-up ends. The hand's own stroke is asked for after it (`held.ron`'s `heard`: `.left`, `.right`, `.overhead`), a flourish's louder and lower (`camera.flourish_swing`). `.overhead` is given for a sword's; the others fall back to the class's until given |
 | `draw.bow`, `draw.sling` | the draw starts; `swing.bow`, `swing.sling` as it lets go |
 | `whiff`, `miss` | a swing at the air; a blow that missed, from its side |
 | `hit`, `hit.<style>` | a blow lands: `stab`, `slash`, `crush`, `ranged`, `magic` |

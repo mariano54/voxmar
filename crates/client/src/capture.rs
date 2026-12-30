@@ -33,7 +33,12 @@
 //!
 //! `--press left|right` holds that mouse button through the first second of a clip,
 //! aimed where `--pose` looks, as a player would: a real break or place, through the server,
-//! to check edits show.
+//! to check edits show. `--play "0.1 left, 0.7 left, 1.4 right 0.8, 2.5 dodge"` plays a whole
+//! fight instead: at each time (seconds into the clip) a button for as long as it says (a
+//! moment unless it does), `dodge`, `dodge-left` or `dodge-right`; `parry` raises the guard,
+//! for as long, just before each blow of the nearest creature lands. `--clip-rate N` records
+//! N frames a second (30 unless given). A clip runs no faster than the clock, so the server
+//! and what is shown keep the same time.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -45,6 +50,7 @@ use bevy::prelude::*;
 use bevy::camera::RenderTarget;
 use bevy::render::render_resource::{TextureFormat, TextureUsages};
 use bevy::time::TimeUpdateStrategy;
+use bevy::tasks::AsyncComputeTaskPool;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
 
 use voxmar_protocol::TICKS_PER_DAY;
@@ -86,6 +92,10 @@ pub struct CapturePlugin {
     pub flicker: Option<FlickerKind>,
     /// Seconds of game time to record frame by frame (see the module docs).
     pub clip: Option<f32>,
+    /// Frames a second of it.
+    pub clip_rate: u32,
+    /// What to play through it (see the module docs).
+    pub play: Vec<Act>,
     /// Start the clip on joining, and run these console lines as it starts.
     pub clip_join: bool,
     pub clip_commands: Vec<String>,
@@ -136,8 +146,8 @@ const FLICKER_LEVELS: u8 = 60;
 const FLICKER_FRAMES: u32 = 3;
 /// Game time between the shots of `--flicker-still`: one frame at 60 fps.
 const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
-/// Frames per second of game time in a `--clip`.
-const CLIP_RATE: u32 = 30;
+/// Frames per second of game time in a `--clip`, unless `--clip-rate` says.
+pub const CLIP_RATE: u32 = 30;
 
 impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
@@ -167,7 +177,9 @@ impl Plugin for CapturePlugin {
             steady_times: Vec::new(),
             flicker: self.flicker.map(|kind| Flicker { kind, ..default() }),
             clip: self.clip.map(|seconds| Clip {
-                frames: (seconds * CLIP_RATE as f32).ceil() as u32,
+                frames: (seconds * self.clip_rate as f32).ceil() as u32,
+                rate: self.clip_rate,
+                play: self.play.clone(),
                 join: self.clip_join,
                 commands: self.clip_commands.clone(),
                 ..default()
@@ -200,7 +212,7 @@ impl Plugin for CapturePlugin {
             Update,
             mine.after(crate::interact::InteractSystems).before(crate::breaking::EffectSystems).run_if(in_state(Screen::InGame)),
         )
-        .add_systems(Update, (hold, wear, press, dig, showcase, fill_grid).before(crate::interact::InteractSystems).run_if(in_state(Screen::InGame)))
+        .add_systems(Update, (hold, wear, press, play, dig, showcase, fill_grid).before(crate::interact::InteractSystems).run_if(in_state(Screen::InGame)))
         .add_systems(
             PostUpdate,
             (apply_pose.run_if(in_state(Screen::InGame)), hold_time)
@@ -283,6 +295,13 @@ impl Capture {
 #[derive(Default)]
 struct Clip {
     frames: u32,
+    rate: u32,
+    play: Vec<Act>,
+    /// When its last frame was begun, by the clock.
+    paced: Option<std::time::Instant>,
+    /// When its first frame was, and how long it has played, by the clock.
+    begun: Option<std::time::Instant>,
+    took: Option<f32>,
     /// Starts on joining rather than once settled, and runs these lines as it starts.
     join: bool,
     commands: Vec<String>,
@@ -297,7 +316,111 @@ impl Clip {
     fn start(&mut self, commands: &mut Commands, console: &mut crate::hud::console::Console) {
         self.started = true;
         console.run_when_joined(std::mem::take(&mut self.commands));
-        commands.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / CLIP_RATE));
+        commands.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1) / self.rate));
+    }
+
+    /// Waits until its next frame is due by the clock.
+    fn pace(&mut self) {
+        let due = self.paced.map(|last| last + Duration::from_secs(1) / self.rate);
+        let now = std::time::Instant::now();
+        if let Some(wait) = due.and_then(|due| due.checked_duration_since(now)) {
+            std::thread::sleep(wait);
+        }
+        self.paced = Some(due.map_or(now, |due| due.max(now)));
+    }
+}
+
+/// Something `--play` does, `at` seconds into the clip and for so many.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Act {
+    pub at: f32,
+    pub does: Does,
+    pub seconds: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Does {
+    Left,
+    Right,
+    /// A dodge back (0), to the left (-1) or to the right (1).
+    Dodge(i8),
+    /// The guard raised just before each blow of the nearest creature lands.
+    Parry,
+}
+
+impl Act {
+    /// Reads `--play`'s words: `TIME WHAT [SECONDS]`, comma after comma.
+    pub fn parse(words: &str) -> Result<Vec<Act>, String> {
+        let number = |word: &str| word.parse::<f32>().map_err(|e| format!("--play: {word}: {e}"));
+        words
+            .split(',')
+            .map(|act| {
+                let mut act = act.split_whitespace();
+                let at = number(act.next().ok_or("--play: an act is empty")?)?;
+                let does = match act.next() {
+                    Some("left") => Does::Left,
+                    Some("right") => Does::Right,
+                    Some("dodge") => Does::Dodge(0),
+                    Some("dodge-left") => Does::Dodge(-1),
+                    Some("dodge-right") => Does::Dodge(1),
+                    Some("parry") => Does::Parry,
+                    other => return Err(format!("--play: left, right, dodge, dodge-left, dodge-right or parry, not {other:?}")),
+                };
+                Ok(Act { at, does, seconds: act.next().map_or(Ok(0.06), number)? })
+            })
+            .collect()
+    }
+}
+
+/// How long before a blow `parry` raises the guard, and how long after it lowers it, by the
+/// clock, as the server judges it.
+const PARRY_LEAD: Duration = Duration::from_millis(110);
+const PARRY_AFTER: Duration = Duration::from_millis(280);
+
+/// Plays `--play`'s acts through the clip, as a player's hands would.
+#[allow(clippy::too_many_arguments)]
+fn play(
+    state: Res<Capture>,
+    creatures: Res<crate::creatures::Creatures>,
+    launch: Res<crate::session::Launch>,
+    player: Res<LocalPlayer>,
+    settings: Res<crate::settings::Settings>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut ui: ResMut<UiState>,
+    mut blow: Local<Option<std::time::Instant>>,
+    mut wound: Local<bool>,
+) {
+    let Some(clip) = state.clip.as_ref().filter(|clip| clip.started && !clip.play.is_empty()) else { return };
+    ui.cursor_locked = true;
+    let now = clip.taken as f32 / clip.rate as f32;
+    let on = |does: Does| clip.play.iter().any(|act| act.does == does && (act.at..act.at + act.seconds).contains(&now));
+    // The nearest creature's next blow, by its wind-up.
+    let eye = player.eye();
+    let near = creatures.views().min_by(|a, b| a.position.distance(eye).total_cmp(&b.position.distance(eye)));
+    let winding = near.is_some_and(|view| creatures.winding(view.id));
+    if winding && !*wound {
+        let windup = near.and_then(|view| launch.content.creatures.get(view.species).def.attack.as_ref()?.windup);
+        *blow = Some(std::time::Instant::now() + Duration::from_secs_f32(windup.unwrap_or(launch.content.combat.feel.creature_windup)));
+    }
+    *wound = winding;
+    let parrying = on(Does::Parry) && blow.is_some_and(|blow| (blow - PARRY_LEAD..blow + PARRY_AFTER).contains(&std::time::Instant::now()));
+    let mut hold = |button: MouseButton, down: bool| {
+        if down {
+            mouse.press(button);
+        } else if mouse.pressed(button) {
+            mouse.release(button);
+        }
+    };
+    hold(MouseButton::Left, on(Does::Left));
+    hold(MouseButton::Right, on(Does::Right) || parrying);
+    let dodge = [-1, 0, 1].into_iter().find(|&side| on(Does::Dodge(side)));
+    for (key, down) in [(settings.dodge_key.0, dodge.is_some()), (KeyCode::KeyA, dodge == Some(-1)), (KeyCode::KeyD, dodge == Some(1))] {
+        if down {
+            keys.press(key);
+        } else if keys.pressed(key) {
+            keys.release(key);
+        }
     }
 }
 
@@ -418,9 +541,6 @@ fn wear(
 /// Server ticks a piece `--wear` asks for has to come on.
 const WEAR_TICKS: u64 = 40;
 
-/// Clip frames `--press` holds its button for: a second, long enough to dig soil.
-const PRESS_FRAMES: u32 = CLIP_RATE;
-
 /// Holds `--press`'s button at the start of the clip, with the player looking where the
 /// pose does, so the interaction systems break or place exactly as for a player.
 fn press(
@@ -429,15 +549,15 @@ fn press(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut ui: ResMut<UiState>,
     mut player: ResMut<LocalPlayer>,
-    (mut keys, settings): (ResMut<ButtonInput<KeyCode>>, Res<crate::settings::Settings>),
+    (mut keys, settings, launch): (ResMut<ButtonInput<KeyCode>>, Res<crate::settings::Settings>, Res<crate::session::Launch>),
 ) {
     if state.claim
-        && let Some(taken) = state.clip.as_ref().filter(|c| c.started).map(|c| c.taken)
+        && let Some((taken, clip_rate)) = state.clip.as_ref().filter(|c| c.started).map(|c| (c.taken, c.rate))
     {
         ui.cursor_locked = true;
         match taken {
-            PRESS_FRAMES => keys.press(settings.claim_key.0),
-            t if t > PRESS_FRAMES => keys.release(settings.claim_key.0),
+            t if t == clip_rate => keys.press(settings.claim_key.0),
+            t if t > clip_rate => keys.release(settings.claim_key.0),
             _ => {}
         }
     }
@@ -445,7 +565,8 @@ fn press(
     if state.face_creature {
         let eye = player.eye();
         if let Some(view) = creatures.views().min_by(|a, b| a.position.distance(eye).total_cmp(&b.position.distance(eye))) {
-            let to = view.position + Vec3::Y * 0.25 - eye;
+            // At the middle of its body, as an aimed blow is.
+            let to = creatures.centre(&launch, view.id).map_or(view.position + Vec3::Y * 0.25, |(middle, _)| middle) - eye;
             player.yaw = (-to.x).atan2(-to.z);
             player.pitch = to.y.atan2(to.xz().length());
         }
@@ -458,7 +579,7 @@ fn press(
         player.pitch = pitch.to_radians();
     }
     // Held through the first second, or with `--repeat` clicked every 0.4 s of the clip.
-    let holding = state.clip.as_ref().is_some_and(|c| c.started && if state.repeat { c.taken % 12 < 2 } else { c.taken < PRESS_FRAMES });
+    let holding = state.clip.as_ref().is_some_and(|c| c.started && if state.repeat { c.taken % (c.rate * 2 / 5).max(1) < (c.rate / 15).max(1) } else { c.taken < c.rate });
     if holding {
         ui.cursor_locked = true;
         mouse.press(button);
@@ -971,16 +1092,29 @@ fn record_clip(mut commands: Commands, mut state: ResMut<Capture>, real: Res<Tim
     let screenshot = state.screenshot();
     let Some(clip) = state.clip.as_mut().filter(|c| c.started) else { return };
     if clip.taken < clip.frames {
+        clip.pace();
         let saved = clip.saved.clone();
+        let path = sibling(&state.path, &format!("{:03}", clip.taken));
         commands
             .spawn(screenshot)
-            .observe(save_to_disk(sibling(&state.path, &format!("{:03}", clip.taken))))
-            .observe(move |_: On<ScreenshotCaptured>| {
-                saved.fetch_add(1, Ordering::Relaxed);
+            .observe(move |captured: On<ScreenshotCaptured>| {
+                // Written by a worker: the frames keep to the clock.
+                let (image, path, saved) = (captured.image.clone(), path.clone(), saved.clone());
+                AsyncComputeTaskPool::get()
+                    .spawn(async move {
+                        let written = image.try_into_dynamic().map_err(|e| e.to_string()).and_then(|image| image.to_rgb8().save(&path).map_err(|e| e.to_string()));
+                        if let Err(e) = written {
+                            error!("clip: {}: {e}", path.display());
+                        }
+                        saved.fetch_add(1, Ordering::Relaxed);
+                    })
+                    .detach();
             });
         clip.taken += 1;
+        clip.begun.get_or_insert_with(std::time::Instant::now);
+        clip.took = clip.begun.map(|begun| begun.elapsed().as_secs_f32());
     } else if clip.saved.load(Ordering::Relaxed) >= clip.frames && state.taken_at.is_none() {
-        info!("clip: {} frames saved", clip.frames);
+        info!("clip: {} frames saved, played in {:.2} s for {:.2} s of the game", clip.frames, clip.took.unwrap_or_default(), clip.frames as f32 / clip.rate as f32);
         state.taken_at = Some(real.elapsed_secs());
     }
 }
@@ -1051,6 +1185,17 @@ fn sibling(path: &Path, suffix: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `--play` reads each act with its time and how long it lasts, and refuses what it
+    /// does not know in words.
+    #[test]
+    fn a_script_of_a_fight_is_read_act_by_act() {
+        let acts = Act::parse("0.1 left, 1.5 right 0.8, 2 dodge-left, 3 parry 4").unwrap();
+        assert_eq!(acts.iter().map(|act| act.does).collect::<Vec<_>>(), [Does::Left, Does::Right, Does::Dodge(-1), Does::Parry]);
+        assert_eq!((acts[1].at, acts[1].seconds, acts[3].seconds), (1.5, 0.8, 4.0));
+        assert!(Act::parse("1 jump").unwrap_err().contains("not Some(\"jump\")"));
+        assert!(Act::parse("soon left").is_err());
+    }
 
     #[test]
     fn flicker_counts_pixels_that_change_by_more_than_the_threshold() {
