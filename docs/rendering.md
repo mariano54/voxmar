@@ -1128,7 +1128,8 @@ distance. The level still says how much light there is, so it stops at walls; wh
 less than the way straight to the lamp would leave, the light came round a corner, and where the
 lamps' mean stands nearer than any of them, they are on several sides: there it falls evenly.
 Its hue goes from gold by a flame through orange to a dull ember (`flame_hue`). Wet ground, and
-anything else that shines, mirrors the same lamp (`lamp_glint`). Creatures and players take the
+anything else that shines, mirrors the same lamp (`lamp_glint`). What is held in the hand takes and
+mirrors it too (models.wgsl). Creatures and players take the
 same light from the same lamp (`Lamps::around` where they stand, `BodyLight::by_lamp`,
 `lit_body`), and lightning and the caves' own glimmer with it.
 
@@ -1150,6 +1151,14 @@ distance 16 and 3.93 to 3.81 at 32, a coast at dusk from 3.58 to 3.20 and 3.82 t
 main thread from about 3.8 to 2.5 ms a frame. The performance pass alone had taken the GPU to about
 2.9 ms; the look spends most of that again, in the terrain's pixels. Shimmer (`--flicker`,
 `--flicker-still`) over the forest is unchanged: 0.40% against 0.42%, and 0.009% against 0.010%.
+
+Lamplight from the lamp, caves, lightning, storms and snow came to nothing measurable by day
+(the default spawn, 1080p, RX 6900 XT, view distances 16 and 32: 2.0-2.3 ms of GPU time with and
+without them; a forest 3.12 against 3.12). Lightning's and the caves' terms, two small sums on
+every pixel, had cost 0.05 ms until one branch passed both by. Judge such changes by the GPU's
+own timestamps (`VOXMAR_GPU_FRAMES=file.csv`), not by a capture's frames a second: on a machine
+that is also building, the same view went from 6 to 20 ms between frames while the GPU worked for
+2 of them, the render thread waiting for a processor.
 
 ## Night, dawn and dusk
 
