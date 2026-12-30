@@ -489,8 +489,8 @@ texture and colour, then their light; their bushy geometry was the smaller part.
   a normal turned by smooth noise a few blocks across (`leaf_clump`), so crowns bulge and
   fold, bright on the shoulders of their clumps and dim in the hollows between, at every
   distance: a far crown of merged blocks is no longer a flat-shaded cube. Each few trees have
-  their own hue. A crown against a low sun keeps a little of it at heart (`THROUGH_CROWN`),
-  or it was a black shape. Light wraps round leaves and blades (`foliage_facing`) and what comes through
+  their own hue. Against a low sun it is looked for
+  further through the crown, or a crown was a black shape. Light wraps round leaves and blades (`foliage_facing`) and what comes through
   them is a warmer green (`THROUGH_LEAF`). The mesher marks leaf faces and cards (`LEAF`, word 1
   bit 14) rather than going by their tint, so autumn and blossom crowns sway and glow as green
   ones do.
@@ -1122,7 +1122,7 @@ same light from the same lamp (`Lamps::around` where they stand, `BodyLight::by_
 `lit_body`), and lightning and the caves' own glimmer with it.
 
 Under the ground, where no sky reaches, what is near the eye is a little lighter than nothing
-(`least_light`: tops from walls, fading within a few dozen blocks), so a cave beyond the torch is
+(`dim_light`: tops from walls, fading within a few dozen blocks), so a cave beyond the torch is
 a dark shape and not a black wall.
 
 **Contact shade.** The volumetric march, which already reads the depth of every half-resolution

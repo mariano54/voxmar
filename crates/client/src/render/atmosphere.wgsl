@@ -131,30 +131,36 @@ fn flame_hue(level: f32) -> vec3<f32> {
 
 // Lightning's light on a face turned `normal`, in the open: hard and blue-white from the bolt's
 // side, so for an instant every trunk and wall stands out from its own dark.
-fn strike_light(a: Atmosphere, normal: vec3<f32>, foliage: bool, sky: f32) -> vec3<f32> {
-    let strike = a.strike;
-    if strike.w <= 0.0 {
-        return vec3(0.0);
-    }
+fn strike_light(strike: vec4<f32>, normal: vec3<f32>, foliage: bool, sky: f32) -> vec3<f32> {
     let facing = dot(normal, strike.xyz);
     return STRIKE_LIGHT * strike.w * select(max(facing, 0.0), 0.7, foliage) * smoothstep(0.3, 0.9, sky);
 }
 
 const STRIKE_LIGHT: vec3<f32> = vec3<f32>(2.1, 2.4, 3.1);
 
-// The light no place goes below. Under the ground, where no sky reaches, the eye makes out a
-// little more of what is near: tops from walls, a pillar from the wall behind it, fading into
-// the dark within a couple of dozen blocks.
-fn least_light(eye: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, sky: f32) -> vec3<f32> {
-    let least = vec3(0.010, 0.010, 0.014);
-    if sky > 0.3 {
-        return least;
+// The light no place goes below.
+const LEAST_LIGHT: vec3<f32> = vec3<f32>(0.010, 0.010, 0.014);
+
+// The light a face has besides the day's and the lamps': lightning's, and, under the ground,
+// where no sky reaches, the little by which the eye makes out what is near: tops from walls, a
+// pillar from the wall behind it, fading into the dark within a couple of dozen blocks. One
+// branch for both, which a day's every pixel passes by (it is 0.05 ms of a frame at 1080p).
+fn dim_light(strike: vec4<f32>, eye: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, foliage: bool, sky: f32) -> vec3<f32> {
+    if sky > CAVE_SKY && strike.w <= 0.0 {
+        return vec3(0.0);
     }
-    let away = distance(world, eye);
-    let turned = 0.62 + 0.38 * normal.y + 0.16 * abs(normal.x);
-    return least + CAVE_LIGHT * turned * exp(-away / 26.0) * (1.0 - sky / 0.3);
+    var light = vec3(0.0);
+    if sky < CAVE_SKY {
+        let turned = 0.62 + 0.38 * normal.y + 0.16 * abs(normal.x);
+        light = CAVE_LIGHT * turned * exp(-distance(world, eye) / 26.0) * (1.0 - sky / CAVE_SKY);
+    }
+    if strike.w > 0.0 {
+        light += strike_light(strike, normal, foliage, sky);
+    }
+    return light;
 }
 
+const CAVE_SKY: f32 = 0.3;
 const CAVE_LIGHT = vec3(0.072, 0.08, 0.108);
 
 // How brightly block light of `level` (0..1) lies on a face with `normal`, from a lamp
@@ -340,10 +346,12 @@ fn air_along_dir(a: Atmosphere, eye: vec3<f32>, offset: vec3<f32>, distance: f32
             sunlit = exp(-(near.x + near.y + near.z)) - through;
         }
     }
-    let glow = a.glow.rgb * sun_glow(dot(direction, to_sun));
     var out: Aerial;
     out.transmittance = vec3(through);
-    out.light = sky_lit * (1.0 - through) + glow * sunlit;
+    out.light = sky_lit * (1.0 - through);
+    if sunlit > 0.0 {
+        out.light += a.glow.rgb * sun_glow(dot(direction, to_sun)) * sunlit;
+    }
     return out;
 }
 

@@ -7,7 +7,7 @@
 #define_import_path voxmar::lighting
 
 #import bevy_pbr::mesh_view_bindings::{view, lights, globals}
-#import voxmar::atmosphere::{Atmosphere, Aerial, aerial, cloud_across, cloud_light, cloud_seen, dusk_glow, dusk_tint, flame_hue, lamp_shade, least_light, strike_light, STRIKE_LIGHT, far_color, water_glow}
+#import voxmar::atmosphere::{Atmosphere, Aerial, aerial, cloud_across, cloud_light, cloud_seen, dusk_glow, dusk_tint, flame_hue, lamp_shade, dim_light, LEAST_LIGHT, strike_light, STRIKE_LIGHT, far_color, water_glow}
 #import voxmar::clouds::value_noise
 #ifdef CLOUD_MAP
 #import voxmar::atmosphere::cloud_map_sampler
@@ -109,9 +109,6 @@ fn foliage_facing(cosine: f32) -> f32 {
 
 // The colour sunlight takes passing through a leaf: a warmer, more vivid green.
 const THROUGH_LEAF = vec3(1.15, 1.2, 0.45);
-// How much of it still comes through a whole crown, and how high the sun stands where it no
-// longer does, and where it does whole: from high up a crown is lit on top, not black against it.
-const THROUGH_CROWN = vec3(0.3, 0.5, 0.35);
 
 fn sun_direction() -> vec3<f32> {
     return lights.directional_lights[0].direction_to_light;
@@ -180,8 +177,14 @@ fn shade_normal(
     let direct = sun_col * facing * sunlit;
     // Sky light falls off steeply with the sky light level, so forest floors, overhangs and
     // the inside of crowns are much darker than open ground; occlusion grounds corners.
-    let occlusion = select(pow(ao, atmosphere.surface.y), 1.0, ao >= 0.999);
-    let sky_factor = select(select(pow(sky, atmosphere.surface.x), 1.0, sky >= 0.999), 0.0, sky <= 0.001);
+    var occlusion = 1.0;
+    if ao < 0.999 {
+        occlusion = pow(ao, atmosphere.surface.y);
+    }
+    var sky_factor = 1.0;
+    if sky < 0.999 {
+        sky_factor = select(pow(sky, atmosphere.surface.x), 0.0, sky <= 0.001);
+    }
     // At dusk and dawn, faces turned towards the sun take the warmer sky on its side, those
     // turned away the cooler one.
     let ambient = lights.ambient_color.rgb * dusk_tint(atmosphere, normal * 0.5) * sky_factor * ambient_shade * occlusion;
@@ -189,14 +192,14 @@ fn shade_normal(
     if block > 0.0 || atmosphere.held.w > 0.0 {
         torch = lamp_light(block, world, normal, foliage) * ao * mix(ao, 1.0, 0.5);
     }
-    let floor = least_light(view.world_position, world, normal, sky) * ao;
+    let floor = (LEAST_LIGHT + dim_light(atmosphere.strike, view.world_position, world, normal, foliage, sky)) * ao;
     // Sunlight bounced off the sunlit ground around: a wall sees half ground, an underside
     // all of it. Without it the shaded side of a one-block step was lit by the sky alone,
     // several times darker than the sunlit ground beside it, and the corners of terraced
     // beaches and grass ledges stood out as dark teeth.
     let bounce = sun_col * max(to_sun.y, 0.0) * GROUND_ALBEDO * 0.5 * (1.0 - normal.y) * open * ao
         * atmosphere.ground.w;
-    var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + torch + floor + strike_light(atmosphere, normal, foliage, sky) * ao;
+    var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + torch + floor;
     if foliage && open > 0.0 && atmosphere.surface.z > 0.0 {
         // Sunlight through leaves and blades, brightest looking towards the sun. A leaf in
         // the shade of the crown it belongs to still glows where only a leaf or so lies
@@ -205,15 +208,15 @@ fn shade_normal(
         // and underside of a crown glow green against the light and its heart stays dark.
         var glow = sunlit;
         if sunlit < 0.5 {
-            let through = 0.6 * open * sun_shadow(world + to_sun * 1.25, to_sun, false);
+            // A low sun is looked for further on and seen a little less: from high up a crown is
+            // lit on top, but against a low one it was a black shape.
+            let low = smoothstep(0.5, 0.35, to_sun.y);
+            let through = mix(0.6, 0.42, low) * open * sun_shadow(world + to_sun * mix(1.25, 4.0, low), to_sun, false);
             if through > glow {
                 if !cloud_known {
                     cloud = cloud_light(atmosphere, view.world_position, world, to_sun);
                 }
                 glow = through * cloud;
-            } else if glow <= 0.0 && to_sun.y < THROUGH_CROWN.y {
-                // Its heart keeps a little of a low sun beyond the whole crown.
-                glow = THROUGH_CROWN.x * smoothstep(THROUGH_CROWN.y, THROUGH_CROWN.z, to_sun.y) * open * sun_shadow(world + to_sun * 5.0, to_sun, false);
             }
         }
         if glow > 0.0 {
@@ -296,7 +299,10 @@ fn shade_surface(
     let ambient = s.ambient_sky * dusk_tint(atmosphere, normal * 0.5) * ambient_shade * occlusion;
     let floor = vec3(0.010, 0.010, 0.014) * ao;
     let bounce = s.sun_col * max(s.to_sun.y, 0.0) * GROUND_ALBEDO * 0.5 * (1.0 - normal.y) * s.open * ao * atmosphere.ground.w;
-    var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + floor + strike_light(atmosphere, normal, foliage, 1.0) * s.open;
+    var light = ambient + bounce + direct * mix(1.0, ao, 0.3) + floor;
+    if atmosphere.strike.w > 0.0 {
+        light += strike_light(atmosphere.strike, normal, foliage, 1.0) * s.open;
+    }
     if foliage && s.foliage_back > 0.0 {
         var glow = sunlit;
         if sunlit < 0.5 {

@@ -6,7 +6,7 @@
 #define_import_path voxmar::creature_light
 
 #import bevy_pbr::mesh_view_bindings::{view, lights}
-#import voxmar::atmosphere::{Atmosphere, cloud_light, dusk_tint, fogged, flame_hue, lamp_shade, strike_light, least_light}
+#import voxmar::atmosphere::{Atmosphere, cloud_light, dusk_tint, fogged, flame_hue, lamp_shade, dim_light, LEAST_LIGHT}
 #import voxmar::shadows::soft_shadow
 
 // What a body is lit by, and a blow showing on it.
@@ -62,7 +62,7 @@ fn lit_body(a: Atmosphere, body: BodyLight, texel: vec3<f32>, world: vec3<f32>, 
     let to_eye = normalize(view.world_position - world);
     let edge = pow(1.0 - max(dot(normal, to_eye), 0.0), 3.0);
     let rim = (lights.ambient_color.rgb * 0.5 + sun * sunlit * 0.25) * edge * body.level.w * pow(sky, a.surface.x);
-    var color = albedo * (ambient + bounce + sun * facing * sunlit + torch + least_light(view.world_position, world, normal, sky) + strike_light(a, normal, false, sky) + rim);
+    var color = albedo * (ambient + bounce + sun * facing * sunlit + torch + LEAST_LIGHT + dim_light(a.strike, view.world_position, world, normal, false, sky) + rim);
     color = mix(color, texel, body.level.z);
     color = mix(color, body.flash.rgb, body.flash.w);
     return fogged(a, view.world_position, world, to_sun, color);
