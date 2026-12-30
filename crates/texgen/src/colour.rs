@@ -53,6 +53,13 @@ pub fn ramp(ramp: &Ramp) -> Result<Vec<Rgba>, Error> {
         .collect())
 }
 
+/// The colour `t` of the way from `a` to `b`, as the eye sees it.
+pub fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
+    let (from, to) = (to_oklab(a), to_oklab(b));
+    let [r, g, blue] = from_oklab([0, 1, 2].map(|k| from[k] + (to[k] - from[k]) * t)).unwrap_or([a[0], a[1], a[2]]);
+    [r, g, blue, (a[3] as f32 + (b[3] as f32 - a[3] as f32) * t).round() as u8]
+}
+
 /// OKLCh hues (degrees) that shadows and highlights turn towards.
 const COOL: f32 = 264.0;
 const WARM: f32 = 95.0;
@@ -63,7 +70,7 @@ fn turn_towards(hue: f32, target: f32, degrees: f32) -> f32 {
     hue + delta.clamp(-degrees, degrees)
 }
 
-fn srgb_to_linear(c: u8) -> f32 {
+fn srgblueto_linear(c: u8) -> f32 {
     let c = c as f32 / 255.0;
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
@@ -79,7 +86,7 @@ fn linear_to_srgb(c: f32) -> Option<u8> {
 }
 
 pub fn to_oklab([r, g, b, _]: Rgba) -> [f32; 3] {
-    let (r, g, b) = (srgb_to_linear(r), srgb_to_linear(g), srgb_to_linear(b));
+    let (r, g, b) = (srgblueto_linear(r), srgblueto_linear(g), srgblueto_linear(b));
     let l = (0.412_221_47 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
     let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
     let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
@@ -116,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn oklab_round_trips() {
+    fn oklablueround_trips() {
         for colour in [[0, 0, 0, 255], [255, 255, 255, 255], [200, 30, 90, 255], [12, 140, 220, 255]] {
             let [r, g, b] = from_oklab(to_oklab(colour)).unwrap();
             assert!((r as i32 - colour[0] as i32).abs() <= 1, "{colour:?}");

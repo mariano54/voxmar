@@ -1,0 +1,121 @@
+// Leaders (docs/creature-ai.md, "Leaders"): a stronger kind that now and then comes at the
+// head of a group of its lesser kin (`leader` on the wolf, the wild boar, the cave crawler and
+// the shambler, creatures.ron), never by itself (`party_only`) and never on a new world's
+// first day. Each is its kin grown, with one more thing to learn: a move besides its kin's
+// plain blow, told a second or so ahead by its whole body, that no guard stops (`heavy`) or
+// that asks the player to close in, and a long breath after it to strike back in. Its body
+// says which it is from afar: half as big again, and marked.
+//
+// They pay for the trouble: a certain drop its kin only sometimes gives, coins for the
+// monsters, and now and then a piece of gear.
+(
+    creatures: [
+        (
+            // At the head of a pack. Bites as a wolf does (guard it); from a few blocks off it
+            // drops its belly to the ground and springs (dodge it: it lands spent).
+            name: "scarred_wolf", title: "Scarred wolf", level: 16, health: 26, rarity: Rare, weak: Some(Crush),
+            attack: (damage: (2, 5), reach: 1.0, every: 1.2, lunge: 1.5, style: Stab, circle: (seconds: 1.2, away: 2.5, pace: 0.7, round: 60.0)),
+            moves: [
+                (name: "spring", least: 2.5, attack: (windup: 0.95, recovery: 1.4, damage: (3, 6), reach: 8.0, every: 4.0, lunge: 0.0, style: Crush, heavy: true, pace: Walk, charge: (speed: 12.0, distance: 9.0, stun: 1.6)), tell: (crouch: 1.0, nod: 0.2)),
+                (name: "bite", attack: (damage: (2, 5), reach: 1.0, every: 1.2, lunge: 1.5, style: Stab, circle: (seconds: 1.2, away: 2.5, pace: 0.7, round: 60.0)), tell: (nod: 0.5)),
+            ],
+            warn: (near: 4.0, seconds: 1.5, stance: (nod: 0.5, crouch: 0.35)),
+            fire: (fear: 0.5, give: 4.0),
+            defence: 6,
+            body: (
+                scale: 1.32,
+                size: (0.7, 0.9),
+                model: Quadruped(body: (0.42, 0.48, 0.9), head: (0.34, 0.3, 0.34), legs: 0.44, ears: (0.11, 0.15), ear_lean: 8.0, snout: (0.17, 0.13, 0.2), neck: (0.06, 20.0), tail: (0.12, 0.12, 0.44), tail_droop: 40.0),
+                colours: [(74, 74, 82), (186, 178, 168), (30, 30, 34)],
+                skin: (eyes: Front, iris: (236, 120, 40), fur: 0.18, belly: 0.3, feet: (60, 58, 60), markings: [Saddle(colour: (40, 40, 46)), Muzzle(colour: (196, 190, 184)), Dorsal(colour: (168, 160, 156), width: 0.07), TailTip(colour: (214, 210, 204), length: 0.25), Mask(colour: (150, 74, 66))]),
+            ),
+            movement: (style: Trotter, walk: 2.4, run: 6.8, turn: 300.0, jump: 8.5),
+            habitat: (party_only: true, comfort: (temperature: (-30.0, 18.0)), active: Night),
+            temperament: (aggression: 0.75, fear: 0.05, nervousness: 0.1, curiosity: 0.3, sociability: 0.9, territory: 0.8, energy: 0.6),
+            senses: (sight: 24.0, hearing: 32.0, field: 110.0, react: 0.6),
+            leash: 48.0,
+            diet: (favourite: ["raw_mutton", "raw_beef", "raw_venison"]),
+            xp: (kill: 75.0, skill: "hunter"),
+            loot: [(item: "fur", count: (2, 3)), (item: "fang", count: (1, 2)), (item: "bone", count: (1, 2))],
+        ),
+        (
+            // At the head of a sounder. Lets you be until you strike it or crowd its young;
+            // then it gores up close and, given room, paws the ground and charges: Old
+            // Tusk's own trick, slower and shorter, for a first lesson in it. Step aside, or
+            // stand before a tree.
+            name: "bristleback", title: "Bristleback", level: 8, health: 28, rarity: Rare, flees_below: 0.0, weak: Some(Stab),
+            attack: (windup: 0.55, recovery: 0.6, damage: (1, 3), reach: 1.0, every: 1.6, lunge: 1.0, style: Stab, pace: Walk),
+            moves: [
+                (name: "charge", least: 3.0, attack: (windup: 1.1, recovery: 1.0, damage: (3, 6), reach: 10.0, every: 4.0, lunge: 0.0, style: Crush, heavy: true, pace: Walk, charge: (speed: 8.0, distance: 13.0, stun: 3.0)), tell: (crouch: 1.0, nod: 0.4)),
+                (name: "gore", attack: (windup: 0.55, recovery: 0.6, damage: (1, 3), reach: 1.0, every: 1.6, lunge: 1.0, style: Stab, pace: Walk), tell: (nod: 0.8)),
+            ],
+            defence: 7,
+            body: (
+                scale: 1.3,
+                size: (0.8, 0.85),
+                model: Quadruped(body: (0.6, 0.55, 0.92), head: (0.38, 0.38, 0.42), legs: 0.3, ears: (0.1, 0.12), ear_lean: 30.0, horns: (0.05, 0.12), horn_shape: Tusks, snout: (0.22, 0.16, 0.16), hump: 0.2, tail: (0.05, 0.05, 0.22), tail_droop: 60.0),
+                colours: [(58, 42, 34), (92, 72, 58), (236, 224, 200)],
+                skin: (fur: 0.3, belly: 0.15, feet: (30, 24, 20), markings: [Dorsal(colour: (178, 96, 48), width: 0.24), Muzzle(colour: (104, 82, 72))]),
+            ),
+            movement: (style: Lumberer, walk: 1.3, run: 5.0, turn: 180.0, jump: 7.5),
+            habitat: (party_only: true, comfort: (temperature: (-12.0, 32.0), moisture: (0.3, 2.4))),
+            temperament: (aggression: 0.0, fear: 0.1, nervousness: 0.2, curiosity: 0.3, sociability: 0.6, territory: 0.4, energy: 0.5),
+            senses: (field: 120.0, react: 0.6),
+            leash: 32.0,
+            diet: (eats: ["brown_mushroom", "red_mushroom", "short_grass"], favourite: ["apple", "carrot"]),
+            behaviours: [(do: Wander(radius: 12.0)), (do: LookAround), (do: Graze), (do: Defend, weight: 1.4), (do: StandToLook), (do: Tempted(radius: 10.0))],
+            xp: (kill: 35.0, skill: "hunter"),
+            loot: [(item: "raw_pork", count: (2, 4)), (item: "raw_hide", count: (1, 2)), (item: "lard", count: (1, 2)), (item: "fang", count: (1, 2))],
+        ),
+        (
+            // At the head of a nest. Quick bites up close (guard them); kept away from, it
+            // rears and spits, weak and slow to come: close in. Now and then it rears right
+            // over you and comes down: step back.
+            name: "brood_crawler", title: "Brood crawler", kind: Monster, level: 11, health: 27, rarity: Rare, weak: Some(Crush),
+            attack: (windup: 0.45, recovery: 0.5, damage: (2, 3), reach: 1.1, every: 1.3, style: Stab, lunge: 1.2),
+            moves: [
+                (name: "slam", attack: (windup: 1.1, recovery: 1.3, damage: (4, 7), reach: 1.6, every: 3.2, lunge: 0.4, style: Crush, heavy: true, pace: Walk), tell: (rear: 1.0)),
+                (name: "bite", attack: (windup: 0.45, recovery: 0.5, damage: (2, 3), reach: 1.1, every: 1.3, style: Stab, lunge: 1.2), tell: (nod: 0.6)),
+                (name: "spit", least: 3.5, attack: (windup: 0.9, recovery: 0.9, damage: (1, 2), reach: 9.0, every: 3.0, lunge: 0.0, style: Ranged, pace: Walk), tell: (rear: 0.5, crouch: 0.3)),
+            ],
+            defence: 5,
+            body: (
+                scale: 1.5,
+                size: (0.9, 0.6),
+                model: Crawler(body: (0.6, 0.4, 0.7), head: (0.38, 0.3, 0.34), legs: 0.6, pairs: 4),
+                colours: [(66, 34, 40), (128, 46, 44)],
+                skin: (eyes: Cluster, iris: (250, 180, 40), fur: 0.14, belly: 0.0, markings: [Dorsal(colour: (214, 120, 40), width: 0.2), Spots(colour: (226, 170, 90), size: 0.08, density: 0.45)]),
+            ),
+            movement: (style: Creeper, walk: 1.4, run: 4.4, turn: 300.0, jump: 7.0),
+            habitat: (party_only: true, active: Any),
+            temperament: (aggression: 0.85, fear: 0.0, nervousness: 0.2, energy: 0.5),
+            senses: (sight: 16.0, hearing: 22.0),
+            leash: 32.0,
+            loot: [(item: "silk", count: (2, 4)), (item: "venom_sac"), (item: "gold_coin", count: (2, 5)), (item: "bone_lockpick", chance: 0.35, rarity: Uncommon)],
+        ),
+        (
+            // A tall one among the shamblers, still in the rags of a watch it kept. Slow: a
+            // backhand to guard, and both arms raised overhead for a blow to walk away from.
+            name: "hollow_warden", title: "Hollow warden", kind: Monster, supernatural: true, level: 10, health: 32, rarity: Rare, weak: Some(Slash),
+            attack: (windup: 0.6, recovery: 0.6, damage: (2, 4), reach: 1.2, every: 1.6, style: Crush, pace: Walk),
+            moves: [
+                (name: "overhead", attack: (windup: 1.2, recovery: 1.5, damage: (5, 9), reach: 1.6, every: 3.4, lunge: 0.6, style: Crush, heavy: true, pace: Walk), tell: (rear: 1.0)),
+                (name: "backhand", attack: (windup: 0.6, recovery: 0.6, damage: (2, 4), reach: 1.2, every: 1.6, style: Crush, pace: Walk), tell: (nod: 0.6)),
+            ],
+            defence: 5,
+            body: (
+                scale: 1.28,
+                size: (0.6, 1.8),
+                model: Biped(body: (0.5, 0.7, 0.3), head: (0.42, 0.42, 0.42), legs: 0.72, arms: 0.66),
+                colours: [(70, 82, 96), (52, 48, 56), (30, 30, 34)],
+                skin: (eyes: Front, eye: 0.065, iris: (120, 220, 255), fur: 0.1, belly: 0.0, markings: [Spots(colour: (110, 124, 132), size: 0.1, density: 0.4), Mask(colour: (44, 50, 62))]),
+            ),
+            movement: (style: Creeper, walk: 0.9, run: 2.6, turn: 150.0, jump: 7.0),
+            habitat: (party_only: true, comfort: (aether: (0.2, 1.0)), active: Any),
+            temperament: (aggression: 0.9, fear: 0.0, nervousness: 0.1, energy: 0.3, sociability: 0.5),
+            senses: (sight: 18.0, hearing: 24.0),
+            leash: 40.0,
+            loot: [(item: "bone", count: (2, 3)), (item: "gold_coin", count: (3, 6)), (item: "bone_club", chance: 0.12, rarity: Uncommon), (item: "stone_sword", chance: 0.12, rarity: Uncommon), (item: "bone_lockpick", chance: 0.35, rarity: Uncommon)],
+        ),
+    ],
+)

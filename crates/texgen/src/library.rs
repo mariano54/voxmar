@@ -89,10 +89,13 @@ impl Library {
                 }
                 let with_legend = |mut recipe: Recipe| {
                     for layer in &mut recipe.layers {
-                        if let Layer::Grid(grid) = layer {
-                            for (&ch, ink) in &book.legend {
-                                grid.legend.entry(ch).or_insert_with(|| ink.clone());
-                            }
+                        let legend = match layer {
+                            Layer::Grid(grid) => &mut grid.legend,
+                            Layer::Scatter(scatter) => &mut scatter.legend,
+                            _ => continue,
+                        };
+                        for (&ch, ink) in &book.legend {
+                            legend.entry(ch).or_insert_with(|| ink.clone());
                         }
                     }
                     recipe
@@ -275,7 +278,7 @@ impl Library {
         let k = k * fine.finer;
         let mut resolved = match &recipe.base {
             Some(base) => self.resolve(base, depth + 1, k / fine.base, sizes).map_err(|Error(e)| Error(format!("{name}: {e}")))?,
-            None => Resolved { size: (16 * k, 16 * k), seed: seed_of(name), palettes: BTreeMap::new(), layers: Vec::new(), stamps: BTreeMap::new() },
+            None => Resolved { size: (16 * k, 16 * k), seed: seed_of(name), variant: None, palettes: BTreeMap::new(), layers: Vec::new(), stamps: BTreeMap::new() },
         };
         if let Some((w, h)) = recipe.size {
             resolved.size = (w * k, h * k);
@@ -287,6 +290,7 @@ impl Library {
             resolved.seed = seed;
             resolved.layers.iter_mut().for_each(|(layer_seed, _)| *layer_seed = None);
         }
+        resolved.variant = recipe.variant.or(resolved.variant);
         let own = recipe.seed.unwrap_or_else(|| seed_of(name));
         let stamp_k = |texture: &str| k / fine.stamps.get(texture).copied().unwrap_or(1);
         for (slot, palette) in &recipe.palettes {
@@ -780,15 +784,64 @@ mod tests {
         // Shapes keep their place and proportions: the flower's sprite is twice as big.
         let flower = library.render("block/flower").unwrap().unwrap();
         let fine = library.render_at_least("block/flower", 32).unwrap().unwrap();
-        for (x, y) in [(7, 10), (6, 10), (7, 13), (0, 0)] {
+        for (x, y) in [(7, 10), (5, 10), (7, 13), (0, 0)] {
             assert_eq!(fine.get(2 * x, 2 * y), flower.get(x, y));
             assert_eq!(fine.get(2 * x + 1, 2 * y + 1), flower.get(x, y));
         }
+        // The step between two petals is filled in.
+        assert_eq!((flower.get(6, 10), fine.get(12, 20), fine.get(13, 21)), ([0; 4], [0; 4], fine.get(14, 20)));
         // A stamp lands where it did, in finer texels.
         let pair = library.render_at_least("block/pine_planks_pair", 32).unwrap().unwrap();
         let planks = library.render_at_least("block/pine_planks", 32).unwrap().unwrap();
         assert_eq!(pair.get(0, 6), planks.get(16, 6));
         // Already large enough: drawn as written.
         assert_eq!(library.render_at_least("block/rock", 16).unwrap().unwrap(), library.render("block/rock").unwrap().unwrap());
+    }
+    #[test]
+    fn another_drawing_keeps_the_edges_and_changes_the_middle() {
+        let book = r##"(textures: {
+            "block/litter": (palettes: {"leaf": ["#101010", "#707070", "#f0f0f0"]}, layers: [
+                Paint(palette: "leaf", base: 0.0),
+                Scatter(legend: {'a': "leaf:1", 'b': "leaf:2"}, sprites: [["ab", "ba"], ["bbb"]], count: 20, spacing: 2.0, mirror: true),
+                Clusters(palette: "leaf", count: 6, size: (2, 5)),
+            ]),
+            "block/litter_2": (base: "block/litter", variant: 1),
+            "block/cobble": (palettes: {"grey": "grey"}, layers: [
+                Paint(palette: "grey", shade: [Cells(count: (4, 4), warp: 1.0, straddle: true), Boards(through: 0.5), Bricks()]),
+            ]),
+            "block/cobble_2": (base: "block/cobble", variant: 1),
+        })"##;
+        let library = Library::from_books([("test", BOOK), ("drawings", book)]).unwrap();
+        let differ = |name: &str| {
+            let [a, b] = [name.to_owned(), format!("{name}_2")].map(|n| library.render(&n).unwrap().unwrap());
+            let at = |edge: bool| {
+                (0..256u32).map(|i| (i % 16, i / 16)).filter(|&(x, y)| (x == 0 || y == 0 || x == 15 || y == 15) == edge).filter(|&(x, y)| a.get(x, y) != b.get(x, y)).count()
+            };
+            (at(true), at(false))
+        };
+        let (edge, middle) = differ("block/litter");
+        assert_eq!(edge, 0, "shapes that touch the edge stay");
+        assert!(middle > 30, "{middle}");
+        // Cells near the edge lean a little on their neighbours inside it.
+        let (edge, middle) = differ("block/cobble");
+        assert!(edge <= 8 && middle > 30, "{edge} {middle}");
+    }
+
+    #[test]
+    fn an_outline_takes_the_colour_of_what_it_goes_round() {
+        let book = r##"(textures: {"item/gem": (layers: [Grid(
+            legend: {'D': "line", 'r': "#e04030"},
+            rows: [".DD.", "DrrD", "DrrD", ".DD."],
+        )]), "item/mid": (palettes: {"ramp": ["#000000", "#ffffff"]}, layers: [Grid(legend: {'m': "ramp:0.5"}, rows: ["m"])])})"##;
+        let library = Library::from_books([("test", book)]).unwrap();
+        let gem = library.render("item/gem").unwrap().unwrap();
+        let [lit, shaded] = [gem.get(1, 0), gem.get(2, 3)];
+        for [r, g, b, a] in [lit, shaded] {
+            assert!(a == 255 && r > g && r > b && r < 0xe0, "a deep red, not black or the red itself: {r} {g} {b}");
+        }
+        assert!(lit[0] > shaded[0], "lighter on the lit side");
+        // Half way between a palette's shades, by eye.
+        let [grey, ..] = library.render("item/mid").unwrap().unwrap().get(0, 0);
+        assert!((90..=110).contains(&grey), "{grey}");
     }
 }

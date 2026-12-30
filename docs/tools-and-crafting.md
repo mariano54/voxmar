@@ -65,6 +65,17 @@ Pickaxe or better": a refusal names the least tool that would do, the lowest tie
 the cheapest (`Content::least_tool`). Cobblestone, mossy or not, still breaks by hand; a log
 set down as a wall wants an axe like a standing one (whoever has logs has felled them).
 
+**Felling** (Dec 29, engine/src/felling.rs, server/src/felling.rs). Once Stone in Hand is done,
+an axe of stone or better cut into a trunk brings down the tree over the cut: up to 24 logs
+with Steady hands, 40 with Practised, 80 with Copper (`fells` in effects.ron). The chop takes a
+quarter of a log's time more for each log that comes with it, so a six-log oak falls in about
+1.1 s where cutting it log by log took 4.5 s and a ladder. The logs go one a tick from the
+bottom, each dropping, wearing the axe and counting as if cut; then the crown that was theirs
+(nearer a fallen log than any still standing) comes down 16 leaves a tick, one in four shaken for a stick. Only trees: the
+same wood, joined, with leaves the world grew on it. A log wall, a stump, a snag, a flint axe
+and a tree past the player's most are cut a block at a time. Client and server work it out
+alike, so the cracks keep the server's time.
+
 Stone tools want hard rock. Their heads are **stone heads**, ground at a **grindstone**
 (sand over any cobble, on two sticks, in the hand's grid) from **toolstone**: granite,
 diorite, andesite and basalt, which only some rock provinces bare (`rocks.ron`), and the

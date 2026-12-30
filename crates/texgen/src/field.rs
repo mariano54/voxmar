@@ -47,23 +47,43 @@ pub fn seed_of(text: &str) -> u32 {
     text.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
 }
 
+/// What a pattern's random choices are drawn from. Whatever touches the texture's edge takes
+/// `edge`, everything inside takes `inner`: a texture's other drawings (`Recipe::variant`)
+/// share the first and differ in the second, so any of them runs on into any other with no
+/// seam at the block's edge.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Seed {
+    pub edge: u32,
+    pub inner: u32,
+}
+
+impl Seed {
+    pub fn hash(self, a: i32, b: i32) -> Self {
+        Self { edge: hash(self.edge, a, b), inner: hash(self.inner, a, b) }
+    }
+
+    pub fn at(self, on_edge: bool) -> u32 {
+        if on_edge { self.edge } else { self.inner }
+    }
+}
+
 /// Sum of `terms` per texel, each seeded from `seed` and its position in the list.
-pub fn sum(terms: &[Term], size: Size, seed: u32) -> Vec<f32> {
+pub fn sum(terms: &[Term], size: Size, seed: Seed) -> Vec<f32> {
     let mut field = vec![0.0; size.len()];
     for (i, term) in terms.iter().enumerate() {
-        add(term, size, hash(seed, i as i32, 0x7e57), &mut field);
+        add(term, size, seed.hash(i as i32, 0x7e57), &mut field);
     }
     field
 }
 
-fn add(term: &Term, size: Size, seed: u32, field: &mut [f32]) {
+fn add(term: &Term, size: Size, seed: Seed, field: &mut [f32]) {
     match term {
         Term::Flat(v) => field.iter_mut().for_each(|f| *f += v),
         Term::Noise(n) => noise(n, size, seed, field),
         Term::Ridge(r) => ridge(r, size, seed, field),
         Term::Speckle(s) => speckle(s, size, seed, field),
         Term::Grain(amount, salt) => {
-            let seed = hash(seed, *salt as i32, 12);
+            let seed = seed.hash(*salt as i32, 12).inner;
             for y in 0..size.h {
                 for x in 0..size.w {
                     field[(y * size.w + x) as usize] += (unit(seed, x as i32, y as i32) - 0.5) * amount;
@@ -92,33 +112,37 @@ fn add(term: &Term, size: Size, seed: u32, field: &mut [f32]) {
 }
 
 /// Tileable value noise in 0..1 at texel centre `x`, `y`, on a lattice of `cells`.
-fn value_noise(x: f32, y: f32, size: Size, cells: (u32, u32), seed: u32) -> f32 {
+fn value_noise(x: f32, y: f32, size: Size, cells: (u32, u32), seed: Seed) -> f32 {
     let (cx, cy) = (cells.0.max(1) as i32, cells.1.max(1) as i32);
     let u = (x + 0.5) / size.w as f32 * cx as f32;
     let v = (y + 0.5) / size.h as f32 * cy as f32;
     let (i, j) = (u.floor() as i32, v.floor() as i32);
     let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
     let (fu, fv) = (smooth(u - i as f32), smooth(v - j as f32));
-    let corner = |di: i32, dj: i32| unit(seed, (i + di).rem_euclid(cx), (j + dj).rem_euclid(cy));
+    // The lattice's first row and column lie on the texture's edge.
+    let corner = |di: i32, dj: i32| {
+        let (a, b) = ((i + di).rem_euclid(cx), (j + dj).rem_euclid(cy));
+        unit(seed.at(a == 0 || b == 0), a, b)
+    };
     let top = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * fu;
     let bottom = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * fu;
     top + (bottom - top) * fv
 }
 
 /// Octaves of value noise, normalised to 0..1.
-fn fractal(x: f32, y: f32, size: Size, cells: (u32, u32), octaves: u32, gain: f32, seed: u32) -> f32 {
+fn fractal(x: f32, y: f32, size: Size, cells: (u32, u32), octaves: u32, gain: f32, seed: Seed) -> f32 {
     let (mut total, mut weight, mut amplitude) = (0.0, 0.0, 1.0);
     for octave in 0..octaves.max(1) {
         let scale = 1 << octave;
-        total += amplitude * value_noise(x, y, size, (cells.0 * scale, cells.1 * scale), hash(seed, octave as i32, 1));
+        total += amplitude * value_noise(x, y, size, (cells.0 * scale, cells.1 * scale), seed.hash(octave as i32, 1));
         weight += amplitude;
         amplitude *= gain;
     }
     total / weight
 }
 
-fn noise(n: &Noise, size: Size, seed: u32, field: &mut [f32]) {
-    let seed = hash(seed, n.seed as i32, 2);
+fn noise(n: &Noise, size: Size, seed: Seed, field: &mut [f32]) {
+    let seed = seed.hash(n.seed as i32, 2);
     for y in 0..size.h {
         for x in 0..size.w {
             let v = fractal(x as f32, y as f32, size, n.cells, n.octaves, n.gain, seed);
@@ -127,8 +151,8 @@ fn noise(n: &Noise, size: Size, seed: u32, field: &mut [f32]) {
     }
 }
 
-fn ridge(r: &Ridge, size: Size, seed: u32, field: &mut [f32]) {
-    let seed = hash(seed, r.seed as i32, 3);
+fn ridge(r: &Ridge, size: Size, seed: Seed, field: &mut [f32]) {
+    let seed = seed.hash(r.seed as i32, 3);
     for y in 0..size.h {
         for x in 0..size.w {
             let v = fractal(x as f32, y as f32, size, r.cells, r.octaves, 0.5, seed);
@@ -140,8 +164,8 @@ fn ridge(r: &Ridge, size: Size, seed: u32, field: &mut [f32]) {
     }
 }
 
-fn speckle(s: &Speckle, size: Size, seed: u32, field: &mut [f32]) {
-    let seed = hash(seed, s.seed as i32, 4);
+fn speckle(s: &Speckle, size: Size, seed: Seed, field: &mut [f32]) {
+    let seed = seed.hash(s.seed as i32, 4).inner;
     for y in 0..size.h {
         for x in 0..size.w {
             if unit(seed, x as i32, y as i32) < s.chance {
@@ -157,16 +181,21 @@ fn wrapped(a: f32, b: f32, len: f32) -> f32 {
     if d > len / 2.0 { d - len } else { d }
 }
 
-fn cells(c: &Cells, size: Size, seed: u32, field: &mut [f32]) {
-    let seed = hash(seed, c.seed as i32, 5);
+fn cells(c: &Cells, size: Size, seed: Seed, field: &mut [f32]) {
+    let seed = seed.hash(c.seed as i32, 5);
     let (gx, gy) = (c.count.0.max(1), c.count.1.max(1));
     let (sw, sh) = (size.w as f32 / gx as f32, size.h as f32 / gy as f32);
+    // With `straddle` the first row and column of cells sit on the texture's edge, which
+    // leaves the most cells wholly inside it for another drawing to vary.
+    let middle = if c.straddle { 0.0 } else { 0.5 };
+    let on_edge = |i: u32, j: u32| i == 0 || j == 0 || !c.straddle && (i == gx - 1 || j == gy - 1);
     let centres: Vec<(f32, f32)> = (0..gy)
         .flat_map(|j| (0..gx).map(move |i| (i, j)))
         .map(|(i, j)| {
+            let seed = seed.at(on_edge(i, j));
             let jx = (unit(seed, i as i32, j as i32 * 2) - 0.5) * c.jitter;
             let jy = (unit(seed, i as i32, j as i32 * 2 + 1) - 0.5) * c.jitter;
-            ((i as f32 + 0.5 + jx) * sw, (j as f32 + 0.5 + jy) * sh)
+            ((i as f32 + middle + jx) * sw, (j as f32 + middle + jy) * sh)
         })
         .collect();
     let (w, h) = (size.w as f32, size.h as f32);
@@ -177,8 +206,8 @@ fn cells(c: &Cells, size: Size, seed: u32, field: &mut [f32]) {
         for x in 0..size.w {
             let (mut px, mut py) = (x as f32 + 0.5, y as f32 + 0.5);
             if c.warp != 0.0 {
-                px += (fractal(x as f32, y as f32, size, (4, 4), 2, 0.5, hash(seed, 1, 7)) - 0.5) * 2.0 * c.warp;
-                py += (fractal(x as f32, y as f32, size, (4, 4), 2, 0.5, hash(seed, 2, 7)) - 0.5) * 2.0 * c.warp;
+                px += (fractal(x as f32, y as f32, size, (4, 4), 2, 0.5, seed.hash(1, 7)) - 0.5) * 2.0 * c.warp;
+                py += (fractal(x as f32, y as f32, size, (4, 4), 2, 0.5, seed.hash(2, 7)) - 0.5) * 2.0 * c.warp;
             }
             let mut best = (f32::MAX, 0, (0.0, 0.0));
             for (k, &(cx, cy)) in centres.iter().enumerate() {
@@ -201,7 +230,7 @@ fn cells(c: &Cells, size: Size, seed: u32, field: &mut [f32]) {
             let i = size.index(x, y);
             let own = owner[i];
             let differs = |dx: i32, dy: i32| owner[size.index(x + dx, y + dy)] != own;
-            let mut value = (unit(seed, own as i32, 99) - 0.5) * c.value;
+            let mut value = (unit(seed.at(on_edge(own as u32 % gx, own as u32 / gx)), own as i32, 99) - 0.5) * c.value;
             // Boundaries run along the right and bottom of each cell, one crisp line.
             if (1..=width).any(|d| differs(d, 0) || differs(0, d)) {
                 value += c.edge;
@@ -218,8 +247,8 @@ fn cells(c: &Cells, size: Size, seed: u32, field: &mut [f32]) {
     }
 }
 
-fn bricks(b: &Bricks, size: Size, seed: u32, field: &mut [f32]) {
-    let seed = hash(seed, b.seed as i32, 6);
+fn bricks(b: &Bricks, size: Size, seed: Seed, field: &mut [f32]) {
+    let seed = seed.hash(b.seed as i32, 6);
     let (bw, bh) = (b.size.0.max(2), b.size.1.max(2));
     let offset = b.offset.unwrap_or(bw / 2);
     let columns = size.w.div_ceil(bw);
@@ -234,7 +263,8 @@ fn bricks(b: &Bricks, size: Size, seed: u32, field: &mut [f32]) {
                 field[i] += b.mortar;
                 continue;
             }
-            let mut value = (unit(seed, (column % columns) as i32, course as i32) - 0.5) * b.value;
+            let across_edge = lx > x || x - lx + bw > size.w;
+            let mut value = (unit(seed.at(across_edge), (column % columns) as i32, course as i32) - 0.5) * b.value;
             if lx == 0 || ly == 0 {
                 value += b.bevel;
             } else if lx == bw - 2 || ly == bh - 2 {
@@ -245,19 +275,24 @@ fn bricks(b: &Bricks, size: Size, seed: u32, field: &mut [f32]) {
     }
 }
 
-fn boards(b: &Boards, size: Size, seed: u32, field: &mut [f32]) {
-    let seed = hash(seed, b.seed as i32, 7);
+fn boards(b: &Boards, size: Size, seed: Seed, field: &mut [f32]) {
+    let seed = seed.hash(b.seed as i32, 7);
     let height = b.height.max(2);
     for y in 0..size.h {
         let board = (y / height) as i32;
         let ly = y % height;
-        // One or two end joints per board, never too close together.
-        let first = (unit(seed, board, 0) * size.w as f32) as u32;
+        // One or two end joints per board, never too close together; none on a board that
+        // runs right through.
+        let inner = seed.inner;
+        let first = (unit(inner, board, 0) * size.w as f32) as u32;
         let mut joints = vec![first];
-        if unit(seed, board, 1) < 0.4 {
-            joints.push((first + size.w / 2 + (unit(seed, board, 2) * 3.0) as u32) % size.w);
+        if unit(inner, board, 1) < 0.4 {
+            joints.push((first + size.w / 2 + (unit(inner, board, 2) * 3.0) as u32) % size.w);
         }
         joints.sort_unstable();
+        if b.through > 0.0 && unit(inner, board, 3) < b.through {
+            joints.clear();
+        }
         for x in 0..size.w {
             let i = (y * size.w + x) as usize;
             if ly == height - 1 {
@@ -268,8 +303,9 @@ fn boards(b: &Boards, size: Size, seed: u32, field: &mut [f32]) {
                 field[i] += b.joint;
                 continue;
             }
-            let segment = joints.iter().filter(|&&j| j < x).count() % joints.len();
-            let mut value = (unit(seed, board, 10 + segment as i32) - 0.5) * b.value;
+            // The first piece runs on round the edge from the last joint.
+            let segment = joints.iter().filter(|&&j| j < x).count() % joints.len().max(1);
+            let mut value = (unit(seed.at(segment == 0), board, 10 + segment as i32) - 0.5) * b.value;
             if ly == 0 {
                 value += b.bevel;
             }
@@ -282,8 +318,8 @@ fn boards(b: &Boards, size: Size, seed: u32, field: &mut [f32]) {
     }
 }
 
-fn rings(r: &Rings, size: Size, seed: u32, field: &mut [f32]) {
-    let seed = hash(seed, r.seed as i32, 8);
+fn rings(r: &Rings, size: Size, seed: Seed, field: &mut [f32]) {
+    let seed = seed.hash(r.seed as i32, 8);
     let (cx, cy) = r.centre.unwrap_or((size.w as f32 / 2.0, size.h as f32 / 2.0));
     for y in 0..size.h {
         for x in 0..size.w {
@@ -299,8 +335,8 @@ fn rings(r: &Rings, size: Size, seed: u32, field: &mut [f32]) {
     }
 }
 
-fn stripes(s: &Stripes, size: Size, seed: u32, field: &mut [f32]) {
-    let seed = hash(seed, s.seed as i32, 9);
+fn stripes(s: &Stripes, size: Size, seed: Seed, field: &mut [f32]) {
+    let seed = seed.hash(s.seed as i32, 9);
     for y in 0..size.h {
         for x in 0..size.w {
             let (along, across) = if s.vertical { (x, y) } else { (y, x) };
@@ -348,10 +384,13 @@ fn bevel(b: &Bevel, size: Size, field: &mut [f32]) {
     }
 }
 
-fn fringe(f: &Fringe, size: Size, seed: u32, field: &mut [f32]) {
-    let seed = hash(seed, f.seed as i32, 10);
+fn fringe(f: &Fringe, size: Size, seed: Seed, field: &mut [f32]) {
+    let seed = seed.hash(f.seed as i32, 10);
     let w = size.w as i32;
-    let raw = |x: i32| unit(seed, x.rem_euclid(w), 0);
+    let raw = |x: i32| {
+        let x = x.rem_euclid(w);
+        unit(seed.at(x == 0 || x == w - 1), x, 0)
+    };
     for x in 0..w {
         let r = raw(x) * (1.0 - f.smooth) + (raw(x - 1) + raw(x + 1)) * 0.5 * f.smooth;
         let depth = f.depth.0 as f32 + r * (f.depth.1 as f32 - f.depth.0 as f32 + 1.0);
@@ -375,8 +414,8 @@ fn gradient(g: &Gradient, size: Size, field: &mut [f32]) {
     }
 }
 
-fn circle(c: &Circle, size: Size, seed: u32, field: &mut [f32]) {
-    let seed = hash(seed, c.seed as i32, 11);
+fn circle(c: &Circle, size: Size, seed: Seed, field: &mut [f32]) {
+    let seed = seed.hash(c.seed as i32, 11);
     let (cx, cy) = c.centre.unwrap_or((size.w as f32 / 2.0, size.h as f32 / 2.0));
     for y in 0..size.h {
         for x in 0..size.w {
@@ -396,10 +435,11 @@ mod tests {
     #[test]
     fn value_noise_tiles() {
         let size = Size { w: 16, h: 16 };
+        let seed = Seed { edge: 7, inner: 8 };
         for y in 0..16 {
             for x in 0..16 {
-                let a = value_noise(x as f32, y as f32, size, (4, 2), 7);
-                let b = value_noise(x as f32 + 16.0, y as f32 - 16.0, size, (4, 2), 7);
+                let a = value_noise(x as f32, y as f32, size, (4, 2), seed);
+                let b = value_noise(x as f32 + 16.0, y as f32 - 16.0, size, (4, 2), seed);
                 assert!((a - b).abs() < 1e-5);
             }
         }

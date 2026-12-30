@@ -4,18 +4,18 @@
 // tint to a dull olive brown.
 (
     palettes: {
-        "bare": ["#9a8a74", "#a8977f", "#b5a38b", "#c2b097", "#cebca3"],
-        "packed": ["#7d5c3e", "#8a6745", "#97724d", "#a37e57", "#ae8a62", "#b9966e"],
-        "path_pebble": ["#6f6760", "#8f8780", "#aea6a0"],
+        "bare": ["#a1937e", "#ae9f89", "#baab94", "#c5b69f", "#d0c2ab"],
+        "packed": ["#6f5741", "#7e644b", "#8d7156", "#9b7e61", "#a88b6d", "#b69a7b"],
+        "path_pebble": ["#75695f", "#8d8075", "#a3968a"],
     },
     textures: {
         "block/worn_grass_block_top": (base: "block/grass_block_top", palettes: {"bare": "bare"}, layers: [
-            Paint(palette: "bare", base: 0.5, shade: [Noise(cells: (8, 8), amount: 0.5), Speckle(chance: 0.15, amount: -0.25)], mask: [Noise(cells: (4, 4), octaves: 2, amount: 1.0), Speckle(chance: 0.25, amount: 0.35)], above: 0.4),
+            Scatter(legend: {'p': "bare:4", 'q': "bare:3", 'r': "bare:2", 's': "bare:1", 'd': "-1"}, sprites: [[".qq..", "qrrqq", "rrsrr", ".rr.."], [".qr", "qrrs", ".rr."], ["qr", "rs"], ["qrr", "d.."], ["r"]], count: 9, spacing: 3.6),
         ]),
+        // Trodden hard and pale: broad smooth patches, a few chips pressed in, a crack.
         "block/packed_earth": (palettes: {"main": "packed", "pebble": "path_pebble"}, layers: [
-            Paint(palette: "main", base: 0.55, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.3), Noise(cells: (16, 16), amount: 0.2)], clean: true),
-            Paint(palette: "main", base: 0.15, mask: [Ridge(cells: (3, 3), width: 0.07, amount: 1.0)], above: 0.7),
-            Clusters(palette: "pebble", count: 3, size: (1, 1), spacing: 5.0, shade: 1, seed: 5),
+            Paint(palette: "main", base: 0.56, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.26)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1", 'k': "-2", 'p': "pebble:2", 'q': "pebble:1"}, sprites: [["ll", ".d"], ["dd"], ["dk", ".d"], ["lll", "ddd"], ["pq", "dd"], ["d.", ".d"], ["q"]], count: 11, spacing: 3.4),
         ]),
     },
 )

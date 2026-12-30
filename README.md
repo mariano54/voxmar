@@ -51,7 +51,7 @@ frame rate), `--language CODE` (`en` or `ja`; captures are in English without it
 `--capture out.png [--pose dx,dy,dz,yaw,pitch | --flight SECONDS | --dig SECONDS] [--hold ITEM] [--repeat] [--face-creature] [--studio CREATURE:SCENES --view YAW,PITCH,DISTANCE] [--time FRACTION] [--mine PROGRESS] [--flicker | --flicker-still] [--menu | --inventory | --character | --loading | --screen title|worlds|create|join|settings]`,
 which runs headless, waits for the world (an unsaved one unless `--world` or `--connect` is
 given) or the menu backdrop to load, logs frame time and saves a screenshot; `--time` holds the
-time of day (a fraction of the day, 0 at sunrise), `--hold` selects the hotbar slot holding an item once it is there (after a `/give`), `--repeat` clicks `--press`'s button every 0.4 s through the clip instead of holding it, `--face-creature` keeps the eye on the nearest creature, `--dig` digs straight down for that many seconds
+time of day (a fraction of the day, 0 at sunrise), `--hold` selects the hotbar slot holding an item once it is there (after a `/give`), `--claim` takes a finished quest's reward a second into the clip, `--repeat` clicks `--press`'s button every 0.4 s through the clip instead of holding it, `--face-creature` keeps the eye on the nearest creature, `--dig` digs straight down for that many seconds
 holding the button (reporting frame times, as `--flight` does), and `--mine` mines the block in the middle of
 the view that far (0..1, cracks and chips showing; 1 breaks it just before the screenshot).
 `--clip SECONDS` saves every frame of that much game time at 30 fps instead; `--clip-join` starts
@@ -93,7 +93,9 @@ inventory, C character screen, T chat, / command, F3 debug overlay (frame rate, 
 creative: the wheel changes the magnification while zoomed, and mouse look slows to match.
 Movement feels like Minecraft's: a sprint lasts while forward is held, until you run head-on
 into a wall, and widens the view a little; sprint-jumping is fastest. Swimming up against a
-bank and holding jump hops you out onto it, up to a block above the water. The speeds, jump
+bank and holding jump hops you out onto it, up to a block above the water, and Shift swims down.
+A jump pressed a moment before landing, or just after running off an edge, is still made. Y
+takes a finished quest's reward. The speeds, jump
 and gravity are content (`content/core/movement.ron`), which client and server both read.
 
 The inventory works as Minecraft's: click picks up, puts down, merges or swaps a stack;
@@ -354,7 +356,7 @@ install unless Settings → Video → Minecraft assets is on (a settings file fr
 setting reads it as on when a jar is found, so an existing player's game is unchanged). With it
 on, the jar also fills names our pack lacks. Settings → Video → Textures picks "Voxmar",
 "Voxmar HD", our own 32×32 look (`assets/packs/voxmar_hd`, style guide in
-[docs/voxmar-hd.md](docs/voxmar-hd.md)), or, with Minecraft assets on, "Minecraft first"; it
+[docs/textures.md](docs/textures.md)), or, with Minecraft assets on, "Minecraft first"; it
 takes effect the next time the game starts. A pack folder with a `pack.ron` is such a whole
 look: it names the packs it builds on (`extends`), whose images and recipes it takes for everything it
 does not draw itself, and the resolution its block and item textures are drawn at (recipes
