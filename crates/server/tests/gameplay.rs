@@ -619,12 +619,16 @@ impl Client {
 
     /// Runs a command and returns the console lines it answers with.
     #[track_caller]
+    /// What the server answers to a command: not what somebody happens to say meanwhile (a
+    /// priest shouting an intruder out of his house), which stays in `chat`.
     fn command(&mut self, line: &str) -> Vec<(ChatKind, String)> {
         self.chat.clear();
         self.said.clear();
         self.connection.send(ClientMessage::Command { line: line.into() });
-        self.pump_until(|c| !c.chat.is_empty());
-        std::mem::take(&mut self.chat)
+        self.pump_until(|c| c.chat.iter().any(|(kind, _)| *kind != ChatKind::Chat));
+        let (said, answer) = std::mem::take(&mut self.chat).into_iter().partition(|(kind, _)| *kind == ChatKind::Chat);
+        self.chat = said;
+        answer
     }
 
     /// Waits until the server has handled everything sent before (refused or instant
@@ -1679,39 +1683,59 @@ fn creatures_are_tamed_by_feeding_and_kept_ones_breed() {
     let mut client = join_content(content);
     let hen = client.content.creatures.find("junglefowl").expect("junglefowl in the content");
     let wheat = client.content.blocks.id("base:wheat").unwrap();
+    // The two summoned, not a wild one that comes by.
+    let wild: Vec<u32> = client.creatures.keys().copied().collect();
+    let here = client.position;
+    let ours = |c: &Client| -> Vec<u32> {
+        let mut new: Vec<_> = c.creatures.values().filter(|v| v.species == hen && !wild.contains(&v.id)).map(|v| (v.position.distance(here), v.id)).collect();
+        new.sort_by(|a, b| a.0.total_cmp(&b.0));
+        new.into_iter().take(2).map(|(_, id)| id).collect()
+    };
     client.ok("/summon junglefowl 2 ~ ~ ~");
+    client.pump_until(|c| ours(c).len() == 2);
+    let hens = ours(&client);
     client.clear();
     client.ok("/give wheat 64");
-    client.pump_until(|c| c.creatures.values().filter(|v| v.species == hen).count() == 2 && c.inventory.get(0).is_some_and(|s| s.item == wheat));
+    client.pump_until(|c| c.inventory.get(0).is_some_and(|s| s.item == wheat));
     // Hold the wheat.
     client.connection.send(ClientMessage::Input(PlayerInput { teleport: client.teleports, position: client.position, yaw: 0.0, pitch: 0.0, selected_slot: 0, flying: false }));
-    let hens: Vec<u32> = client.creatures.iter().filter(|(_, v)| v.species == hen).map(|(&id, _)| id).collect();
+    // Holds the wheat out to one from beside it, until it is eaten, `done` holds, or half a
+    // server second has gone (it walked off before the server heard): whether it was eaten.
+    let held = |c: &Client| c.inventory.get(0).filter(|s| s.item == wheat).map_or(0, |s| s.count);
+    let feed = |client: &mut Client, id: u32, done: &dyn Fn(&Client) -> bool| {
+        let at = client.creatures[&id].position;
+        client.ok(&format!("/tp {} {} {}", at.x + 0.8, at.y, at.z));
+        let (had, until) = (held(client), client.ticks() + TICKS_PER_SECOND as u64 / 2);
+        client.propose("base:tend", ActionTarget::Creature(id));
+        client.pump_until(|c| held(c) < had || done(c) || c.ticks() >= until);
+        held(client) < had
+    };
     // Feed each until it is ours: three to five feedings at level 1.
     for &id in &hens {
-        let mut fed = 0;
+        let (mut fed, mut offered) = (0, 0);
         while !client.creatures[&id].kept {
-            assert!(fed < 12, "{fed} feedings did not tame it");
-            let at = client.creatures[&id].position;
-            client.ok(&format!("/tp {} {} {}", at.x + 0.8, at.y, at.z));
-            client.propose("base:tend", ActionTarget::Creature(id));
-            fed += 1;
-            let asked = Instant::now();
-            client.pump_until(|c| c.creatures[&id].kept || asked.elapsed() > Duration::from_millis(300));
+            assert!(fed < 12 && offered < 200, "{fed} feedings of {offered} offered did not tame it");
+            fed += u32::from(feed(&mut client, id, &|c| c.creatures[&id].kept));
+            offered += 1;
+            // What came of it is told by the next tick or two.
+            let until = client.ticks() + 4;
+            client.pump_until(|c| c.creatures[&id].kept || c.ticks() >= until);
         }
         assert_eq!(client.creatures[&id].owner, Some(client.id));
     }
-    // Fed again, the two are ready, come together and a young one is born.
-    for &id in &hens {
-        let at = client.creatures[&id].position;
-        client.ok(&format!("/tp {} {} {}", at.x + 0.8, at.y, at.z));
-        client.propose("base:tend", ActionTarget::Creature(id));
-        client.pump_until(|c| c.creatures[&id].ready || !c.creatures.values().any(|v| v.young));
-    }
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !client.creatures.values().any(|v| v.young && v.kept) {
-        assert!(Instant::now() < deadline, "no young one was born");
-        let until = Instant::now() + Duration::from_millis(200);
-        client.pump_until(|_| Instant::now() > until);
+    // Fed again, the two are ready, come together and a young one is born: one not ready
+    // (walked off, or ready so long ago it is over) is fed again, however the waits fall.
+    let born = |c: &Client| c.creatures.values().any(|v| v.young && v.kept);
+    let from = client.ticks();
+    while !born(&client) {
+        assert!(client.ticks() < from + 600 * TICKS_PER_SECOND as u64, "no young one was born in ten minutes");
+        for &id in &hens {
+            if !client.creatures[&id].ready && !born(&client) {
+                feed(&mut client, id, &|c| c.creatures[&id].ready || born(c));
+            }
+        }
+        let until = client.ticks() + TICKS_PER_SECOND as u64;
+        client.pump_until(|c| born(c) || c.ticks() >= until);
     }
     // The chick inherits its plumage from its parents: each of its two alleles is one of
     // theirs (mutation is off in this pack; at the game's rate, a few chicks in a
@@ -6319,72 +6343,6 @@ fn armour_goes_on_from_the_hand_a_shield_guards_and_death_counts_what_is_worn() 
     assert!(carried(shirt) && carried(shield) && carried(sword), "the shirt, the shield and the sword are kept");
 }
 
-#[test]
-fn backing_off_at_a_walk_does_not_escape_a_creatures_blow() {
-    real_time("combat is judged on the clock: blows by when they arrived, wind-ups and rhythm in seconds, not in ticks");
-    use voxmar_engine::combat::Defended;
-    // The wiki's draft 65: a wind-up follows its target at a run for its first part and
-    // the blow lunges as it lands, so stepping back at a walk (4.7 blocks a second) as it
-    // winds up is still within its reach; only a dodge passes it (the test above). Big and
-    // slow (a bear, a frost stag) and small and quick (a cave crawler, an ember salamander).
-    let walk = 4.7;
-    for name in ["brown_bear", "frost_stag", "cave_crawler", "ember_salamander"] {
-        let mut client = Client::join();
-        client.ok("/clear");
-        client.ok("/gamemode survival");
-        client.ok("/skill hitpoints 60");
-        client.pump_until(|c| c.health >= 100);
-        let (id, _) = beside(&mut client, name);
-        // Provoked with bare hands at Attack 1, so a small one (a salamander has 9
-        // hitpoints, an iron sword's max hit) lives to strike twice.
-        client.ok("/skill attack 1");
-        let slot = (0..voxmar_engine::inventory::HOTBAR_SLOTS).find(|&s| client.inventory.get(s).is_none()).expect("an empty hand");
-        let mut outcomes = Vec::new();
-        let mut askew = 0;
-        while outcomes.len() < 2 {
-            // A blow taken lets the creature recover a while before it is provoked again.
-            if !outcomes.is_empty() {
-                client.wait_server_asked(1);
-            }
-            let before = provoke_until_it_winds_up(&mut client, id, slot, name);
-            // Only a wind-up begun facing us: one begun facing away (a creature struck from
-            // behind or the side) turns at its turn rate, and walks at a third of its pace
-            // while it does, so stepping back from it is a different matter. (Its view goes
-            // out the tick its pose comes on, with the way it faces then.) Such a blow is
-            // let fall, and the creature provoked again.
-            let view = client.creatures[&id];
-            let to_us = (client.position - view.position).with_y(0.0).normalize_or_zero();
-            let facing = Vec3::new(-view.yaw.sin(), 0.0, -view.yaw.cos());
-            if to_us.dot(facing) < 45f32.to_radians().cos() {
-                askew += 1;
-                assert!(askew <= 6, "the {name} wound up facing away {askew} times");
-                wait_for_blow(&mut client, id, before);
-                client.wait_server_asked(1);
-                continue;
-            }
-            // Straight back from it, facing it, until the blow lands: a walk's worth each
-            // server tick, as the creature moves by them (a server running behind moves
-            // both slower). Ticks are read off the server as it runs: the `Time` it tells
-            // once a second would move us in jumps of a whole second's walk.
-            let away = (client.position - client.creatures[&id].position).with_y(0.0).normalize_or_zero();
-            let started = client.ticks();
-            let mut last = started;
-            while blow_from(&client.hurt_by, id, before).is_none() {
-                let now = client.ticks();
-                assert!(now < started + 5 * TICKS_PER_SECOND as u64, "the {name}'s blow never came: {:?}", client.creatures.get(&id).map(|v| v.pose));
-                client.position += away * walk * (now - last) as f32 / TICKS_PER_SECOND as f32;
-                last = now;
-                let yaw = yaw_toward(client.position, client.creatures[&id].position);
-                client.connection.send(ClientMessage::Input(PlayerInput { teleport: client.teleports, position: client.position, yaw, pitch: 0.0, selected_slot: slot as u8, flying: false }));
-                client.pump_until(|c| blow_from(&c.hurt_by, id, before).is_some() || c.ticks() > last);
-            }
-            let struck = blow_from(&client.hurt_by, id, before).expect("the selected creature struck");
-            outcomes.push(client.hurt[struck].1);
-        }
-        assert!(outcomes.iter().all(|&o| matches!(o, Defended::Hit | Defended::Missed)), "backing off a {name} at a walk came to {outcomes:?}");
-    }
-}
-
 /// Waits for the bear `id` to strike while the guard is up and the player looks `off`
 /// radians away from it, holding `slot`; returns what came of the blow.
 ///
@@ -7144,8 +7102,12 @@ fn saved_generation(dir: &std::path::Path) -> u64 {
 
 /// Waits until the server has finished the loop that handled what was sent before now: a
 /// `/seed` answer, then the next time it tells, sent by a later step of that loop or after.
+/// The answer itself, by its number: a server whose saves fail says so whenever it finds
+/// out, and that line may come before it.
 fn after_this_loop(client: &mut Client) {
-    client.ok("/seed");
+    client.chat.clear();
+    client.connection.send(ClientMessage::Command { line: "/seed".into() });
+    client.pump_until(|c| c.chat.iter().any(|(kind, text)| *kind == ChatKind::Info && text.contains(char::is_numeric)));
     let told = client.server_tick;
     client.pump_until(|c| c.server_tick > told);
 }

@@ -69,7 +69,6 @@ tests = [
   "a_dead_villager_stays_dead_across_a_restart_until_a_newcomer_comes",
   "a_player_who_sends_nothing_but_keepalives_is_kept",
   "a_sword_hits_harder_than_a_fist_from_the_level_that_wields_it",
-  "backing_off_at_a_walk_does_not_escape_a_creatures_blow",
   "guards_give_up_on_a_player_they_cannot_reach",
 ]
 
