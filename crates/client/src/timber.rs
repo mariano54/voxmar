@@ -1,27 +1,27 @@
 //! A felled tree going over (`ServerMessage::Timber`): its logs and leaves leave the terrain
-//! and tip as one body, each drawn as a block of its own turned with the rest
-//! (`render::items`, one instance a block, no mesh to build), as the server worked the fall
-//! out (`voxmar_engine::felling::Fall`). It creaks as it goes, strews leaves on the way,
+//! and tip as one body, drawn as the terrain drew them where they stood
+//! (`render::terrain::falling`), as the server worked the fall out
+//! (`voxmar_engine::felling::Fall`). It creaks as it goes, strews leaves on the way,
 //! comes down with dust, chips and a shake of the view by how big and how near it is, lies a
 //! moment and comes apart where it lies, as what it gave appears there. Only the look of it:
-//! the blocks are gone and the drops are the server's. Items cast no shadow, so a mesh of the
-//! tree's outer faces that only the sun sees goes over with it.
+//! the blocks are gone and the drops are the server's.
+//!
+//! The change from blocks to body is never seen: the tree is meshed as it stands before its
+//! blocks go, stands as that until the terrain without it is on screen, and only then goes.
 
-use bevy::asset::RenderAssetUsages;
-use bevy::camera::visibility::RenderLayers;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use std::sync::Arc;
+
 use bevy::prelude::*;
-use rustc_hash::FxHashSet;
-use voxmar_engine::block::{BlockId, ParticleBlend, RenderKind};
-use voxmar_engine::coords::Face;
+use crossbeam_channel::Receiver;
+use voxmar_engine::block::{BlockId, ParticleBlend};
+use voxmar_engine::coords::{ColumnPos, Face};
 use voxmar_engine::felling::{Fall, LIE};
 
 use crate::breaking::{Dice, light_at, piece};
 use crate::menu::Screen;
 use crate::player::LocalPlayer;
-use crate::render::SHADOW_ONLY;
-use crate::render::items::{CAPACITY, ItemModel, ItemModels, Shape};
 use crate::render::particles::{Motion, Particle, Particles, TexturePieces};
+use crate::render::terrain::falling::{FallingTree, FallingTrees, TreeMesh};
 use crate::sfx::events::Event;
 use crate::sfx::felling::size;
 use crate::world::ClientWorld;
@@ -31,20 +31,19 @@ pub struct TimberPlugin;
 impl Plugin for TimberPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Timbers>()
-            .add_systems(Update, show.after(crate::drops::shelf_things).run_if(in_state(Screen::InGame)))
+            .add_systems(Update, show.run_if(in_state(Screen::InGame)))
             .add_systems(OnExit(Screen::InGame), clear);
     }
 }
 
-fn clear(mut commands: Commands, mut timbers: ResMut<Timbers>) {
-    for shadow in timbers.falling.drain(..).filter_map(|tree| tree.shadow) {
-        commands.entity(shadow).despawn();
-    }
+fn clear(mut timbers: ResMut<Timbers>, mut shown: ResMut<FallingTrees>) {
+    timbers.falling.clear();
+    shown.0.clear();
 }
 
-/// Blocks of falling trees drawn at once, at most: the nearest trees whole, and room left
-/// for what lies about.
-const MOST: usize = CAPACITY / 2;
+/// The longest a felled tree waits to be meshed, and for the terrain to be without it, in
+/// seconds: past it, it goes over as it is, or unseen.
+const READY_WITHIN: f32 = 0.4;
 /// Trees further than this are not drawn (nor are their blocks missed from there).
 const DRAWN_WITHIN: f32 = 96.0;
 /// The furthest a tree coming down is felt.
@@ -52,61 +51,46 @@ const FELT_WITHIN: f32 = 24.0;
 /// Leaves strewn a second from a falling crown at full tilt.
 const STREWN: f32 = 60.0;
 
-/// One block of a falling tree: where it stood and how it looks.
+/// One block of a falling tree.
 struct Part {
     cell: IVec3,
     block: BlockId,
-    layers: [u16; 6],
-    tinted: u8,
-    tint: [u8; 3],
     leaf: bool,
-    /// Its faces no other block of the tree covers, a bit each.
-    open: u8,
+}
+
+/// How far a felled tree has got.
+enum Stage {
+    /// Being meshed as it stands, its blocks still in the world.
+    Meshed(Receiver<TreeMesh>),
+    /// Drawn as it stood, its blocks gone, until the terrain is drawn without them.
+    Standing,
+    /// Going over, since so many seconds after startup.
+    Going(f32),
 }
 
 struct Timber {
+    id: u64,
     fall: Fall,
-    /// When it was cut, in seconds since startup.
+    /// When it was cut, in seconds since startup, by which its drops come.
     at: f32,
+    stage: Stage,
     parts: Vec<Part>,
+    /// The columns it stood in.
+    columns: Vec<ColumnPos>,
+    mesh: Arc<TreeMesh>,
     logs: usize,
     light: [u8; 2],
     creaked: bool,
     landed: bool,
     owed: f32,
-    /// What casts its shadow, once it is there.
-    shadow: Option<Entity>,
 }
 
 impl Timber {
-    /// The tree's outer faces, about its hinge as it stood.
-    fn outside(&self) -> Mesh {
-        let (mut positions, mut normals, mut indices) = (Vec::new(), Vec::new(), Vec::new());
-        for part in &self.parts {
-            let middle = part.cell.as_vec3() + 0.5 - self.fall.hinge;
-            for face in Face::ALL.into_iter().filter(|f| part.open & 1 << *f as u8 != 0) {
-                let out = face.normal().as_vec3();
-                let u = out.yzx();
-                let v = out.cross(u);
-                let first = positions.len() as u32;
-                positions.extend([-u - v, u - v, u + v, v - u].map(|c| (middle + (out + c) * 0.5).to_array()));
-                normals.extend([out.to_array(); 4]);
-                indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
-            }
-        }
-        let uvs = vec![[0.0f32; 2]; positions.len()];
-        Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-            .with_inserted_indices(Indices::U32(indices))
-    }
-
-    /// Where `outside` is, `t` seconds into the fall.
-    fn stands(&self, t: f32) -> Transform {
+    /// It as the renderer draws it, `t` seconds into the fall.
+    fn drawn(&self, t: f32) -> FallingTree {
         let (middle, turn) = self.fall.place(self.parts[0].cell, t);
         let stood = self.parts[0].cell.as_vec3() + 0.5 - self.fall.hinge;
-        Transform { translation: middle - turn * stood, rotation: turn, scale: Vec3::ONE }
+        FallingTree { id: self.id, mesh: self.mesh.clone(), turn, hinge: self.fall.hinge, moved: middle - turn * stood }
     }
 }
 
@@ -114,48 +98,64 @@ impl Timber {
 #[derive(Resource, Default)]
 pub struct Timbers {
     falling: Vec<Timber>,
-    /// How many have come down, ever, for the gate and captures.
+    /// How many have been felled and how many have come down, ever.
+    felled: u64,
     pub down: u32,
 }
 
 impl Timbers {
-    /// A tree was felled: takes its look from the world, before its blocks go.
-    pub fn fell(&mut self, fall: Fall, blocks: &[(IVec3, BlockId)], world: &ClientWorld, pieces: Option<&TexturePieces>, now: f32) {
-        let tree: FxHashSet<IVec3> = blocks.iter().map(|&(at, _)| at).collect();
-        // A leaf with the tree on every side of it is never seen.
-        let open = |at: IVec3| Face::ALL.iter().filter(|f| !tree.contains(&(at + f.normal()))).fold(0u8, |open, &f| open | 1 << f as u8);
+    /// A tree was felled: starts meshing it as it stands. Its blocks leave the world once that is
+    /// done (`show`).
+    pub fn fell(&mut self, fall: Fall, blocks: Vec<(IVec3, BlockId)>, world: &ClientWorld, now: f32) {
         let registry = &world.registry;
-        let parts: Vec<Part> = blocks
-            .iter()
-            .filter(|&&(_, block)| registry.info(block).render != RenderKind::Plant)
-            .map(|&(cell, block)| (cell, block, registry.def(block).has_tag("leaves")))
-            .filter(|&(cell, _, leaf)| !(leaf && open(cell) == 0))
-            .map(|(cell, block, leaf)| {
-                let look = crate::drops::look_of(world, pieces, block, cell);
-                Part { cell, block, layers: look.layers, tinted: look.tinted, tint: look.tint, leaf, open: open(cell) }
-            })
-            .collect();
+        let parts: Vec<Part> = blocks.into_iter().map(|(cell, block)| Part { cell, block, leaf: registry.def(block).has_tag("leaves") }).collect();
         if parts.is_empty() {
             return;
         }
+        let cells: Vec<IVec3> = parts.iter().map(|part| part.cell).collect();
+        let mut columns: Vec<ColumnPos> = Vec::new();
+        for &cell in &cells {
+            let column = ColumnPos::of_block(cell);
+            if !columns.contains(&column) {
+                columns.push(column);
+            }
+        }
+        // Copies by reference: the world may change while the tree is meshed.
+        let around: Vec<_> = columns.iter().filter_map(|&column| Some((column, world.neighborhood(column)?))).collect();
+        let (done, meshed) = crossbeam_channel::bounded(1);
+        let blocks = registry.clone();
+        crate::world::mesh_soon(move || {
+            let _ = done.send(TreeMesh::new(&blocks, &around, &cells));
+        });
         let logs = parts.iter().filter(|p| !p.leaf).count();
-        // Lit as the ground it falls to is: one light for all of it.
+        // What flies off it is lit as the ground it falls to is.
         let light = light_at(world, (fall.hinge + fall.way() * 2.0 + Vec3::Y * 0.5).floor().as_ivec3());
-        self.falling.push(Timber { fall, at: now, parts, logs, light: [light[0].max(8), light[1]], creaked: false, landed: false, owed: 0.0, shadow: None });
+        self.felled += 1;
+        self.falling.push(Timber {
+            id: self.felled,
+            fall,
+            at: now,
+            stage: Stage::Meshed(meshed),
+            parts,
+            columns,
+            mesh: default(),
+            logs,
+            light: [light[0].max(8), light[1]],
+            creaked: false,
+            landed: false,
+            owed: 0.0,
+        });
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn show(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
     time: Res<Time>,
     player: Res<LocalPlayer>,
-    world: Res<ClientWorld>,
+    mut world: ResMut<ClientWorld>,
     pieces: Option<Res<TexturePieces>>,
     mut timbers: ResMut<Timbers>,
-    mut models: ResMut<ItemModels>,
+    mut shown: ResMut<FallingTrees>,
     mut particles: ResMut<Particles>,
     mut kick: ResMut<crate::fight_fx::CameraKick>,
     mut heard: MessageWriter<Event>,
@@ -163,15 +163,41 @@ fn show(
     mut dice: Local<Dice>,
 ) {
     if timbers.falling.is_empty() {
+        if !shown.0.is_empty() {
+            shown.0.clear();
+        }
         return;
     }
     let (now, dt, eye) = (time.elapsed_secs(), time.delta_secs(), player.eye());
     let amount = particles.amount;
-    let mut drawn = Vec::new();
+    shown.0.clear();
     let mut down = 0;
-    timbers.falling.sort_by(|a, b| a.fall.hinge.distance_squared(eye).total_cmp(&b.fall.hinge.distance_squared(eye)));
     timbers.falling.retain_mut(|tree| {
-        let t = now - tree.at;
+        let late = now - tree.at > READY_WITHIN;
+        if let Stage::Meshed(meshed) = &tree.stage {
+            match meshed.try_recv() {
+                Ok(mesh) => tree.mesh = Arc::new(mesh),
+                Err(_) if late => {}
+                Err(_) => return true,
+            }
+            tree.stage = Stage::Standing;
+            for part in &tree.parts {
+                // Unless something else has come there since.
+                if world.block(part.cell) == Some(part.block) {
+                    world.set_block(part.cell, BlockId::AIR);
+                }
+            }
+        }
+        if let Stage::Standing = tree.stage {
+            if !late && tree.columns.iter().any(|&column| world.meshing(column)) {
+                shown.0.push(tree.drawn(0.0));
+                return true;
+            }
+            tree.stage = Stage::Going(now);
+        }
+        let Stage::Going(since) = tree.stage else { return true };
+        let world = &*world;
+        let t = now - since;
         let (fall, light) = (tree.fall, tree.light);
         let near = fall.hinge.distance(eye);
         let base = fall.hinge + fall.way() * (tree.logs as f32 * 0.3).min(6.0);
@@ -183,7 +209,7 @@ fn show(
             let Some(pieces) = pieces.as_deref() else { return };
             let at = fall.place(part.cell, t).0 + dice.spread() * 0.45;
             let speed = speed + dice.spread() * 1.5;
-            let mut chip = piece(&world, pieces, dice, at.floor().as_ivec3(), world.registry.info(part.block), Face::PosZ, light, at, speed, size);
+            let mut chip = piece(world, pieces, dice, at.floor().as_ivec3(), world.registry.info(part.block), Face::PosZ, light, at, speed, size);
             chip.life = life;
             particles.spawn(&chip);
         };
@@ -239,7 +265,7 @@ fn show(
                 }
             }
         }
-        if t >= fall.seconds + LIE {
+        if now - tree.at >= fall.seconds + LIE && tree.landed {
             // Apart, where it lies: chips of each log and the last of its leaves.
             for part in &tree.parts {
                 for _ in 0..if part.leaf { 2 } else { 9 } {
@@ -248,62 +274,73 @@ fn show(
                     }
                 }
             }
-            if let Some(shadow) = tree.shadow {
-                commands.entity(shadow).despawn();
-            }
             return false;
         }
         if near < DRAWN_WITHIN {
-            let stands = tree.stands(t);
-            match tree.shadow {
-                Some(shadow) => {
-                    commands.entity(shadow).insert(stands);
-                }
-                None => {
-                    let look = StandardMaterial { unlit: true, cull_mode: None, ..default() };
-                    let shadow = (Mesh3d(meshes.add(tree.outside())), MeshMaterial3d(materials.add(look)), stands, RenderLayers::layer(SHADOW_ONLY));
-                    tree.shadow = Some(commands.spawn(shadow).id());
-                }
-            }
-        }
-        if near < DRAWN_WITHIN && drawn.len() + tree.parts.len() <= MOST {
-            drawn.extend(tree.parts.iter().map(|part| {
-                let (center, turn) = fall.place(part.cell, t);
-                ItemModel { center, phase: 0.0, offset: Vec3::ZERO, size: 1.0, shape: Shape::Cube, layers: part.layers, tinted: part.tinted, tint: part.tint, light: tree.light, held: None, posed: Some(turn.to_scaled_axis()) }
-            }));
+            shown.0.push(tree.drawn(t));
         }
         true
     });
     timbers.down += down;
-    // Before the drops, whose furthest are what the renderer leaves out if it must.
-    drawn.append(&mut models.0);
-    models.0 = drawn;
 }
 
 #[cfg(test)]
 mod tests {
-    use bevy::mesh::VertexAttributeValues;
+    use voxmar_engine::world::Column;
 
     use super::*;
 
-    /// What casts the shadow lies where the blocks are drawn, all the way down, and is the
-    /// tree's outside alone.
+    fn world() -> ClientWorld {
+        let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
+        let mut world = ClientWorld::new(content.blocks, 2, crate::render::terrain::Terrain::detached());
+        for column in (-1..=1).flat_map(|x| (-1..=1).map(move |z| ColumnPos::new(x, z))) {
+            world.insert_column(column, Arc::new(Column::default()));
+        }
+        world
+    }
+
+    /// The body is the tree as the terrain meshes it: with nothing round it, face for face and
+    /// card for card, in the same light.
     #[test]
-    fn the_shadow_goes_over_with_the_tree() {
+    fn a_felled_tree_is_meshed_as_it_stood() {
+        let mut world = world();
+        let (log, leaf) = (world.registry.expect("base:oak_log"), world.registry.expect("base:oak_leaves"));
+        let mut cells = Vec::new();
+        for y in 60..67 {
+            cells.push((IVec3::new(6, y, 6), log));
+        }
+        for (x, y, z) in (4..=8).flat_map(|x| (64..68).flat_map(move |y| (4..=8).map(move |z| (x, y, z)))) {
+            if (x, z) != (6, 6) || y > 66 {
+                cells.push((IVec3::new(x, y, z), leaf));
+            }
+        }
+        for &(at, block) in &cells {
+            world.set_block(at, block);
+        }
+        let column = ColumnPos::new(0, 0);
+        let around = world.neighborhood(column).unwrap();
+        let region = voxmar_engine::light::LitRegion::compute(&world.registry, &around);
+        let stood = voxmar_engine::mesh::mesh_chunk(&world.registry, &region, &around[4], 2, 1);
+        let only: Vec<IVec3> = cells.iter().map(|&(at, _)| at).collect();
+        let body = TreeMesh::new(&world.registry, &[(column, around)], &only);
+        // (Its layer from 64 up; the trunk's foot is in the one under it.)
+        assert_eq!(body.of(column.chunk(2)), Some([&stood.opaque, &stood.cutout, &stood.inner, &stood.fringe]));
+        assert!(!stood.fringe.is_empty() && !stood.inner.is_empty());
+        assert!(body.of(column.chunk(1)).is_some_and(|foot| !foot[0].is_empty()));
+    }
+
+    /// Its middle goes where the fall says every block does.
+    #[test]
+    fn it_is_drawn_where_the_fall_has_it() {
         let fall = Fall { hinge: Vec3::new(4.5, 70.0, -2.5), heading: 0.7, rest: 1.5, seconds: 1.6 };
-        let cells = [IVec3::new(4, 70, -3), IVec3::new(4, 71, -3)];
-        let part = |cell: IVec3, covered: Face| Part { cell, block: BlockId::AIR, layers: [0; 6], tinted: 0, tint: [0; 3], leaf: false, open: 63 & !(1 << covered as u8) };
-        let parts = vec![part(cells[0], Face::PosY), part(cells[1], Face::NegY)];
-        let tree = Timber { fall, at: 0.0, parts, logs: 2, light: [15, 0], creaked: false, landed: false, owed: 0.0, shadow: None };
-        let mesh = tree.outside();
-        let Some(VertexAttributeValues::Float32x3(corners)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("no corners") };
-        assert_eq!(corners.len(), 10 * 4);
+        let cells = [IVec3::new(4, 70, -3), IVec3::new(4, 75, -2)];
+        let parts = cells.map(|cell| Part { cell, block: BlockId::AIR, leaf: false }).into();
+        let tree = Timber { id: 1, fall, at: 0.0, stage: Stage::Standing, parts, columns: Vec::new(), mesh: default(), logs: 2, light: [15, 0], creaked: false, landed: false, owed: 0.0 };
         for t in [0.0, 0.5, 1.2, 1.6, 2.0] {
-            let at = tree.stands(t);
-            for (i, corner) in corners.iter().enumerate() {
-                let (middle, turn) = fall.place(cells[i / 20], t);
-                let from = turn.inverse() * (at.transform_point(Vec3::from(*corner)) - middle);
-                assert!((from.abs() - 0.5).abs().max_element() < 1e-3, "{t}: corner {i} is {from} from its block's middle");
+            let drawn = tree.drawn(t);
+            for cell in cells {
+                let at = drawn.moved + drawn.turn * (cell.as_vec3() + 0.5 - drawn.hinge);
+                assert!(at.distance(fall.place(cell, t).0) < 1e-3, "{t}");
             }
         }
     }

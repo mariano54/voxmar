@@ -23,7 +23,7 @@
 #else
 #import bevy_pbr::mesh_view_bindings::{view, globals, fog}
 #import voxmar::clouds::{value_noise, value_noise3}
-#import voxmar::lighting::{NORMALS, shade, shade_normal, apply_fog, sun_direction, sun_color, sun_shadow, grass_patch, weathered, wet_sheen, self_glow, light_curve}
+#import voxmar::lighting::{NORMALS, FACE_SHADE, shade, shade_normal, apply_fog, sun_direction, sun_color, sun_shadow, grass_patch, weathered, wet_sheen, self_glow, light_curve}
 #ifdef TRANSLUCENT
 #import voxmar::water_surface::shade_water
 #endif
@@ -71,7 +71,39 @@ const VARIED: u32 = 16u;
 // gently up to here, and turns colours white past it.
 const GLOW_PEAK: f32 = 1.15;
 #endif
+#ifdef FALLING
+// A felled tree going over (terrain/falling.rs): its blocks meshed as they stood, in one chunk
+// a draw. Everything about their look comes of where they stood (`world_position`), so it is
+// the look they had; they are placed, lit and shaded by the sun where the fall has them (`shown`).
+struct Falling {
+    // As an entry of `chunk_origins`.
+    origin: vec4<i32>,
+    // How the tree is turned, a quaternion, about `hinge`, which has come to `moved`.
+    turn: vec4<f32>,
+    hinge: vec4<f32>,
+    moved: vec4<f32>,
+};
+@group(3) @binding(0) var<uniform> falling: Falling;
+
+fn turned(v: vec3<f32>) -> vec3<f32> {
+    let t = 2.0 * cross(falling.turn.xyz, v);
+    return v + falling.turn.w * t + cross(falling.turn.xyz, t);
+}
+
+fn shown(world: vec3<f32>) -> vec3<f32> {
+    return falling.moved.xyz + turned(world - falling.hinge.xyz);
+}
+#else
 @group(3) @binding(0) var<storage, read> vertex_chunks: array<u32>;
+
+fn turned(v: vec3<f32>) -> vec3<f32> {
+    return v;
+}
+
+fn shown(world: vec3<f32>) -> vec3<f32> {
+    return world;
+}
+#endif
 
 const TINT_NONE: u32 = 0u;
 const TINT_GRASS: u32 = 1u;
@@ -576,7 +608,11 @@ fn card_mask(uv: vec2<f32>, seed: u32, footprint: f32) -> bool {
 // World position, with leaves fluttering and plants bending in the wind. Shared by every
 // pass so depth matches.
 fn chunk_of(in: Vertex) -> vec4<i32> {
+#ifdef FALLING
+    return falling.origin;
+#else
     return chunk_origins[vertex_chunks[in.index >> 6u]];
+#endif
 }
 
 fn world_position(in: Vertex) -> vec3<f32> {
@@ -661,7 +697,7 @@ struct VertexOutput {
 @vertex
 fn vertex(in: Vertex) -> VertexOutput {
     var out: VertexOutput;
-    out.position = view.clip_from_world * vec4(world_position(in), 1.0);
+    out.position = view.clip_from_world * vec4(shown(world_position(in)), 1.0);
 #ifdef UNCLIPPED_DEPTH_ORTHO_EMULATION
     out.unclipped_depth = out.position.z;
     out.position.z = min(out.position.z, 1.0);
@@ -746,7 +782,7 @@ fn vertex(in: Vertex) -> VertexOutput {
         let distance = length(out.world_position.xz - view.world_position.xz);
         out.world_position.y -= smoothstep(PLANT_FADE.x, PLANT_FADE.y, distance);
     }
-    out.clip_position = view.clip_from_world * vec4(out.world_position, 1.0);
+    out.clip_position = view.clip_from_world * vec4(shown(out.world_position), 1.0);
 #ifdef FRINGE
     let face = w0 >> CARD_FACE_SHIFT;
     out.uv = card.uv;
@@ -761,7 +797,7 @@ fn vertex(in: Vertex) -> VertexOutput {
     let covered = select(0u, 1u, raw_face < FACE_PLANT && (w0 & FLAG_INNER) != 0u);
 #else
     let face = face_of(w0);
-    out.clip_position = view.clip_from_world * vec4(out.world_position, 1.0);
+    out.clip_position = view.clip_from_world * vec4(shown(out.world_position), 1.0);
     out.uv = face_uv(local_position(w0), face);
 #ifdef TRANSLUCENT
     let leaf = 0u;
@@ -1065,7 +1101,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
 #endif
     // Plants look up their shadow just above their own cell: trees and terrain still shade
     // them, but the blades of a dense tuft do not darken each other.
-    var shadow_at = in.world_position;
+    let at = shown(in.world_position);
+    var shadow_at = at;
     if plant {
         shadow_at.y = floor(in.world_position.y - 0.001) + 1.1;
     }
@@ -1098,12 +1135,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
         let hue = 1.0 + tone * vec3(0.34, 0.12, -0.3);
         let ambient_shade = mix(0.7, 1.05, saturate(0.5 + 0.5 * clump.normal.y));
         let ao = in.light.x * mix(0.74, 1.0, clump.hollow);
-        color = shade_normal(surface.rgb * hue * mix(0.82, 1.1, clump.hollow), shadow_at, clump.normal, ambient_shade, in.light.y, in.light.z, ao, true, false);
+        color = shade_normal(surface.rgb * hue * mix(0.82, 1.1, clump.hollow), shadow_at, turned(clump.normal), ambient_shade, in.light.y, in.light.z, ao, true, false);
     } else {
+#ifdef FALLING
+        color = shade_normal(surface.rgb, shadow_at, turned(NORMALS[face]), FACE_SHADE[face], in.light.y, in.light.z, in.light.x, plant, !plant);
+#else
         color = shade(surface.rgb, shadow_at, face, in.light.y, in.light.z, in.light.x, plant, !plant);
+#endif
     }
 #ifndef TRANSLUCENT
-    color = wet_sheen(color, in.world_position, NORMALS[face], surface.a, in.light.y);
+    color = wet_sheen(color, at, turned(NORMALS[face]), surface.a, in.light.y);
 #endif
     // A window glows by the light of the room behind it (the light reaching its face has
     // come through it): warm panes in a lit home, standing out at night as a lantern does.
@@ -1147,7 +1188,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
     }
 #endif
 
-    return vec4(apply_fog(color, in.world_position), alpha);
+    return vec4(apply_fog(color, at), alpha);
 }
 
 #endif
