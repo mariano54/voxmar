@@ -11,7 +11,7 @@
         "andesite": ["#5b5f66", "#6a6e74", "#797d81", "#888b8d", "#97999a", "#a7a9a7"],
         "tuff": ["#4c4f4a", "#5a5d56", "#696b62", "#78796e", "#87877b", "#97968a"],
         "calcite": ["#b9bcb8", "#c8cbc6", "#d6d8d3", "#e1e3de", "#ebede8", "#f6f6f2"],
-        "deepslate": ["#2f3039", "#3a3b44", "#46474f", "#52535a", "#5f6066", "#6f6f74"],
+        "deepslate": ["#34353e", "#3d3e47", "#474850", "#515259", "#5b5c62", "#67676d"],
         "marble": ["#b4b3b0", "#c6c5c1", "#d5d4d0", "#e2e1dc", "#edece7", "#f8f7f3"],
         "marble_vein": ["#7c818c", "#979ba4", "#b3b6bc"],
         "limestone": ["#a1977e", "#b1a78d", "#c0b79c", "#cdc5aa", "#d9d2b8", "#e5dfc6"],
@@ -105,9 +105,10 @@
         (template: "stone", name: "travertine"),
     ],
     textures: {
-        "block/stone": (seed: 61, palettes: {"main": "stone"}, layers: [
+        // The rock seen most, so the quietest: torchlight makes much of little.
+        "block/stone": (seed: 61, palettes: {"main": ["#707177", "#7a7b7f", "#838487", "#8b8b8d", "#939291", "#9b9997"]}, layers: [
             Paint(palette: "main", base: 0.52, shade: [Noise(cells: (4, 8), octaves: 2, gain: 0.6, amount: 0.32)], clean: true),
-            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["llll.", ".dddd"], [".lll", "ddd."], ["lll", ".dd"], ["hl", "dd"], ["ddd"], ["ll", "dd"], ["kd"], ["d"]], count: 15, spacing: 3.2),
+            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["llll.", ".dddd"], [".lll", "ddd."], ["lll", ".dd"], ["ddd"], ["ll", "dd"], ["kd"], ["d"]], count: 12, spacing: 3.2),
         ]),
         "block/cobblestone": (seed: 120, base: "block/cobbled_andesite", palettes: {"main": "stone"}),
         "block/mossy_stone_bricks": (base: "block/stone_bricks", palettes: {"moss": "moss_overlay"}, layers: [

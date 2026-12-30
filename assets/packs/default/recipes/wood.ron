@@ -112,6 +112,8 @@
             "block/{name}_planks_4": (base: "block/{name}_planks", variant: 3),
             "block/{name}_leaves_2": (base: "block/{name}_leaves", variant: 1),
             "block/{name}_leaves_3": (base: "block/{name}_leaves", variant: 2),
+            "block/{name}_leaves_4": (base: "block/{name}_leaves", variant: 3),
+            "block/{name}_leaves_5": (base: "block/{name}_leaves", variant: 4),
             // As Better Leaves Lite bakes them (MIT; the technique, not its images): the
             // leaf tile 3×3 on a canvas twice its size, so the pattern runs on past every
             // edge, cut to a ragged round cluster whose middle is the tile itself.
