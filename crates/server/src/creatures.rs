@@ -94,6 +94,10 @@ const LIT_REACH: i32 = 5;
 /// Where a creature's stuck clock (`Live::stuck`, to 2 s) stands once a search finds no way
 /// to its goal.
 const NO_WAY_STUCK: f32 = 1.5;
+/// Going somewhere, a creature that gets no further from where it was than a block (or, slow,
+/// two fifths of the way it would have walked) in this many seconds is stuck
+/// (`Live::headway`), however it jostles about on the spot.
+const HEADWAY: f32 = 5.0;
 /// How soon after balking at a chase a second balk makes a creature give it up, in ticks.
 const BALK_WINDOW: u64 = 8 * TICKS_PER_SECOND as u64;
 /// How long after giving a chase up a creature that takes one up again gives it up at its
@@ -148,6 +152,10 @@ pub struct Live {
     pub companion: bool,
     /// Seconds without getting nearer its goal, to notice being stuck.
     pub stuck: f32,
+    /// Where it last got clear of (`HEADWAY`), going somewhere, and the tick it got there:
+    /// one jostling to and fro on a spot (at a ledge two high it finds no way up) gains a
+    /// little every tick but gets nowhere. Not saved.
+    pub headway: (Vec3, u64),
     /// The side it is going round something in its way to (`motion::steer`): 1 or -1, 0
     /// while its way is open.
     pub detour: f32,
@@ -415,14 +423,17 @@ impl Creatures {
     /// Which blocks a body meets as a whole block, by id: what stands in its way and is
     /// not walked up (stairs and a roof's courses, pieces with a floor across all of their
     /// cell), and every railing, whatever its shape (`RAILING_TAG`). A post, a panel, a
-    /// lattice window or a lean-to is whole: a quail or a mouse fits the gap beside a
+    /// lattice window or a lean-to is whole (a bed is not): a quail or a mouse fits the gap beside a
     /// fence's post, or a hedgehog the corner where two panels meet, and a pen keeps them
     /// in only as a whole wall.
     fn whole_blocks(&self, blocks: &voxmar_engine::block::BlockRegistry) -> &[bool] {
         self.whole.get_or_init(|| {
             let (in_way, railings) = (self.in_way_blocks(blocks), self.railing_blocks(blocks));
             let floored = |a: &voxmar_engine::physics::Aabb| a.min.y <= 1e-3 && a.min.x <= 1e-3 && a.min.z <= 1e-3 && a.max.x >= 1.0 - 1e-3 && a.max.z >= 1.0 - 1e-3;
-            blocks.ids().map(|b| railings[b.0 as usize] || in_way[b.0 as usize] && !blocks.collision(b).iter().any(floored)).collect()
+            // A bed is lain on: its mattress walked up onto between its ends, as one sleeping
+            // in it does (`Server::own_bed`).
+            let bed = |b: voxmar_engine::block::BlockId| blocks.def(b).has_tag("bed");
+            blocks.ids().map(|b| railings[b.0 as usize] || in_way[b.0 as usize] && !bed(b) && !blocks.collision(b).iter().any(floored)).collect()
         })
     }
 
@@ -1388,7 +1399,17 @@ impl Server {
                 creature.mind.held_off = decision.target.zip(decision.goal);
             }
         }
-        if over || wanted != Vec3::ZERO && (!gained || detour != 0.0) {
+        // Getting nowhere for `HEADWAY` seconds, however it jostles on the spot.
+        let going = !held && charging.is_none() && wanted != Vec3::ZERO;
+        let headway = (drive.speed * HEADWAY * 0.4).min(1.0);
+        if !going || body.position.distance(creature.headway.0) > headway {
+            creature.headway = (body.position, self.tick);
+        }
+        let nowhere = going && self.tick >= creature.headway.1 + (HEADWAY * TICKS_PER_SECOND as f32) as u64;
+        if nowhere {
+            creature.stuck = creature.stuck.max(2.0);
+        }
+        if over || nowhere || wanted != Vec3::ZERO && (!gained || detour != 0.0) {
             creature.stuck += if gained && !over { dt * 0.5 } else { dt };
             if creature.stuck > 2.0 {
                 // Stuck short of food on the ground (a fence, a wall between): it leaves food
@@ -1402,6 +1423,7 @@ impl Server {
                 creature.decision.goal = None;
                 creature.mind.goal = None;
                 creature.stuck = 0.0;
+                creature.headway = (body.position, self.tick);
                 // Balked twice running in a chase (a player behind a fence it has no way
                 // through, or round a box it cannot get into): it gives the chase up and
                 // goes home rather than hang there. Back at it within a minute, it gives up
@@ -1679,11 +1701,13 @@ impl Server {
     }
 
     /// Whether creature `id` has not noticed `player` (by the one sight rule, `brain::think`)
-    /// nor been hurt by them lately: asleep, looking away, or stalked from behind. A boss
-    /// is never caught unaware.
+    /// nor been hurt by them lately: asleep, looking away, or stalked from behind. One that
+    /// has not yet thought (`Live::rolls`, just come about) has not looked about, so it is
+    /// not caught unaware either: who it has noticed is known only once it has. A boss is
+    /// never caught unaware.
     pub(crate) fn unaware_of(&self, id: u32, player: PlayerId) -> bool {
         self.creatures.live.get(&id).is_some_and(|c| {
-            !self.content.creatures.get(c.species).def.boss && !c.mind.noticed.iter().any(|n| n.0 == player) && !c.mind.recalls(brain::Memory::HurtBy(player))
+            !self.content.creatures.get(c.species).def.boss && c.rolls > 0 && !c.mind.noticed.iter().any(|n| n.0 == player) && !c.mind.recalls(brain::Memory::HurtBy(player))
         })
     }
 
@@ -1940,6 +1964,7 @@ impl Server {
             wanderer: false,
             companion: false,
             stuck: 0.0,
+            headway: (Vec3::ZERO, 0),
             detour: 0.0,
             way: Vec::new(),
             way_from: None,
@@ -4053,6 +4078,33 @@ mod way_tests {
         assert!(most > 1.5, "a boxed-in rabbit's stuck clock never ran (most {most:.2})");
     }
 
+    /// One that gains a little every tick but gets nowhere (jostling at a ledge two high it
+    /// finds no way up) gives its goal up after `HEADWAY` seconds, as one that is stopped does.
+    #[test]
+    fn a_creature_jostling_on_one_spot_gives_up_its_goal() {
+        let mut server = crate::test_server();
+        let c = pen(&mut server, 14);
+        let at = c.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+        let id = put(&mut server, "base:field_mouse", at, Vec3::X);
+        let (mut goal, mut since, mut longest, mut goals) = (None, 0, 0, 0);
+        for t in 0..90 * TICKS_PER_SECOND as u64 {
+            server.tick += 1;
+            server.think_and_move();
+            let mouse = server.creatures.live.get_mut(&id).unwrap();
+            // Set back to its spot, whatever headway it made: it moved, so it gained.
+            mouse.body.position = at;
+            if mouse.mind.goal != goal {
+                (goal, since) = (mouse.mind.goal, t);
+                goals += usize::from(goal.is_some());
+            } else if goal.is_some() && mouse.mind.pause <= 0.0 {
+                longest = longest.max(t - since);
+            }
+        }
+        assert!(goals > 3, "it wandered nowhere: {goals} goals");
+        let most = ((HEADWAY + 3.0) * TICKS_PER_SECOND as f32) as u64;
+        assert!(longest <= most, "it went for one goal {} s without getting anywhere", longest / TICKS_PER_SECOND as u64);
+    }
+
     /// The pen's x > 0 half sunk `depth` blocks, with water to its rim when `wet`.
     fn ledge(server: &mut Server, c: IVec3, depth: i32, wet: bool) {
         let (stone, water) = (server.content.blocks.expect("base:stone"), server.content.blocks.expect("base:water"));
@@ -5418,7 +5470,7 @@ mod fight_tests {
                 fight.hops += 1;
             }
             rising = up;
-            if std::env::var("VOXMAR_TRACE").is_ok_and(|v| v == name) && t % 5 == 0 {
+            if std::env::var("VOXMAR_TRACE").is_ok_and(|v| v == name) && t % 20 == 0 {
                 println!("t {t:>4} at {:.2} goal {:?} speed {:.2} doing {} stuck {:.2} detour {} way {} wall {}", body.position - c.as_vec3(), creature.decision.goal.map(|g| g - c.as_vec3()), creature.decision.speed, creature.mind.doing.map_or("-", |i| server.content.creatures.get(creature.species).modules[i].0.name()), creature.stuck, creature.detour, creature.way.len(), body.against_wall);
             }
             let flat = body.position.with_y(0.0).distance(stand.with_y(0.0));
@@ -6278,7 +6330,7 @@ mod fight_tests {
     /// smallest creatures: a quail has no room in the 0.3125 beside the post, nor a hedgehog
     /// in the corner of two panels, and every piece in a body's way that is not walked up
     /// (one with no floor across its cell, as stairs and roofs have) meets a body as a
-    /// whole block. Before: a body met only a piece's own boxes, so a kept quail walked
+    /// whole block, but for a bed, which is lain on. Before: a body met only a piece's own boxes, so a kept quail walked
     /// out of a pen beside a post.
     #[test]
     fn small_creatures_find_no_gap_beside_a_post_or_in_a_panel_corner() {
@@ -6300,7 +6352,8 @@ mod fight_tests {
         let (in_way, whole) = (server.creatures.in_way_blocks(blocks), server.creatures.whole_blocks(blocks));
         for b in blocks.ids() {
             let walked_up = blocks.collision(b).iter().any(|a| a.min.y <= 1e-3 && a.min.x <= 1e-3 && a.min.z <= 1e-3 && a.max.x >= 1.0 - 1e-3 && a.max.z >= 1.0 - 1e-3);
-            assert_eq!(whole[b.0 as usize], in_way[b.0 as usize] && !walked_up, "{}", blocks.def(b).name);
+            let lain_on = blocks.def(b).has_tag("bed");
+            assert_eq!(whole[b.0 as usize], in_way[b.0 as usize] && !walked_up && !lain_on, "{}", blocks.def(b).name);
         }
         assert!(!whole[blocks.expect("base:oak_stairs_east").0 as usize], "stairs are walked up, not a wall");
     }
@@ -6653,8 +6706,9 @@ mod fight_tests {
     /// Puts `item` in the player's hand.
     /// A blow on a creature that has not noticed the striker (`Server::unaware_of`) cannot
     /// miss: a bare fist on a bear lands every time while the bear has not seen them, and
-    /// often misses once it has. Facing away from a player out of its close, it stays
-    /// unaware; facing them, it notices them and is no longer. A boss never is.
+    /// often misses once it has. One that has not yet thought is not caught unaware. Facing
+    /// away from a player out of its close, it stays unaware; facing them, it notices them
+    /// and is no longer. A boss never is.
     #[test]
     fn a_blow_on_one_unaware_cannot_miss() {
         let mut server = crate::test_server();
@@ -6664,6 +6718,9 @@ mod fight_tests {
         let bear = put(&mut server, "base:brown_bear", c.as_vec3() + Vec3::new(-2.5, 0.0, 0.5), Vec3::NEG_X);
         let fist = server.content.combat.wielded(None, |_| 1);
         let plain = voxmar_engine::combat::Stroke::of(voxmar_engine::combat::Blow::Plain, 1.0, false, false, false, false, &server.content.combat.feel);
+        // Just come about, it has not looked about yet: not caught unaware.
+        assert!(!server.unaware_of(bear, player), "a bear that never thought was caught unaware");
+        server.creatures.live.get_mut(&bear).unwrap().rolls = 1;
         // Fifty blows each, the bear's mind set afresh before each: unaware, or having seen them.
         let blows = |server: &mut Server, seen: bool| {
             (0..50)

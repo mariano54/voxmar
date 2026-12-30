@@ -328,7 +328,9 @@ impl Server {
             Place::At(x, y, z) => Vec3::new(axis(&x, from.x, true)?, axis(&y, from.y, false)?, axis(&z, from.z, true)?),
             Place::Ground(x, z) => {
                 let (x, z) = (axis(&x, from.x, true)?, axis(&z, from.z, true)?);
-                Vec3::new(x, self.ground_height(Vec2::new(x, z)) as f32, z)
+                // Refused below: there is no land that far to look for the ground of.
+                let height = if x.abs().max(z.abs()) > MAX_COORDINATE { 0 } else { self.ground_height(Vec2::new(x, z)) };
+                Vec3::new(x, height as f32, z)
             }
         };
         if position.x.abs().max(position.z.abs()) > MAX_COORDINATE || !(-64.0..WORLD_HEIGHT as f32 + 512.0).contains(&position.y) {
@@ -1169,11 +1171,11 @@ impl Server {
             let error = || Words::key("command.error.not_a_block_coordinate").with("word", word.as_str());
             at[axis] = match word.strip_prefix('~') {
                 Some("") => feet[axis],
-                Some(offset) => feet[axis] + offset.parse::<i32>().map_err(|_| error())?,
+                Some(offset) => feet[axis].saturating_add(offset.parse::<i32>().map_err(|_| error())?),
                 None => word.parse::<i32>().map_err(|_| error())?,
             };
         }
-        if at.x.abs().max(at.z.abs()) as f32 > MAX_COORDINATE {
+        if at.x.unsigned_abs().max(at.z.unsigned_abs()) as f32 > MAX_COORDINATE {
             return Err(Words::key("command.error.too_far").with("place", format!("{} {} {}", at.x, at.y, at.z)));
         }
         Ok(at)

@@ -111,6 +111,9 @@
             Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["llll.", ".dddd"], [".lll", "ddd."], ["lll", ".dd"], ["ddd"], ["ll", "dd"], ["kd"], ["d"]], count: 12, spacing: 3.2),
         ]),
         "block/cobblestone": (seed: 120, base: "block/cobbled_andesite", palettes: {"main": "stone"}),
+        // A mullioned window's stone bricks: the wall's own drawing under a name of its own,
+        // since a window glows by the light through it and the wall must not.
+        "block/stone_window": (base: "block/stone_bricks"),
         "block/mossy_stone_bricks": (base: "block/stone_bricks", palettes: {"moss": "moss_overlay"}, layers: [
             Scatter(legend: {'h': "moss:3", 'l': "moss:2", 'm': "moss:1", 'd': "moss:0", 's': "-1"}, sprites: [
                 [".hll..", "hlmlm.", "lmmdmm", "mdsdsd", ".s.s.s"], [".hl.", "lmml", "mmdm", "d.sd"], ["hl.", "lmm", ".ds"], ["lm.", "mdm", "s.d"], ["lm", "ds"], ["m.", "sd"],

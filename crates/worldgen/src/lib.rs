@@ -42,6 +42,7 @@ mod rng;
 mod rocks;
 mod router;
 mod lairs;
+mod same;
 mod settlements;
 mod shapes;
 mod stage;
@@ -79,6 +80,7 @@ pub use settlements::{Building as SettlementBuilding, Facing as SettlementFacing
 
 use fastnoise_lite::{FastNoiseLite, FractalType};
 
+use crate::same::Same;
 use crate::biome::{GRADIENT_STEP, Pick, Point};
 use crate::climate::{ClimateGrid, Regional};
 use crate::ecology::Ecology;
@@ -879,7 +881,7 @@ pub(crate) fn steepness(height: impl Fn(i32, i32) -> i32) -> f32 {
         dx += height(2, k) - height(-2, k);
         dz += height(k, 2) - height(k, -2);
     }
-    (dx as f32 / 12.0).hypot(dz as f32 / 12.0)
+    (dx as f32 / 12.0).same_hypot(dz as f32 / 12.0)
 }
 
 /// The ground with rivers and lakes, as trails see it: crags are left at their preliminary
@@ -1593,13 +1595,13 @@ mod tests {
         // above the top or clear of the ground and any water there, looking at the top.
         let view = |name: &str, x: i32, z: i32, top: f32, back: f32, direction: f32, raise: f32| {
             let target = voxmar_engine::glam::Vec3::new(x as f32, top, z as f32);
-            let (cx, cz) = ((x as f32 + back * direction.cos()) as i32, (z as f32 + back * direction.sin()) as i32);
+            let (cx, cz) = ((x as f32 + back * direction.same_cos()) as i32, (z as f32 + back * direction.same_sin()) as i32);
             let geo = world.geo(cx, cz);
             let eye = geo.height as f32 + 1.0 + 1.62;
             let camera_y = (top + raise).max(geo.height.max(geo.water) as f32 + 6.0);
             let d = target - voxmar_engine::glam::Vec3::new(cx as f32, camera_y, cz as f32);
-            let yaw = (-d.x).atan2(-d.z).to_degrees();
-            let pitch = d.y.atan2(d.x.hypot(d.z)).to_degrees();
+            let yaw = (-d.x).same_atan2(-d.z).to_degrees();
+            let pitch = d.y.same_atan2(d.x.same_hypot(d.z)).to_degrees();
             println!("{name} at {x},{top:.0},{z}: --command \"/tp {cx} {cz}\" --pose 0,{:.0},0,{yaw:.0},{pitch:.0}", camera_y - eye);
         };
         // From the dry lowland `distance` off that sees most of a mountain, low over it.
@@ -1607,7 +1609,7 @@ mod tests {
             let lowland = (0..16)
                 .map(|k| k as f32 * std::f32::consts::TAU / 16.0)
                 .filter_map(|a| {
-                    let (cx, cz) = ((x as f32 + distance * a.cos()) as i32, (z as f32 + distance * a.sin()) as i32);
+                    let (cx, cz) = ((x as f32 + distance * a.same_cos()) as i32, (z as f32 + distance * a.same_sin()) as i32);
                     let geo = world.geo(cx, cz);
                     (!geo.submerged() && geo.height > SEA_LEVEL).then_some((geo.height, a))
                 })
@@ -1655,8 +1657,8 @@ mod tests {
             let mut camera = target + voxmar_engine::glam::Vec3::new(back, back * 0.6, back);
             camera.y = camera.y.max(world.height(camera.x as i32, camera.z as i32) as f32 + 5.0);
             let d = target - camera;
-            let yaw = (-d.x).atan2(-d.z).to_degrees();
-            let pitch = d.y.atan2(d.x.hypot(d.z)).to_degrees();
+            let yaw = (-d.x).same_atan2(-d.z).to_degrees();
+            let pitch = d.y.same_atan2(d.x.same_hypot(d.z)).to_degrees();
             let o = camera - eye;
             println!("{} at {at}: --pose {:.0},{:.0},{:.0},{yaw:.0},{pitch:.0}", sight.name(), o.x, o.y, o.z);
         }
@@ -3288,7 +3290,7 @@ mod tests {
                     match shore {
                         Some((at, sea)) => {
                             let dir = (sea - at).as_vec2().normalize_or_zero();
-                            let yaw = (-dir.x).atan2(-dir.y).to_degrees();
+                            let yaw = (-dir.x).same_atan2(-dir.y).to_degrees();
                             println!("{name} at {},{}: --command \"/tp {} {}\" --pose 0,0.3,0,{yaw:.0},-8  above: --pose 0,14,0,{yaw:.0},-14", at.x, at.y, at.x, at.y);
                         }
                         None => println!("{name}: not found"),
@@ -3457,8 +3459,8 @@ mod tests {
             let crown = if n > 0.0 { sum / n } else { base.as_vec3() + Vec3::new(0.5, 6.0, 0.5) };
             let look = |from: Vec3, to: Vec3| {
                 let d = to - from;
-                let yaw = (-d.x).atan2(-d.z).to_degrees();
-                let pitch = d.y.atan2(Vec3::new(d.x, 0.0, d.z).length()).to_degrees();
+                let yaw = (-d.x).same_atan2(-d.z).to_degrees();
+                let pitch = d.y.same_atan2(Vec3::new(d.x, 0.0, d.z).length()).to_degrees();
                 (yaw, pitch)
             };
             // A standing eye at x, z, with what the player's eye is at after `/tp x z`.
@@ -3476,7 +3478,7 @@ mod tests {
             let blocked = |from: Vec3, to: Vec3| (1..40).filter(|&i| !open(block((from + (to - from) * (i as f32 / 40.0)).floor().as_ivec3()))).count();
             let headings: Vec<IVec2> = (0..16).map(|i| {
                 let a = i as f32 / 16.0 * std::f32::consts::TAU;
-                IVec2::new((a.cos() * 18.0).round() as i32, (a.sin() * 18.0).round() as i32)
+                IVec2::new((a.same_cos() * 18.0).round() as i32, (a.same_sin() * 18.0).round() as i32)
             }).collect();
             // Under the crown: two blocks out from the trunk, looking up into it.
             let under = [IVec2::new(2, 1), IVec2::new(-2, 1), IVec2::new(1, -2), IVec2::new(-1, 2)]
@@ -4011,7 +4013,7 @@ mod tests {
             let mut rng = rng::Rng::new(seed, 0x1e7e1, 0, 0);
             for _ in 0..1500 {
                 let (angle, distance) = (rng.unit() * std::f32::consts::TAU, 10_000.0 + 10_000.0 * rng.unit());
-                let (x, z) = ((angle.cos() * distance) as i32, (angle.sin() * distance) as i32);
+                let (x, z) = ((angle.same_cos() * distance) as i32, (angle.same_sin() * distance) as i32);
                 let ((leaned, dry), (plain, _)) = (picked_level(&world, x, z, false), picked_level(&world, x, z, true));
                 if !dry {
                     continue;
@@ -4069,7 +4071,7 @@ mod tests {
                 for _ in 0..4000 {
                     let angle = rng.unit() * std::f32::consts::TAU;
                     let distance = (inner * inner + (outer * outer - inner * inner) * rng.unit()).sqrt();
-                    let (x, z) = ((angle.cos() * distance) as i32, (angle.sin() * distance) as i32);
+                    let (x, z) = ((angle.same_cos() * distance) as i32, (angle.same_sin() * distance) as i32);
                     for plain in [false, true] {
                         let (level, dry) = picked_level(&world, x, z, plain);
                         if dry {
@@ -4262,13 +4264,13 @@ mod tests {
                 let (spot, from) = (0..16)
                     .filter_map(|i| {
                         let a = i as f32 / 16.0 * std::f32::consts::TAU;
-                        let p = IVec3::new(base.x + (a.cos() * 12.0).round() as i32, 0, base.z + (a.sin() * 12.0).round() as i32);
+                        let p = IVec3::new(base.x + (a.same_cos() * 12.0).round() as i32, 0, base.z + (a.same_sin() * 12.0).round() as i32);
                         eye(p.x, p.z).map(|e| (p, e + Vec3::Y * 2.0))
                     })
                     .min_by_key(|(_, e)| blocked(*e, crown))?;
                 let player = eye(spot.x, spot.z)?;
                 let d = crown - from;
-                let (yaw, pitch) = ((-d.x).atan2(-d.z).to_degrees(), d.y.atan2(Vec3::new(d.x, 0.0, d.z).length()).to_degrees());
+                let (yaw, pitch) = ((-d.x).same_atan2(-d.z).to_degrees(), d.y.same_atan2(Vec3::new(d.x, 0.0, d.z).length()).to_degrees());
                 let (o, feet) = (from - player, player - Vec3::Y * 1.62);
                 Some(format!("trunk {base} ({own} own leaves): --command \"/tp {} {} {}\" --pose {:.1},{:.1},{:.1},{:.0},{:.0}", feet.x, feet.y, feet.z, o.x, o.y, o.z, yaw, pitch))
             });
@@ -4416,13 +4418,13 @@ mod tests {
                             let (mut view, mut yaw) = (0, 0.0f32);
                             for d in 0..8 {
                                 let a = d as f32 * std::f32::consts::FRAC_PI_4;
-                                let dir = voxmar_engine::glam::Vec2::new(a.cos(), a.sin());
+                                let dir = voxmar_engine::glam::Vec2::new(a.same_cos(), a.same_sin());
                                 let length = (1..32).take_while(|&k| {
                                     let step = (dir * k as f32).round().as_ivec2();
                                     air(camera + IVec3::new(step.x, 0, step.y))
                                 }).count() as i32;
                                 if length > view {
-                                    (view, yaw) = (length, (-dir.x).atan2(-dir.y).to_degrees());
+                                    (view, yaw) = (length, (-dir.x).same_atan2(-dir.y).to_degrees());
                                 }
                             }
                             let around = || (-8..=8).flat_map(|dz| (-6..=6).flat_map(move |dy| (-8..=8).map(move |dx| IVec3::new(dx, dy, dz))));
@@ -4466,7 +4468,7 @@ mod tests {
                         println!("  ({} bones bare)", bare.len());
                         let camera = p + d * view(&(p, d)) as i32;
                         let look = (p - camera).as_vec3();
-                        let yaw = (-look.x).atan2(-look.z).to_degrees();
+                        let yaw = (-look.x).same_atan2(-look.z).to_degrees();
                         let e = camera.as_vec3() + 0.5 - eye;
                         println!("  fossil laid bare at {p}: --pose {:.1},{:.1},{:.1},{yaw:.0},-20", e.x, e.y, e.z);
                     }
