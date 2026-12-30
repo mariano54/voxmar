@@ -584,7 +584,9 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
     commands.spawn((row, GlobalZIndex(1), BannerRow, Visibility::Hidden)).with_children(|row| {
         row.spawn((plate, BannerPlate, BackgroundGradient::default())).with_children(|plate| {
             let line = |lines: &mut ChildSpawnerCommands, line: BannerText, size: f32, color: Color| {
-                lines.spawn((Node { max_width: Val::Px(if line == BannerText::Opens { 176.0 } else { 220.0 } * PX), ..default() }, shadowed(font, "", size, color), TextLayout::default().with_justify(Justify::Center), line));
+                // What a level opens may run long: it lies on a band of its own (`draw`).
+                let room = UiRect::axes(Val::Px(if line == BannerText::Opens { 26.0 * PX } else { 0.0 }), Val::Px(PX));
+                lines.spawn((Node { max_width: Val::Px(240.0 * PX), padding: room, ..default() }, BackgroundGradient::default(), shadowed(font, "", size, color), TextLayout::default().with_justify(Justify::Center), line));
             };
             let rays = Piece::Rays.size();
             let mark = Node { width: Val::Px(rays.x), height: Val::Px(rays.y * 0.62), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() };
@@ -685,7 +687,7 @@ fn draw(
     (mut rays, mut name, mut lines_beside, mut portrait, mut gifts, mut art, mut commands): (
         Query<(&mut ImageNode, &mut UiTransform, &ChildOf), (With<BannerRays>, Without<BannerIcon>, Without<BannerPlate>)>,
         Query<&mut ImageNode, (With<BannerName>, Without<BannerIcon>, Without<BannerRays>)>,
-        Query<(&BannerLine, &mut BackgroundGradient), Without<BannerPlate>>,
+        Query<(&BannerLine, &mut BackgroundGradient), (Without<BannerPlate>, Without<BannerText>)>,
         Query<(&mut Portrait, &mut ImageNode, &mut Node), (With<BannerPortrait>, Without<BannerIcon>, Without<BannerRays>, Without<BannerName>, Without<BannerText>)>,
         Query<(Entity, &mut Node), (With<BannerGifts>, Without<BannerIcon>, Without<BannerPortrait>, Without<BannerText>)>,
         Query<&mut ImageNode, (With<BannerArt>, Without<BannerIcon>, Without<BannerRays>, Without<BannerName>, Without<BannerPortrait>)>,
@@ -693,9 +695,8 @@ fn draw(
     ),
     mut marks: Query<&mut Node, (Without<BannerIcon>, Without<BannerText>, Without<BannerPortrait>, Without<BannerGifts>)>,
     mut icon: Query<(&mut ImageNode, &mut Node), (With<BannerIcon>, Without<BannerPlate>)>,
-    mut lines: Query<(&BannerText, &mut Text, &mut TextColor, &mut TextShadow, &mut Node), Without<BannerIcon>>,
-    // The moment drawn, and whether it has the long line of what a level opens.
-    mut drawn: Local<Option<(Moment, bool)>>,
+    mut lines: Query<(&BannerText, &mut Text, &mut TextColor, &mut TextShadow, &mut Node, &mut BackgroundGradient), (Without<BannerIcon>, Without<BannerPlate>)>,
+    mut drawn: Local<Option<Moment>>,
 ) {
     let Ok(mut visibility) = row.single_mut() else { return };
     let now = time.elapsed_secs();
@@ -709,20 +710,18 @@ fn draw(
     let banner = &celebrations.look(moment).banner;
     let since = now - at;
     let (alpha, scale) = banner_at(banner, since);
-    let new = drawn.as_ref().is_none_or(|(was, _)| was != moment);
-    let (texts, image) = if new || locale.is_changed() { words(moment, &celebrations, &locale, &launch, images.as_deref(), &settings.claim_key.name(&locale)) } else { Default::default() };
+    let new = drawn.as_ref() != Some(moment);
     if new {
-        *drawn = Some((moment.clone(), !texts[3].is_empty()));
+        *drawn = Some(moment.clone());
     }
-    let long = drawn.as_ref().is_some_and(|(_, long)| *long);
+    let (texts, image) = if new || locale.is_changed() { words(moment, &celebrations, &locale, &launch, images.as_deref(), &settings.claim_key.name(&locale)) } else { Default::default() };
     if let Ok((mut transform, mut shade)) = plate.single_mut() {
         // A dusk behind it, so its words read over a bright sky.
         let dusk = Color::srgb(0.02, 0.03, 0.08);
         *shade = BackgroundGradient::from(RadialGradient::new(
             UiPosition::CENTER,
-            // As wide as its words.
-            if long { RadialGradientShape::Ellipse(Val::Percent(50.0), Val::Percent(54.0)) } else { RadialGradientShape::ClosestSide },
-            vec![ColorStop::percent(dusk.with_alpha(0.80 * alpha), 0.0), ColorStop::percent(dusk.with_alpha(0.70 * alpha), 62.0), ColorStop::percent(dusk.with_alpha(0.0), 100.0)],
+            RadialGradientShape::ClosestSide,
+            vec![ColorStop::percent(dusk.with_alpha(0.80 * alpha), 0.0), ColorStop::percent(dusk.with_alpha(0.62 * alpha), 60.0), ColorStop::percent(dusk.with_alpha(0.0), 100.0)],
         ));
         transform.scale = Vec2::splat(if settings.reduce_motion { 1.0 } else { scale });
     }
@@ -793,7 +792,12 @@ fn draw(
         }
         icon.color = Color::WHITE.with_alpha(alpha);
     }
-    for (line, mut text, mut color, mut shadow, mut node) in &mut lines {
+    for (line, mut text, mut color, mut shadow, mut node, mut band) in &mut lines {
+        if *line == BannerText::Opens {
+            // Dusk along the words, gone at either end.
+            let dusk = |share: f32| Color::srgb(0.02, 0.03, 0.08).with_alpha(share * alpha);
+            *band = BackgroundGradient::from(LinearGradient::to_right(vec![ColorStop::percent(dusk(0.0), 0.0), ColorStop::percent(dusk(0.66), 18.0), ColorStop::percent(dusk(0.66), 82.0), ColorStop::percent(dusk(0.0), 100.0)]));
+        }
         if new || locale.is_changed() {
             let words = &texts[*line as usize];
             node.display = if words.is_empty() { Display::None } else { Display::Flex };
@@ -886,8 +890,15 @@ mod tests {
         assert_eq!(stage.next(looks.quest.hold - 0.01, true, &looks), None);
         assert_eq!(stage.next(looks.quest.hold, true, &looks), Some(&Moment::Level(SkillId(2), 5)));
         assert_eq!(stage.next(100.0, true, &looks), None);
+        // The level showing, told again (or lower), does not come round a second time.
+        stage.ask(Moment::Level(SkillId(2), 5));
+        stage.ask(Moment::Level(SkillId(2), 4));
+        assert!(stage.waiting.is_empty());
+        stage.ask(Moment::Level(SkillId(2), 6));
+        assert_eq!(stage.waiting, [Moment::Level(SkillId(2), 6)]);
         // Something come upon in a fight waits for its end, and lets what is not held pass.
         let met = Moment::Found { page: Page::Monsters, name: "base:shambler".into(), title: "Shambler".into() };
+        stage.waiting.clear();
         stage.ask(met.clone());
         assert_eq!(stage.next(200.0, false, &looks), None);
         stage.ask(Moment::Level(SkillId(2), 7));
@@ -897,12 +908,6 @@ mod tests {
         stage.give_way(300.5, &looks);
         let banner = &looks.discovery.banner;
         assert!(stage.showing.as_ref().is_some_and(|(_, at)| (300.5 - at - (banner.seconds - banner.fade)).abs() < 1e-3));
-        // The level showing, told again (or lower), does not come round a second time.
-        stage.ask(Moment::Level(SkillId(2), 5));
-        stage.ask(Moment::Level(SkillId(2), 4));
-        assert!(stage.waiting.is_empty());
-        stage.ask(Moment::Level(SkillId(2), 6));
-        assert_eq!(stage.waiting, [Moment::Level(SkillId(2), 6)]);
     }
 
     /// Leaving the game takes a showing banner down and forgets what waited.

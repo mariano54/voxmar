@@ -100,11 +100,16 @@ pub struct Findable {
 
 /// A biome's name, or what the lands with a tag are called, in the player's language.
 pub(crate) fn biome_words(locale: &Locale, name: &str) -> String {
-    let (key, id) = match name.strip_prefix("tag:") {
-        Some(tag) => (format!("habitat.{tag}"), tag),
-        None => (def_key("biome", name), name),
-    };
-    locale.get_or(&key, &title_from_id(id)).to_owned()
+    locale.get_or(&biome_key(name), &title_from_id(name.strip_prefix("tag:").unwrap_or(name))).to_owned()
+}
+
+/// Where a language names a biome (the base game's, if it does not say whose) or a tag.
+fn biome_key(name: &str) -> String {
+    match name.strip_prefix("tag:") {
+        Some(tag) => format!("habitat.{tag}"),
+        None if name.contains(':') => def_key("biome", name),
+        None => format!("biome.base.{name}"),
+    }
 }
 
 /// Where a creature lives: the biome its habitat likes best, if it has one.
@@ -481,7 +486,7 @@ mod tests {
             let locale = Locale::load(&assets.join("content"), code);
             for (_, species) in content.creatures.iter() {
                 for (biome, _) in &species.def.habitat.biomes {
-                    let key = biome.strip_prefix("tag:").map_or_else(|| def_key("biome", biome), |tag| format!("habitat.{tag}"));
+                    let key = biome_key(biome);
                     assert!(locale.find(&key).is_some(), "{code}: no {key}, where {} lives", species.def.name);
                 }
             }
