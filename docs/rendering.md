@@ -1157,8 +1157,8 @@ Lamplight from the lamp, caves, lightning, storms and snow came to nothing measu
 without them; a forest 3.12 against 3.12). Lightning's and the caves' terms, two small sums on
 every pixel, had cost 0.05 ms until one branch passed both by. Judge such changes by the GPU's
 own timestamps (`VOXMAR_GPU_FRAMES=file.csv`), not by a capture's frames a second: on a machine
-that is also building, the same view went from 6 to 20 ms between frames while the GPU worked for
-2 of them, the render thread waiting for a processor.
+that is also building, the same view went from 6 to 20 ms between frames as the load rose, while
+the GPU worked for 2 of them: the rest passed in the render graph on the CPU.
 
 ## Night, dawn and dusk
 
