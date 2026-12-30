@@ -28,6 +28,7 @@ mod guests;
 mod hearth;
 mod journal;
 mod lairs;
+mod laps;
 mod machines;
 mod quests;
 mod blaze;
@@ -755,6 +756,8 @@ pub(crate) struct Server {
     config: ServerConfig,
     /// Whether its players' land is missing, as it last said (taken back with the server).
     land_missing: voxmar_engine::jobs::LandMissing,
+    /// What a slow tick was doing, for the log.
+    laps: laps::Laps,
     meta: WorldMeta,
     /// The last save generation begun, whether or not it counted: none is begun twice, so
     /// files a failed save left can never pass for a later one's.
@@ -974,6 +977,7 @@ impl Server {
         let finds = Arc::new(finds::Finds::load(&content.files, &content).expect("checked by load_content"));
         let mut server = Self {
             config,
+            laps: Default::default(),
             land_missing: Default::default(),
             tick,
             day: meta.day.unwrap_or(tick) as f64,
@@ -1144,8 +1148,10 @@ impl Server {
             // In lockstep, the tick its player allows, read before its messages: what the
             // player sent before allowing it is then handled before the tick.
             let allowed = self.leash.as_ref().map(|leash| leash.allowed.load(Ordering::Acquire));
+            self.laps.begin();
             self.accept_connections();
             self.receive_generated();
+            self.laps.mark("land arriving");
             // Timed actions due by now complete after the messages that came before now,
             // which may have cancelled them.
             let now = Instant::now();
@@ -1154,6 +1160,7 @@ impl Server {
             while let Ok(line) = self.console.try_recv() {
                 self.console(&line);
             }
+            self.laps.mark("messages");
             let now = Instant::now();
             let held = allowed.is_some_and(|allowed| ticks.load(Ordering::Relaxed) >= allowed);
             if held {
@@ -1164,6 +1171,9 @@ impl Server {
             }
             if now >= next_tick {
                 self.tick();
+                if let Some(slow) = self.laps.end() {
+                    tracing::info!("{slow}");
+                }
                 // Released after the tick's messages are sent: whoever reads this count
                 // finds them waiting (`ServerHandle::ticks`).
                 ticks.fetch_add(1, Ordering::Release);
@@ -1333,16 +1343,23 @@ impl Server {
         self.regrow();
         self.tick_felled();
         self.look_around();
+        self.laps.mark("finds and fires");
         self.check_quests();
+        self.laps.mark("quests");
         self.tick_items();
+        self.laps.mark("items");
         self.tick_creatures();
         self.tick_fights();
         self.ping_players();
         self.tick_prayers();
+        self.laps.mark("fights");
         self.flow();
+        self.laps.mark("water");
         self.blaze();
+        self.laps.mark("blazes");
         self.watch_stores();
         self.replicate_owned_traits();
+        self.laps.mark("stores");
         // Loading again around any player whose land is missing (one just come, or gone
         // beyond their view): every worker streams until it has come (voxmar_engine::jobs).
         let missing = self.players.values().any(|p| p.joined && self.land_missing_around(p.position));
@@ -1353,6 +1370,7 @@ impl Server {
         }
         self.unload_columns();
         self.broadcast_players();
+        self.laps.mark("streaming");
         if self.tick.is_multiple_of(TICKS_PER_SECOND as u64) {
             self.broadcast(self.time_message());
             for id in self.players.iter().filter(|(_, p)| !p.kindled).map(|(&id, _)| id).collect::<Vec<_>>() {
@@ -1360,10 +1378,12 @@ impl Server {
             }
             self.send_fires();
         }
+        self.laps.mark("news of the world");
         if self.tick.is_multiple_of(SAVE_INTERVAL) {
             self.save();
         }
         self.save_leavers();
+        self.laps.mark("saving");
         if self.tick.is_multiple_of(60 * TICKS_PER_SECOND as u64) {
             self.forget_old_kits();
         }

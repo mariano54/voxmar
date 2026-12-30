@@ -771,9 +771,13 @@ impl Server {
             }
             self.despawn_far();
         }
+        self.laps.mark("spawning creatures");
         self.tick_villagers();
+        self.laps.mark("villagers");
         self.tick_wandering();
+        self.laps.mark("wanderers");
         self.think_and_move();
+        self.laps.mark("creatures");
         self.note_lured();
         self.tick_husbandry();
         self.drop_fallen_loot();
@@ -781,6 +785,7 @@ impl Server {
             self.place_unplaced();
         }
         self.replicate_creatures();
+        self.laps.mark("herds and telling of creatures");
     }
 
     /// Notes where each player has stayed, for tolerance, and forgets the asks of those who left.
