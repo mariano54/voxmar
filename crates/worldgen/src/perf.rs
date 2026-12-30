@@ -320,7 +320,7 @@ const GOLDEN: [(u64, [(i32, i32); 8]); 6] = [
 ];
 
 /// The hash of `GOLDEN`'s columns per seed, as generation makes them now.
-const EXPECTED: [u64; 6] = [0x6fe0c486f705eed6, 0x07e39c2961008711, 0xf315e242d3aba9c3, 0xefd2a5f5d8aa5492, 0xe1e02ed3215f490e, 0xee605fccb7cebada];
+const EXPECTED: [u64; 6] = [0x6fe0c486f705eed6, 0x07e39c2961008711, 0xf315e242d3aba9c3, 0x122ab8840270cd6a, 0xe1e02ed3215f490e, 0xee605fccb7cebada];
 
 /// Generation's output stays exactly as it was: performance work must not change a block.
 /// When a change to the output is deliberate (new terrain, a biome's colours), replace

@@ -20,6 +20,7 @@ use std::sync::Arc;
 use fastnoise_lite::FastNoiseLite;
 use voxmar_engine::glam::{IVec2, Vec2};
 
+use crate::same::Same;
 use super::cache::Weigh;
 use super::drainage::Lake;
 use crate::geology::smoothstep;
@@ -665,7 +666,7 @@ pub fn carve(style: &Style, regions: &[Option<Arc<Channels>>], x: i32, z: i32, b
 /// The current at a point of an edge, `n` of its half width from the middle and `t`
 /// along it.
 fn current(edge: &Edge, along: Vec2, n: f32, t: f32) -> Current {
-    let angle = along.y.atan2(along.x).rem_euclid(std::f32::consts::TAU);
+    let angle = along.y.same_atan2(along.x).rem_euclid(std::f32::consts::TAU);
     let direction = ((angle / std::f32::consts::TAU * 16.0).round() as u8) % 16;
     let falling = edge.fall >= 0.0 && (t - edge.fall).abs() < 0.08;
     let speed: u8 = if falling || edge.slope > 0.3 {

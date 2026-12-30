@@ -5147,6 +5147,7 @@ version = "0.1.0"
 dependencies = [
  "fastnoise-lite",
  "libc",
+ "libm",
  "rayon",
  "ron",
  "rustc-hash 2.1.3",

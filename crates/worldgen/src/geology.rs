@@ -30,6 +30,7 @@ use fastnoise_lite::{FastNoiseLite, FractalType, NoiseType};
 use rustc_hash::FxHashMap;
 use voxmar_engine::glam::IVec2;
 
+use crate::same::Same;
 use crate::climate::{self, Base, Climate, Regional};
 use crate::router::{LANES, Lanes, NoClimate, Program, Router};
 use crate::content::WorldContent;
@@ -734,7 +735,7 @@ impl<'a> GeoGrid<'a> {
 
 /// Eases heights above the sea that pass `knee` towards `knee + room`.
 fn ease(above: f32, (knee, room): (f32, f32)) -> f32 {
-    if above > knee { knee + room * ((above - knee) / room).tanh() } else { above }
+    if above > knee { knee + room * ((above - knee) / room).same_tanh() } else { above }
 }
 
 impl crate::router::Inputs for Geology {
@@ -924,7 +925,7 @@ mod tests {
                 .filter_map(|i| {
                     let (x, z) = ((i % 141) as f32 * 131.0, (i / 141) as f32 * 131.0);
                     let v = n.get_noise_2d(x, z);
-                    (v.abs() < 0.03).then(|| (n.get_noise_2d(x + 1.0, z) - v).hypot(n.get_noise_2d(x, z + 1.0) - v))
+                    (v.abs() < 0.03).then(|| (n.get_noise_2d(x + 1.0, z) - v).same_hypot(n.get_noise_2d(x, z + 1.0) - v))
                 })
                 .collect();
             slopes.sort_by(f32::total_cmp);
