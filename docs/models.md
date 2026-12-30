@@ -9,8 +9,8 @@ at a time.
 | Where | What |
 | --- | --- |
 | `tools/models/species/<name>.py` | One animal: its shape, how its skin is painted, its palette. `make()` returns a `Model`. |
-| `tools/models/family/` | What kin share: skeleton, body, clips. `canine` (wolves, foxes), `ursine` (bears), `hoofed` (deer, boar, cattle, sheep, horses), `leporine` (rabbits, hares). `hide.py` paints short coats. |
-| `tools/models/kit/` | The kit: `rig` (skeletons, a pose's channels, legs solved to their feet), `geom` (lofts, limbs, tufts), `parts` (eyes, ears, paws, hooves, horns), `skin` (charts, brushes), `anim` (tracks, gaits), `actions` (what every four-legged animal does), `export` (Blender, then the file packed). |
+| `tools/models/family/` | What kin share: skeleton, body, clips. `canine` (wolves, foxes), `ursine` (bears), `hoofed` (deer, boar, cattle, sheep, horses), `leporine` (rabbits, hares), `feline` (cats), `rodent` (mice, squirrels, beavers, hedgehogs), `sprawl` (lizards, crocodiles, tortoises), `frog`, `bird` and `songbird`, `winged` (bats, moths), `arachnid` (crawlers, the Rootmother's legs), `sixfoot` (beetles, crabs). `hide.py` paints short coats. |
+| `tools/models/kit/` | The kit: `rig` (skeletons, a pose's channels, legs solved to their feet), `geom` (lofts, limbs, tufts), `free` (skeletons that are no four-legged beast's), `parts` (eyes, ears, paws, hooves, horns), `skin` (charts, brushes), `anim` (tracks, gaits), `actions` (what every four-legged animal does), `export` (Blender, then the file packed). |
 | `engine/src/creature/rig.rs`, `pose.rs`, `coat.rs` | Reads a `.glb` into plain data; poses it; paints its skin in an individual's coat. No Bevy types. |
 | `client/src/creature_rig.rs`, `creature_anim.rs` | The meshes, materials and skins; which clips play and how they mix. |
 | `creature_rig.wgsl`, `creature_light.wgsl` | Flat faces, lit by the sun with its shadows, the sky and block light as the ground is. |
@@ -44,7 +44,7 @@ voxmar --capture fight.png --studio wolf:warn+attack+hit+death --view 120,-8,6 -
   (Blender's file is Z up, facing +Y; the exporter turns it.) Model an animal at the size of
   its box in `creatures.ron`; genes scale it. `body.rig_scale` draws a shared model larger or
   smaller.
-- **Triangles.** 800 to 1,300, 2,200 the most (a test). Flat faces are the style: put an
+- **Triangles.** 400 to 1,300, 2,200 the most, 2,600 for the Rootmother (a test). Flat faces are the style: put an
   edge where the form turns.
 - **Texels.** 32 a block, as Voxmar HD's blocks. Charts are laid straight on along each axis
   and snapped to one grid (`kit.skin.Skin`), so rows of pixels run on from part to part. An
@@ -53,7 +53,11 @@ voxmar --capture fight.png --studio wolf:warn+attack+hit+death --view 120,-8,6 -
 - **Bones.** `root`, `pelvis`, `spine1`, `spine2`, `chest`, `neck1`…, `head`, `jaw`, `lids`,
   `ear_l`, `ear_r`, `tail1`…; a leg is `fl_`, `fr_`, `hl_` or `hr_` with `scapula` (fore
   only), `upper`, `lower`, `foot` (hock or wrist to the toe joint), `toe`. The game finds the
-  neck, spine, tail and ears by these names. `lids` grows to close the eyes.
+  neck, spine, tail and ears by these names. `lids` grows to close the eyes. A `FreeRig` has
+  whatever bones it needs besides, each with its own channels (`wing1_l.roll`), and any even
+  number of legs, or none.
+- **Glow.** A slot's `glow` (0 to 1) shines by itself in the dark and blooms: an eye, a
+  crystal, a wisp's heart. It lies in the skin's alpha.
 - **Colours.** Slots `of: 0`, `1`, `2` are the species' `colours` in `creatures.ron`, times
   a `tint`; `rgb` slots (eyes, nose, teeth) never change. A gene's `Colour` changes what is
   drawn in it, a `Plain` coat keeps `plain` of each tint, and a gene's markings (dorsal,
@@ -61,7 +65,7 @@ voxmar --capture fight.png --studio wolf:warn+attack+hit+death --view 120,-8,6 -
 
 ## Clips
 
-Loops unless said. A model needs `idle` and `walk`, and a clip with a `strike` if it attacks;
+Loops unless said. A model needs `idle` and `walk` (or `fly`), and a clip with a `strike` if it attacks;
 the rest are used if they are there.
 
 | Clip | When |
@@ -70,12 +74,14 @@ the rest are used if they are there.
 | `look`, `sniff`, `shake`, `paw`, `stretch` (once) | Now and then, standing about. |
 | `howl` (once) | As it calls to its kind. |
 | `walk`, `trot`, `gallop` | By pace: it changes gait midway (geometrically) between their own paces, `stride / seconds`. |
+| `fly`, `glide`, `land` | In the air (style `Flier` or `Drifter`, which need `fly`): beating, wings still, coming down. A bird that only walks flutters in `fly` down a drop. |
 | `stalk` | Creeping (`Pose::Crouched`). |
 | `turn_l`, `turn_r` | Turning on the spot; `turn` is the radians a cycle goes round. |
 | `eat`, `sleep`, `alert`, `warn` | `Pose::Grazing`, `Resting`, `Alert`, `Warning`. |
 | `bite`, `gore`, `claw`, `ram`, `cast`, or a boss move's name (once) | A blow: by the move, else by its style (stab: bite, gore; slash: claw; crush: ram, gore; magic: cast). |
 | `flinch_l`, `flinch_r` (once, `additive`) | Struck, on that side; laid over whatever it does. |
 | `stagger` | Staggered. |
+| `rear`, `wake` (once) | A boss between its phases; and the first time it is seen to rise. |
 | `death_l`, `death_r` (once) | Killed, falling to that side; `landed` is when it meets the ground, which comes at the species' `death.fall`. |
 
 What the file says of each clip (`asset.extras.voxmar.clips`; `meta` in the scripts):
@@ -125,15 +131,33 @@ its head to its quarry (`creatures::drift`). A hit-stop holds all of it.
   up to the player; so a model is drawn back until its front is clear of the eye
   (`creatures::stand_off`), or a bite would come from behind the camera. It is hidden only
   when the eye is truly inside its skin (`rig::contains`).
+- **Slopes.** A body on four feet or more pitches and rolls with the ground under its fore
+  and hind feet and its sides (`creatures::lie_on`, at most 0.52 rad), and each foot then
+  goes up or down to the ground beneath it (`Animator::find_ground`).
+- **Far off.** Its bones move every frame within 18 blocks and less often beyond, by how large
+  a step shows (`creatures::animated_every`); one out of sight every eighth. Its
+  shadow goes past 44 blocks.
 - **Young** have no antlers or horns that only some have, and a head a fifth larger.
 
 ## What wears one
 
-Wolf, scarred wolf, hound, fox, arctic fox, fennec, lynx, snow leopard, badger (`canine`);
-brown bear (`ursine`); red deer, white stag, frost stag, reindeer, gazelle, mouflon, mountain
-goat, aurochs, bison, wild horse, camel, capybara, wild boar, wild sow, bristleback, Old Tusk
-(`hoofed`); rabbit, hare, moonhare (`leporine`). The cats are the canine family with other
-proportions: they want a family of their own (a longer, looser back, a pounce).
+Every creature but the people (below; the shambler and the hollow warden go with them):
+
+| Family | Species |
+| --- | --- |
+| `canine` | wolf, scarred wolf, hound, fox, arctic fox, fennec, badger |
+| `feline` | lynx, snow leopard |
+| `ursine` | brown bear |
+| `hoofed` | red deer, white stag, frost stag, reindeer, gazelle, mouflon, mountain goat, aurochs, bison, wild horse, camel, capybara, wild boar, wild sow, bristleback, Old Tusk |
+| `leporine`, `rodent` | rabbit, hare, moonhare; field mouse, red squirrel, beaver, hedgehog |
+| `bird` | junglefowl, quail, pheasant, mallard, grey heron, macaw, sunwing |
+| `songbird` | goldfinch, song thrush, crossbill, snow bunting, desert lark, parakeet, wagtail, swallow |
+| `sprawl`, `frog` | ember salamander, sand lizard, crocodile, tortoise; common frog, toad |
+| `arachnid`, `sixfoot` | cave crawler, brood crawler, Rootmother; crystal beetle, shore crab |
+| by themselves | cave bat, glimmer moth, wisp, sporeling, lumen snail, garden snail |
+
+A bird's wings are made twice, folded on its flank and open, and each clip shrinks one of
+them away, so neither has to be a compromise.
 
 ## People
 

@@ -19,6 +19,7 @@
             body: (
                 size: (0.22, 0.24),
                 model: Biped(body: (0.15, 0.13, 0.2), head: (0.1, 0.1, 0.1), legs: 0.05, wings: (0.03, 0.18), beak: (0.035, 0.03, 0.045), tail: (0.05, 0.02, 0.1), tilt: 10.0, tail_lift: 8.0),
+                rig: "goldfinch",
                 colours: [(186, 150, 96), (236, 226, 202), (226, 206, 170)],
                 skin: (fur: 0.03, belly: 0.5, markings: [Mask(colour: (204, 44, 38)), Spots(colour: (246, 206, 40), size: 0.03, density: 0.35)]),
             ),
@@ -38,6 +39,7 @@
             body: (
                 size: (0.24, 0.26),
                 model: Biped(body: (0.17, 0.15, 0.23), head: (0.11, 0.11, 0.11), legs: 0.06, wings: (0.03, 0.2), beak: (0.035, 0.03, 0.05), tail: (0.06, 0.02, 0.12), tilt: 12.0, tail_lift: 6.0),
+                rig: "song_thrush",
                 colours: [(124, 94, 62), (234, 216, 178), (84, 70, 56)],
                 skin: (fur: 0.04, belly: 0.55, markings: [Spots(colour: (76, 54, 38), size: 0.022, density: 0.55)]),
             ),
@@ -58,6 +60,7 @@
             body: (
                 size: (0.22, 0.24),
                 model: Biped(body: (0.16, 0.14, 0.2), head: (0.11, 0.1, 0.1), legs: 0.05, wings: (0.03, 0.18), beak: (0.04, 0.04, 0.05), tail: (0.05, 0.02, 0.09), tilt: 10.0, tail_lift: 4.0),
+                rig: "crossbill",
                 colours: [(178, 70, 52), (196, 108, 82), (70, 58, 50)],
                 skin: (fur: 0.04, belly: 0.35, markings: [Saddle(colour: (92, 62, 54))]),
             ),
@@ -79,6 +82,7 @@
             body: (
                 size: (0.22, 0.24),
                 model: Biped(body: (0.16, 0.14, 0.21), head: (0.1, 0.1, 0.1), legs: 0.05, wings: (0.03, 0.19), beak: (0.03, 0.03, 0.04), tail: (0.05, 0.02, 0.09), tilt: 8.0, tail_lift: 6.0),
+                rig: "snow_bunting",
                 colours: [(238, 236, 230), (246, 244, 240), (196, 160, 70)],
                 skin: (fur: 0.03, belly: 0.4, markings: [Saddle(colour: (44, 40, 38))]),
             ),
@@ -98,6 +102,7 @@
             body: (
                 size: (0.22, 0.26),
                 model: Biped(body: (0.16, 0.14, 0.21), head: (0.1, 0.1, 0.1), legs: 0.06, wings: (0.03, 0.19), beak: (0.03, 0.03, 0.05), tail: (0.05, 0.02, 0.09), tilt: 8.0, tail_lift: 4.0, crest: (0.02, 0.04, 0.05)),
+                rig: "desert_lark",
                 colours: [(206, 176, 128), (232, 214, 176), (120, 98, 76)],
                 skin: (fur: 0.05, belly: 0.4, markings: [Mask(colour: (156, 126, 92))]),
             ),
@@ -118,6 +123,7 @@
             body: (
                 size: (0.24, 0.28),
                 model: Biped(body: (0.16, 0.15, 0.21), head: (0.11, 0.11, 0.11), legs: 0.05, wings: (0.03, 0.2), beak: (0.05, 0.05, 0.04), tail: (0.05, 0.02, 0.22), tilt: 20.0, tail_lift: -10.0),
+                rig: "parakeet",
                 colours: [(88, 186, 70), (168, 218, 92), (214, 58, 40)],
                 skin: (iris: (240, 220, 140), fur: 0.03, belly: 0.4, markings: [Collar(colour: (34, 34, 36), width: 0.015)]),
             ),
@@ -138,6 +144,7 @@
             body: (
                 size: (0.22, 0.24),
                 model: Biped(body: (0.14, 0.13, 0.2), head: (0.1, 0.1, 0.1), legs: 0.06, wings: (0.03, 0.17), beak: (0.03, 0.025, 0.05), tail: (0.04, 0.02, 0.18), tilt: 4.0, tail_lift: 10.0),
+                rig: "wagtail",
                 colours: [(134, 138, 144), (242, 242, 238), (40, 40, 42)],
                 skin: (fur: 0.03, belly: 0.5, markings: [Collar(colour: (36, 36, 38), width: 0.04), Mask(colour: (238, 238, 234))]),
             ),
@@ -158,6 +165,7 @@
             body: (
                 size: (0.22, 0.22),
                 model: Biped(body: (0.14, 0.12, 0.21), head: (0.1, 0.09, 0.1), legs: 0.03, wings: (0.03, 0.24), beak: (0.03, 0.02, 0.03), tail: (0.06, 0.015, 0.16), tilt: 4.0, tail_lift: 4.0),
+                rig: "swallow",
                 colours: [(38, 50, 98), (238, 226, 210), (36, 34, 34)],
                 skin: (fur: 0.02, belly: 0.45, markings: [Mask(colour: (186, 66, 46))]),
             ),

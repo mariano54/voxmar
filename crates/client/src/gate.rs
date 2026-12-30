@@ -19986,7 +19986,8 @@ fn settlements(world: &mut World, gate: &mut Gate, now: f32, _in_phase: f32) {
         // The greeting asked for its voice's own greeting clips (silently: asked, not heard).
         4 => {
             let asked: Vec<_> = world.resource::<crate::creature_sounds::Heard>().barks.iter().cloned().collect();
-            if asked.is_empty() && gate.server_in_phase() < SETTLEMENT_BARK {
+            // Neighbours talking on the square hum too: it is the greeting that is waited for.
+            if !asked.iter().any(|b| b.1 == crate::creature_sounds::Kind::Greet) && gate.server_in_phase() < SETTLEMENT_BARK {
                 return;
             }
             let greeted = settlement_greeted(world, &asked);
