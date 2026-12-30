@@ -638,7 +638,8 @@
             body: (
                 size: (0.7, 0.6),
                 model: Quadruped(body: (0.5, 0.42, 0.78), head: (0.32, 0.3, 0.38), legs: 0.2, ears: (0.07, 0.06), ear_lean: 20.0, snout: (0.26, 0.2, 0.1)),
-                colours: [(150, 104, 66), (166, 120, 80), (70, 52, 40)],
+                rig: "capybara",
+                colours: [(156, 110, 70), (180, 138, 96), (74, 54, 42)],
                 skin: (fur: 0.15, belly: 0.2, feet: (70, 52, 40)),
             ),
             genes: [
@@ -1225,7 +1226,8 @@
             body: (
                 size: (0.9, 1.8),
                 model: Quadruped(body: (0.6, 0.66, 1.2), head: (0.26, 0.26, 0.46), legs: 0.85, ears: (0.06, 0.08), ear_lean: 60.0, neck: (0.5, 30.0), snout: (0.18, 0.18, 0.14), hump: 0.5, tail: (0.06, 0.06, 0.36), tail_droop: 75.0),
-                colours: [(196, 158, 108), (214, 184, 140), (90, 70, 50)],
+                rig: "camel",
+                colours: [(200, 160, 108), (220, 190, 144), (92, 70, 50)],
                 skin: (fur: 0.12, belly: 0.2, feet: (120, 96, 70), markings: [Muzzle(colour: (150, 116, 80))]),
             ),
             genes: [(name: "milk", kind: Number(mean: 1.0, spread: 0.08, range: (0.6, 2.2), effect: Yield)), (name: "size", kind: Number(mean: 1.0, spread: 0.05, range: (0.85, 1.2), effect: Scale))],
