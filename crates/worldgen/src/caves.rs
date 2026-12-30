@@ -43,6 +43,7 @@ use fastnoise_lite::{DomainWarpType, FastNoiseLite, FractalType};
 use voxmar_engine::coords::CHUNK_SIZE;
 use voxmar_engine::glam::{IVec3, Vec2, Vec3};
 
+use crate::same::Same;
 use crate::SEA_LEVEL;
 use crate::dials::WorldDials;
 use crate::features;
@@ -144,7 +145,7 @@ impl CaveStyle {
         // Each kind varies by up to 1.7× either way, the world features some (see
         // `crate::rarity`), and one kind is scarce.
         let featured = dials.featured.multipliers("cave", &Self::KINDS);
-        let mut kinds: [f32; 8] = std::array::from_fn(|i| 2f32.powf(1.5 * (rng.unit() - 0.5)) * featured[i].min(Self::MOST_FEATURED));
+        let mut kinds: [f32; 8] = std::array::from_fn(|i| 2f32.same_powf(1.5 * (rng.unit() - 0.5)) * featured[i].min(Self::MOST_FEATURED));
         kinds[rng.below(8) as usize] *= 0.4;
         let [tunnels, caverns, giants, noodles, labyrinths, ravines, sinkholes, flooding] = kinds;
         Self {
@@ -313,7 +314,7 @@ impl Caves {
                         self.labyrinth[0].get_noise_3d(x, y * LABYRINTH_SCALE_Y, z)
                     } else {
                         let wobble = 4.0 * self.labyrinth[1].get_noise_3d(x, y, z);
-                        ((p.y as f32 + wobble) * std::f32::consts::PI / LABYRINTH_FLOOR).sin()
+                        ((p.y as f32 + wobble) * std::f32::consts::PI / LABYRINTH_FLOOR).same_sin()
                     }
                 })
             })
@@ -436,7 +437,7 @@ impl Caves {
                 let here = at;
                 turn = (turn * 0.92 + (rng.unit() - 0.5) * 0.05).clamp(-0.07, 0.07);
                 heading += turn;
-                at += Vec2::from_angle(heading) * RAVINE_STEP;
+                at += crate::same::from_angle(heading) * RAVINE_STEP;
                 here
             })
             .collect();
@@ -630,11 +631,11 @@ impl Ravine {
             .map(|i| {
                 let t = i as f32 / (n - 1) as f32;
                 // Narrow and shallow at both ends, wavering in width along the way.
-                let ends = (std::f32::consts::PI * t).sin();
+                let ends = (std::f32::consts::PI * t).same_sin();
                 let s = t * length;
-                let waver = 1.0 + 0.25 * (s / 37.0 + path.phases[0]).sin() + 0.15 * (s / 13.0 + path.phases[1]).sin();
-                let half_width = 0.5 * path.width * ends.powf(0.6) * waver;
-                let depth = path.depth * (0.3 + 0.7 * ends.powf(0.5));
+                let waver = 1.0 + 0.25 * (s / 37.0 + path.phases[0]).same_sin() + 0.15 * (s / 13.0 + path.phases[1]).same_sin();
+                let half_width = 0.5 * path.width * ends.same_powf(0.6) * waver;
+                let depth = path.depth * (0.3 + 0.7 * ends.same_powf(0.5));
                 let top = low(i) - path.cover;
                 let floor = top - depth;
                 RavinePoint { at: path.points[i], floor: floor.max((LAVA_LEVEL + 2) as f32), top, half_width }
@@ -1117,8 +1118,8 @@ impl Sinkhole {
         if offset.length_squared() > reach * reach {
             return false;
         }
-        let angle = offset.y.atan2(offset.x);
-        let wobble = 1.0 + 0.15 * (3.0 * angle + self.phases[0]).sin() + 0.1 * (5.0 * angle + self.phases[1]).sin();
+        let angle = offset.y.same_atan2(offset.x);
+        let wobble = 1.0 + 0.15 * (3.0 * angle + self.phases[0]).same_sin() + 0.1 * (5.0 * angle + self.phases[1]).same_sin();
         // A funnel at the rim and a rounded bottom.
         let (y, bottom, surface) = (y as f32, self.bottom as f32, self.surface as f32);
         let rim = 1.0 + 0.6 * smoothstep(surface - 8.0, surface + 1.0, y);

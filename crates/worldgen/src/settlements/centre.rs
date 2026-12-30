@@ -5,6 +5,7 @@
 
 use voxmar_engine::block::BlockId;
 
+use crate::same::Same;
 use super::canvas::{Canvas, Frame, Put, unit};
 use super::def::Centre;
 use super::house::{Fixed, Mats, Pen, Spec};
@@ -113,10 +114,10 @@ pub fn draw(centre: Centre, spec: &Spec, frame: &Frame, mats: &Mats, fixed: &Fix
             let fallen = rng.below(n as u32);
             for k in 0..n {
                 let a = start + k as f32 * std::f32::consts::TAU / n as f32;
-                let (x, z) = (cx + (a.cos() * 4.4).round() as i32, cz + (a.sin() * 4.4).round() as i32);
+                let (x, z) = (cx + (a.same_cos() * 4.4).round() as i32, cz + (a.same_sin() * 4.4).round() as i32);
                 if k == fallen {
                     // Lying along the ring.
-                    let (tx, tz) = (-a.sin(), a.cos());
+                    let (tx, tz) = (-a.same_sin(), a.same_cos());
                     for s in 0..3 {
                         let (px, pz) = (x + (tx * s as f32).round() as i32, z + (tz * s as f32).round() as i32);
                         if (0..w).contains(&px) && (0..d).contains(&pz) {
@@ -131,7 +132,7 @@ pub fn draw(centre: Centre, spec: &Spec, frame: &Frame, mats: &Mats, fixed: &Fix
                 }
                 // Some stones are broad, a block thicker out from the middle.
                 if rng.chance(0.35) {
-                    let (ox, oz) = (x + (a.cos() * 1.4).round() as i32, z + (a.sin() * 1.4).round() as i32);
+                    let (ox, oz) = (x + (a.same_cos() * 1.4).round() as i32, z + (a.same_sin() * 1.4).round() as i32);
                     if (0..w).contains(&ox) && (0..d).contains(&oz) {
                         for y in 1..tall {
                             pen.set(ox, y, oz, worn(&pen, ox, y, oz, 0.35));

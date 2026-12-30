@@ -37,6 +37,7 @@ use voxmar_engine::block::{BlockId, BlockRegistry};
 use voxmar_engine::coords::{CHUNK_SIZE, ColumnPos, WORLD_HEIGHT};
 use voxmar_engine::glam::{IVec2, IVec3, Vec2, Vec3Swizzles};
 
+use crate::same::Same;
 use crate::content::{ContentError, ProvinceDef, qualify};
 use crate::rarity::{Rarity, Tier};
 use crate::rng::{Rng, hash3};
@@ -290,9 +291,9 @@ impl Vein {
         if r2 >= RIM * RIM {
             return None;
         }
-        let angle = v.atan2(u);
+        let angle = v.same_atan2(u);
         let [a, b, c] = self.phases;
-        let rim = 1.0 + 0.16 * (2.0 * angle + a).sin() + 0.1 * (3.0 * angle + b).sin() + 0.06 * (5.0 * angle + c).sin();
+        let rim = 1.0 + 0.16 * (2.0 * angle + a).same_sin() + 0.1 * (3.0 * angle + b).same_sin() + 0.06 * (5.0 * angle + c).same_sin();
         let out = r2 / (rim * rim);
         if out >= 1.0 {
             return None;
@@ -316,7 +317,7 @@ impl Vein {
         }
         let t = (y - foot) as f32 / (top - foot).max(1) as f32;
         let [a, b, _] = self.phases;
-        let sway = Vec2::new((y as f32 * 0.11 + a).sin(), (y as f32 * 0.09 + b).cos()) * SWAY;
+        let sway = Vec2::new((y as f32 * 0.11 + a).same_sin(), (y as f32 * 0.09 + b).same_cos()) * SWAY;
         // A carrot: narrow at the foot, widest near the top, rounded off there.
         let radius = self.axes.x * (0.45 + 0.55 * t) * ((1.0 - t) * 6.0).min(1.0).sqrt();
         Some((self.centre.xz().as_vec2() + sway, radius, t))
@@ -425,9 +426,9 @@ impl Ores {
                     kind,
                     centre: IVec3::new(x, y, z),
                     axes: Vec2::new(long, long * (0.6 + 0.4 * rng.unit())),
-                    turn: Vec2::from_angle(angle),
+                    turn: crate::same::from_angle(angle),
                     thickness,
-                    dip: Vec2::from_angle(tilt) * steep,
+                    dip: crate::same::from_angle(tilt) * steep,
                     phases,
                     seed,
                 },
@@ -562,7 +563,7 @@ impl Ores {
                 // Scattered over the middle of the vein, well inside its rim, or about the
                 // mouth of a pipe.
                 let (r, a) = (rng.unit().sqrt(), rng.unit() * TAU);
-                let local = Vec2::from_angle(a) * r;
+                let local = crate::same::from_angle(a) * r;
                 let at = match kind.shape {
                     VeinShape::Layered => vein.centre.xz().as_vec2() + vein.turn.rotate(local * vein.axes * 0.6),
                     VeinShape::Pipe => vein.centre.xz().as_vec2() + local * (vein.axes.x + 1.0),
@@ -949,8 +950,8 @@ mod tests {
             let mut camera = target + voxmar_engine::glam::Vec3::new(back, back * 0.9, back);
             camera.y = camera.y.max(world.height(camera.x as i32, camera.z as i32) as f32 + 2.6);
             let d = target - camera;
-            let yaw = (-d.x).atan2(-d.z).to_degrees();
-            let pitch = d.y.atan2(d.x.hypot(d.z)).to_degrees();
+            let yaw = (-d.x).same_atan2(-d.z).to_degrees();
+            let pitch = d.y.same_atan2(d.x.same_hypot(d.z)).to_degrees();
             let o = camera - eye;
             println!("{ore} at {at}: --pose {:.1},{:.1},{:.1},{yaw:.0},{pitch:.0}", o.x, o.y, o.z);
         }

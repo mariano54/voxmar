@@ -31,6 +31,7 @@
 use voxmar_engine::block::{BlockId, BlockRegistry};
 use voxmar_engine::glam::{IVec2, IVec3, Vec3};
 
+use crate::same::Same;
 use crate::content::{Comfort, Field, Ground, Material, Select, Shape, WorldContent};
 use crate::ecology::{Ecology, Plant, PlantId, fit, selected};
 use crate::geology::{GeoGrid, smoothstep};
@@ -411,7 +412,7 @@ impl Decor {
                 for _ in 0..rng.range(count.0, count.1 + 1) {
                     let a = rng.unit() * std::f32::consts::TAU;
                     let d = spread * rng.unit().sqrt();
-                    let (x, z) = ((base.x as f32 + 0.5 + a.cos() * d).floor() as i32, (base.z as f32 + 0.5 + a.sin() * d).floor() as i32);
+                    let (x, z) = ((base.x as f32 + 0.5 + a.same_cos() * d).floor() as i32, (base.z as f32 + 0.5 + a.same_sin() * d).floor() as i32);
                     let r = lerp(*size, rng.unit());
                     let block = stones.pick(rng.unit().min(0.9999));
                     let other = second_stone(stones, block, rng);
@@ -466,7 +467,7 @@ impl Decor {
                 let damp = dampness(site);
                 for i in 0..n {
                     let a = phase + i as f32 * std::f32::consts::TAU / n as f32;
-                    let at = IVec2::new((base.x as f32 + 0.5 + a.cos() * r).floor() as i32, (base.z as f32 + 0.5 + a.sin() * r).floor() as i32);
+                    let at = IVec2::new((base.x as f32 + 0.5 + a.same_cos() * r).floor() as i32, (base.z as f32 + 0.5 + a.same_sin() * r).floor() as i32);
                     let tall = rng.range(height.0, height.1 + 1);
                     let (shape, moss) = (rng.unit(), rng.unit());
                     let g = area.height(at.x, at.y);
@@ -478,8 +479,8 @@ impl Decor {
                     // stepped one block over. Every column stands on its own ground.
                     let grid = |x: f32, z: f32| if x.abs() > z.abs() { IVec2::new(x.signum() as i32, 0) } else { IVec2::new(0, z.signum() as i32) };
                     let (side, low, leaning) = match shape {
-                        u if tall >= 3 && u < 0.35 => (Some(grid(-a.sin(), a.cos())), tall - 1, false),
-                        u if tall >= 3 && u < 0.6 => (Some(grid(a.cos(), a.sin()) * if u < 0.475 { 1 } else { -1 }), tall / 2, true),
+                        u if tall >= 3 && u < 0.35 => (Some(grid(-a.same_sin(), a.same_cos())), tall - 1, false),
+                        u if tall >= 3 && u < 0.6 => (Some(grid(a.same_cos(), a.same_sin()) * if u < 0.475 { 1 } else { -1 }), tall / 2, true),
                         _ => (None, tall, false),
                     };
                     let mossy = tall >= 3 && moss < 0.15 + 0.5 * damp;
@@ -540,7 +541,7 @@ impl Decor {
                 for _ in 0..rng.range(count.0, count.1 + 1) {
                     let a = rng.unit() * std::f32::consts::TAU;
                     let d = spread * rng.unit().sqrt();
-                    let (x, z) = ((base.x as f32 + 0.5 + a.cos() * d).floor() as i32, (base.z as f32 + 0.5 + a.sin() * d).floor() as i32);
+                    let (x, z) = ((base.x as f32 + 0.5 + a.same_cos() * d).floor() as i32, (base.z as f32 + 0.5 + a.same_sin() * d).floor() as i32);
                     if area.unfit(x, z) {
                         continue;
                     }
@@ -659,7 +660,7 @@ impl Decor {
             for x in min.x..=max.x {
                 let (dx, dz) = ((x - base.x) as f32, (z - base.z) as f32);
                 // A ragged edge: the radius wobbles with direction and from block to block.
-                let wobble = 0.8 + 0.25 * (dx.atan2(dz) * 3.0 + unit(seed) * 6.0).sin() + 0.3 * unit(hash3(seed, x, 0, z));
+                let wobble = 0.8 + 0.25 * (dx.same_atan2(dz) * 3.0 + unit(seed) * 6.0).same_sin() + 0.3 * unit(hash3(seed, x, 0, z));
                 if dx * dx + dz * dz > (r * wobble).powi(2) {
                     continue;
                 }

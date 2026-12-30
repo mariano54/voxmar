@@ -9,6 +9,7 @@
 //! Some dials are read by stages still to come (caves, volcanoes); they are drawn now so
 //! that every world already has them and gameplay can show them.
 
+use crate::same::Same;
 use crate::rarity::Featured;
 use crate::rng::Rng;
 
@@ -89,7 +90,7 @@ impl WorldDials {
             ocean_fraction,
             continent_size: 1400.0 + 1800.0 * unit(),
             humidity,
-            wind: [angle.cos(), angle.sin()],
+            wind: [angle.same_cos(), angle.same_sin()],
             tectonic_activity,
             erosion_age,
             river_density,
@@ -121,7 +122,7 @@ mod tests {
             // Every world has temperate land somewhere between its equator and poles.
             let (equator, pole) = (d.mean_temperature + d.latitude_gradient / 2.0, d.mean_temperature - d.latitude_gradient / 2.0);
             assert!(equator > 18.0 && pole < 3.0, "{d:?}");
-            assert!((d.wind[0].hypot(d.wind[1]) - 1.0).abs() < 1e-4);
+            assert!((d.wind[0].same_hypot(d.wind[1]) - 1.0).abs() < 1e-4);
         }
     }
 }
