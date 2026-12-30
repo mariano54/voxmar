@@ -275,6 +275,8 @@ struct Model {
     /// How far its body is turned from the way it faces to the way it goes, radians: one
     /// that circles its quarry walks round it with its head turned to it.
     drift: f32,
+    /// How far back from the eye it is drawn, blocks along the ground (`stand_off`).
+    back: Vec3,
 }
 
 /// Where one foot is held (`Shown::holds`).
@@ -893,6 +895,24 @@ const MODEL_FLINCH: f32 = 0.4;
 /// Blocks from the eye a modelled creature's feet are held where they fall within.
 const PLANTED_WITHIN: f32 = 32.0;
 
+/// How far back, along the ground, a body `long` before its middle, `wide` to its side and
+/// `tall` is drawn so that the eye at `to_eye` from its feet is not in it: the server lets
+/// a body's box, which its head and forelegs reach out of, come right up to the player, and
+/// a bite must come at the eye, not behind it. `facing` is the way it faces.
+fn stand_off(to_eye: Vec3, facing: Vec3, long: f32, wide: f32, tall: f32) -> Vec3 {
+    if !(-0.2..tall + 0.9).contains(&to_eye.y) {
+        return Vec3::ZERO;
+    }
+    let flat = to_eye.with_y(0.0);
+    let toward = if flat.length() > 0.05 { flat.normalize() } else { facing };
+    let ahead = toward.dot(facing).max(0.0);
+    let clear = wide + (long - wide).max(0.0) * ahead * ahead + EYE_CLEAR;
+    -toward * (clear - flat.length()).max(0.0)
+}
+
+/// Blocks between a modelled body's front and the eye, at least.
+const EYE_CLEAR: f32 = 0.16;
+
 /// How far a body going by `velocity` is turned from facing `yaw`, radians to its left: along
 /// the way it goes, or, backing off, away from it.
 fn drift(velocity: Vec3, yaw: f32) -> f32 {
@@ -1341,7 +1361,7 @@ fn show(
             let skinned = SkinnedMesh { inverse_bindposes, joints: bones.clone() };
             let body = commands.spawn((Mesh3d(mesh), MeshMaterial3d(material.clone()), skinned, Transform::default(), Visibility::default(), ChildOf(entity))).id();
             let animator = Animator::new(&rig.rig, &rig.moves, view.seed, view.young);
-            (body, Vec::new(), Some(Model { name: name.clone(), bones, material, animator, drift: 0.0 }), Handle::default(), None, Handle::default())
+            (body, Vec::new(), Some(Model { name: name.clone(), bones, material, animator, drift: 0.0, back: Vec3::ZERO }), Handle::default(), None, Handle::default())
         } else {
             let body = creatures.bodies.entry(view.species).or_insert_with(|| species_body(&species.def.body.model, &species.parts, &mut meshes, &mut binds));
             let painting = Some(paint_skin(species.def.body.with(&traits), species.parts.clone(), body, view.seed, drawn.inspect.is_some() && species.def.name == "base:shambler"));
@@ -1701,7 +1721,14 @@ fn show(
         let mut root = if let Some(model) = shown.model.as_mut() {
             let want = if speed > 0.4 && shown.coiling.is_none() && shown.striking.is_none() && shown.dying.is_none() { drift(shown.view.velocity, shown.yaw) } else { 0.0 };
             model.drift += (want - model.drift) * (7.0 * dt).min(1.0);
-            Transform::from_translation(shown.position).with_rotation(Quat::from_rotation_y(shown.yaw + model.drift) * Quat::from_rotation_z(lean)).with_scale(Vec3::splat(scale * def.body.rig_scale))
+            let full = scale * def.body.rig_scale;
+            if let Some(rig) = rigs.get(&model.name).filter(|_| shown.dying.is_none()) {
+                let mesh = &rig.rig.mesh;
+                let facing = Quat::from_rotation_y(shown.yaw + model.drift) * Vec3::NEG_Z;
+                let back = stand_off(eye - shown.position, facing, -mesh.min.z * full, def.body.size.0 * scale * 0.5, height);
+                model.back += (back - model.back) * (12.0 * dt).min(1.0);
+            }
+            Transform::from_translation(shown.position + model.back).with_rotation(Quat::from_rotation_y(shown.yaw + model.drift) * Quat::from_rotation_z(lean)).with_scale(Vec3::splat(scale * def.body.rig_scale))
         } else {
             Transform::from_translation(shown.position + Vec3::Y * height * (bob - shown.crouch - stance.crouch))
                 .with_rotation(Quat::from_rotation_y(shown.yaw + stance.twist) * Quat::from_rotation_x(rear * REAR + pitch) * Quat::from_rotation_z(lean + shift))
@@ -1882,7 +1909,7 @@ fn show(
         // tips over (not the killing blow's freeze before), before it lies there.
         let fallen = shown.dying.is_some_and(|d| d >= def.death.fall);
         if shown.dying.is_some() && !fallen && !frozen {
-            let middle = shown.position + Vec3::Y * height * 0.5;
+            let middle = shown.position + shown.model.as_ref().map_or(Vec3::ZERO, |m| m.back) + Vec3::Y * height * 0.5;
             // (A model's eyelids grow as they shut: no stretching of its body.)
             let bones = shown.model.iter().flat_map(|m| m.bones.iter().zip(&m.animator.placed).filter(|(_, at)| (at.size - 1.0).abs() < 1e-3).map(|(bone, _)| *bone));
             let full = scale * if modelled { def.body.rig_scale } else { 1.0 };
@@ -1944,7 +1971,17 @@ fn show(
         }
         // Never drawn around the eye: inside a body only its inside shows, so a body the eye
         // is inside is hidden.
-        let around_eye = eye_inside(&registry.get(shown.view.species).parts, eye, shown.position, shown.yaw, scale, height, shown.dying.is_some());
+        let around_eye = match shown.model.as_ref().and_then(|model| Some((model, rigs.get(&model.name)?))) {
+            // A model's own skin, as it is posed, if the eye is near enough to be in it.
+            Some((model, rig)) => {
+                let local = root.rotation.inverse() * (eye - root.translation) / root.scale.x.max(1e-3);
+                local.length() < rig.rig.mesh.max.abs().max(rig.rig.mesh.min.abs()).length() && {
+                    let globals: Vec<_> = model.animator.placed.iter().map(|at| at.affine()).collect();
+                    voxmar_engine::creature::rig::contains(&rig.rig, &globals, local)
+                }
+            }
+            None => eye_inside(&registry.get(shown.view.species).parts, eye, shown.position, shown.yaw, scale, height, shown.dying.is_some()),
+        };
         if around_eye && shown.dying.is_some() {
             shown.death_around_eye = true;
         }
@@ -2515,6 +2552,20 @@ mod tests {
         // A dying body hides within its height, where it may lie.
         assert!(eye_inside(&parts, Vec3::new(1.2, 0.5, 0.0), Vec3::ZERO, 0.0, 1.0, 1.4, true));
         assert!(!eye_inside(&parts, Vec3::new(2.0, 0.5, 0.0), Vec3::ZERO, 0.0, 1.0, 1.4, true));
+    }
+
+    /// A modelled body is drawn clear of the eye: its whole length off when it faces it, its
+    /// side when it stands across, and where it is when it is far enough or the eye is over it.
+    #[test]
+    fn a_body_stands_off_the_eye() {
+        let off = |to_eye: Vec3| stand_off(to_eye, Vec3::NEG_Z, 1.1, 0.35, 0.9);
+        let eye = |x: f32, z: f32| Vec3::new(x, 1.6, z);
+        assert!(off(eye(0.0, -0.6)).abs_diff_eq(Vec3::Z * (1.1 + EYE_CLEAR - 0.6), 1e-4), "nose to nose: {}", off(eye(0.0, -0.6)));
+        assert_eq!(off(eye(0.0, -1.5)), Vec3::ZERO, "far enough already");
+        assert_eq!(off(eye(0.6, 0.0)), Vec3::ZERO, "beside it");
+        assert!(off(eye(0.3, 0.0)).x < 0.0, "against its flank");
+        assert_eq!(off(Vec3::new(0.0, 4.0, -0.2)), Vec3::ZERO, "from high over it");
+        assert!(off(eye(0.0, 0.0)).z > 1.0, "right on it, it is drawn back the way it came");
     }
 
     #[test]

@@ -88,7 +88,6 @@ const HALF: i32 = 24;
 #[derive(Resource, Default)]
 struct Show {
     middle: Option<Vec3>,
-    laid: bool,
     /// Seconds of the scenes shown, and which one of them all (counting on past the end).
     time: f32,
     scene: Option<(usize, u32)>,
@@ -121,16 +120,14 @@ fn lay(mut show: ResMut<Show>, mut player: ResMut<LocalPlayer>, mut console: Res
     if !player.joined {
         return;
     }
-    if !show.laid {
-        show.laid = true;
-        let (x, z) = (player.position.x.floor() as i32, player.position.z.floor() as i32);
-        let middle = IVec3::new(x, FLOOR, z);
-        show.middle = Some(middle.as_vec3() + Vec3::new(0.5, 0.0, 0.5));
+    if show.middle.is_none() {
+        let middle = IVec3::new(player.position.x.floor() as i32, FLOOR, player.position.z.floor() as i32);
         show.at = middle.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+        show.middle = Some(show.at);
         let (a, b) = (middle - IVec3::new(HALF, 1, HALF), middle + IVec3::new(HALF, -1, HALF));
         console.run_when_joined(vec![
             "/gamemode creative".into(),
-            format!("/tp {} {} {}", x as f32 + 0.5, FLOOR - 14, z as f32 + 0.5),
+            format!("/tp {} {} {}", show.at.x, FLOOR - 14, show.at.z),
             format!("/fill {} {} {} {} {} {} packed_earth", a.x, a.y, a.z, b.x, b.y, b.z),
         ]);
     }
@@ -188,6 +185,10 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
         }
         (show.scene, show.struck, show.died) = (Some(scene), false, false);
         show.at.z -= std::mem::take(&mut show.lunged);
+        // Scene after scene of charges would carry it off the floor.
+        if show.at.distance(middle) > HALF as f32 * 0.3 && !matches!(name.as_str(), "walk" | "run" | "amble" | "stalk" | "herd") {
+            show.at = middle;
+        }
         show.follows = 0.0;
         show.yaw = 0.0;
     }
