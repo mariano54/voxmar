@@ -1037,6 +1037,8 @@ layers of the array like any other, and the shader picks a face's piece from the
 along the face (`variant_layer`), each plane of blocks set off from the next so parallel walls
 differ. An ore in such a rock shows the rock's own piece with the ore drawn over it as an
 overlay, so no square shows round it. It costs what random drawings do.
+A piece does not repeat, so `within_piece` keeps every sample inside it; wrapping would draw
+a hairline between blocks.
 
 An ore names the block it lies in (`host: "stone"`): each of its faces is the host's
 texture with its own drawn over it by alpha, composed as the textures load, from

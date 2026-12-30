@@ -19,7 +19,7 @@
                 Noise(cells: (32, 32), amount: 0.12),
             ], clean: true),
         ]),
-        "block/daub_sheet": (size: (48, 48), palettes: {"main": ["#a8977a", "#bbaa8c", "#ccbc9e", "#dacbae", "#e7dabf"], "straw": ["#bda677", "#dccb9f"]}, layers: [
+        "block/daub_sheet": (size: (48, 48), palettes: {"main": ["#b2a285", "#beae91", "#c9b99b", "#d2c2a5", "#dbccb0"], "straw": ["#bda677", "#dccb9f"]}, layers: [
             Paint(palette: "main", base: 0.56, shade: [Noise(cells: (5, 6), octaves: 2, amount: 0.12), Noise(cells: (12, 9), amount: 0.12)], clean: true),
             Scatter(legend: {'s': "straw:0", 't': "straw:1", 'd': "-1"}, sprites: [["st"], ["t", "s"], [".s", "t."], ["ddd"], ["dd"]], count: 34, spacing: 5.0),
         ]),
