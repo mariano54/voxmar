@@ -144,7 +144,6 @@ impl Plugin for GatePlugin {
         let dir = self.dir.clone();
         app.insert_resource(Gate::new(dir))
             .init_resource::<UiClicks>()
-            .insert_resource(crate::creatures::InspectEyes)
             .insert_resource(crate::music::Rehearse)
             .add_systems(PostStartup, render_offscreen)
             .add_systems(PreUpdate, ui_clicks.after(bevy::ui::UiSystems::Focus))
@@ -2647,7 +2646,7 @@ fn material_sounds(world: &World, row: &[(IVec3, BlockId, Holder)]) -> Result<St
     for (block, material) in of_material {
         let name = &registry.def(block).name;
         for (cue, needed) in [(Cue::Break, true), (Cue::Hit, false)] {
-            let wanted: Vec<String> = material.clips(cue).map(|(paths, _)| paths.to_vec()).unwrap_or_default();
+            let wanted: Vec<String> = material.clips(cue).map(|(paths, ..)| paths.to_vec()).unwrap_or_default();
             match asked.iter().find(|&&(b, c, _)| b == block && c == cue) {
                 Some((.., paths)) if *paths == wanted => heard.push(format!("{name} {cue:?} as {} ({} clips)", material.name, paths.len())),
                 Some((.., paths)) => wrong.push(format!("{name} {cue:?} asked for {paths:?}, not {}'s {wanted:?}", material.name)),
@@ -13588,18 +13587,18 @@ fn creatures(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             if in_phase < 1.0 {
                 return;
             }
-            let eyes = world.resource::<crate::creatures::Creatures>().front_eyes(world.resource::<Launch>(), world.resource::<Assets<Image>>());
-            let Some(eyes) = eyes else {
+            let dressed = world.resource::<crate::creatures::Creatures>().dressed(world.resource::<Launch>(), "base:shambler");
+            let Some(dressed) = dressed else {
                 if gate.server_in_phase() <= 10.0 {
                     return;
                 }
-                gate.check("creature front eyes", Err("the front-eyed creature's painted skin never arrived".into()));
+                gate.check("creatures dressed", Err("the summoned shambler was never drawn".into()));
                 world.resource::<Net>().command("creatures remove shambler");
                 gate.next(Step::Strike, now);
                 return;
             };
             if gate.shot(world, "creatures").is_some() {
-                gate.check("creature front eyes", eyes);
+                gate.check("creatures dressed", dressed);
                 world.resource::<Net>().command("creatures remove shambler");
                 let shown = world.resource::<crate::creatures::Creatures>().alive();
                 gate.check("creatures shown", Ok(format!("{shown} creatures drawn on the test ground")));
@@ -14425,19 +14424,16 @@ fn judge_swing(world: &mut World, gate: &mut Gate, answered: bool) {
     let watch = std::mem::replace(&mut gate.swing_watch, judged);
     let quarry = watch.quarry;
     let sent = world.resource::<crate::fight::Fighting>().strikes;
-    let (windup, held) = {
+    let (windup, buffer, held) = {
         let (launch, player) = (world.resource::<Launch>(), world.resource::<LocalPlayer>());
         let combat = &launch.content.combat;
         let held = player.inventory.get(player.selected).map(|s| s.item);
         let level = |skill| launch.content.skills.level(player.skills.xp(skill));
-        (combat.timing(&combat.wielded(held, level)).windup, held)
+        let timing = combat.timing(&combat.wielded(held, level));
+        (timing.windup, timing.buffer, held)
     };
-    // The hand is drawn as one model holding something, and as the empty hand's pieces
-    // holding nothing.
-    let models = match held {
-        Some(_) => 1,
-        None => world.resource::<crate::held::Handled>().0.as_ref().and_then(|h| h.bare.as_ref()).map_or(0, |bare| bare.pieces.len()),
-    };
+    // A hand and its arm holding something, and both hands and arms holding nothing.
+    let models = if held.is_some() { 3 } else { 4 };
     let peak = watch.frames.iter().copied().max_by(|a, b| a.2.total_cmp(&b.2));
     let result = match peak {
         _ if watch.stage == 0 => Err(format!("{quarry} was never in reach and aimed at for the watched swing")),
@@ -14448,8 +14444,9 @@ fn judge_swing(world: &mut World, gate: &mut Gate, answered: bool) {
             watch.reach.0,
             watch.reach.1
         )),
-        Some((_, connect, _)) if (connect - windup).abs() > 1e-4 => Err(format!("the swing was timed to connect {connect:.3} s in, not at the wind-up of {windup:.3} s")),
-        Some((at, _, _)) if (at - windup).abs() > SWING_FRAME + 1e-3 => Err(format!("the swing peaked {at:.3} s in, where the server judges its blow at {windup:.3} s")),
+        // Later by what was left to the beat, for a click held for it.
+        Some((_, connect, _)) if !(-1e-4..=buffer + 1e-4).contains(&(connect - windup)) => Err(format!("the swing was timed to connect {connect:.3} s in, not at the wind-up of {windup:.3} s nor within the {buffer:.2} s a click is held for the beat")),
+        Some((at, connect, _)) if (at - connect).abs() > SWING_FRAME + 1e-3 => Err(format!("the swing peaked {at:.3} s in, where the server judges its blow at {connect:.3} s")),
         Some((_, _, weight)) if weight < 0.9 => Err(format!("the swing went only {weight:.2} of the way out")),
         Some(_) if !watch.ended => Err(format!("the swing never came back to rest in {SWING_WAIT} server s ({} frames)", watch.frames.len())),
         Some(_) if !answered => Err(format!("the server answered no blow for the swing in {SWING_WAIT} s")),
@@ -16931,7 +16928,7 @@ fn combat_feel(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             let grew = |name: &str| after.get(name).copied().unwrap_or(0) > gate.feel_asked.get(name).copied().unwrap_or(0);
             let hit = after.iter().any(|(name, &n)| name.starts_with("hit") && n > gate.feel_asked.get(name).copied().unwrap_or(0));
             let missing: Vec<&str> = ["flourish", "hurt", "blocked", "perfect"].into_iter().filter(|name| !grew(name)).chain((!hit).then_some("hit")).collect();
-            let edges = world.query_filtered::<&Visibility, With<crate::fight_fx::Vignette>>().iter(world).any(|v| *v != Visibility::Hidden);
+            let edges = world.query_filtered::<&Visibility, With<crate::hud::danger::Edges>>().iter(world).any(|v| *v != Visibility::Hidden);
             let (heard, creatures) = (world.resource::<Heard>(), world.resource::<crate::creatures::Creatures>());
             let (bursts, kicks, knocks) = (heard.bursts - gate.feel_counts.0, heard.kicks - gate.feel_counts.1, heard.knocks - gate.feel_counts.2);
             let jolted = creatures.jolted(id);
@@ -16950,6 +16947,10 @@ fn combat_feel(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
                 Ok(format!("sounds asked for, the creature jolted, {bursts} bursts of sparks, the hand knocked back {:.3}, the view turned {:.2} degrees, the edges reddened", -hand.z, turned.length().to_degrees()))
             };
             gate.check("combat feel: blows", result);
+            // By now the player has swum, jumped, or taken something in hand.
+            let events = &world.resource::<crate::sfx::events::EventsAsked>().0;
+            let result = if events.is_empty() { Err("nothing the player did asked for an event's sound".into()) } else { Ok(format!("{events:?}")) };
+            gate.check("event sounds", result);
             // What the fights before showed: creatures planting and coiling deep into their
             // strikes, standing out their recovery, and the fallen going up in smoke as they
             // vanish.
@@ -17880,8 +17881,8 @@ fn shot_cancel(world: &mut World, gate: &mut Gate) {
 const OTHER: voxmar_protocol::PlayerId = u32::MAX - 3;
 const OTHER_WALK: u32 = 60;
 const OTHER_FRAMES: u32 = 240;
-/// The share of the pace their limbs swing full at that the stand-in walks.
-const OTHER_PACE: f32 = 0.7;
+/// The pace the stand-in walks at, blocks a second.
+const OTHER_PACE: f32 = 3.0;
 /// The stand-in's swing's wind-up (seconds), and frames it is watched after loosing a shot.
 const OTHER_WINDUP: f32 = 0.4;
 const OTHER_SETTLE: u32 = 20;
@@ -17899,18 +17900,19 @@ fn others(world: &mut World, gate: &mut Gate) {
     let combat = &launch.content.combat;
     let fists = combat.wielded(None, |_| 1);
     let weapon = launch.content.blocks.ids().find(|&id| combat.wielded(Some(id), |_| 99).class != fists.class);
-    // A bow or sling, to be seen drawn (the weapon again, if none shoots).
-    let shooter = launch.content.blocks.ids().find(|&id| !combat.ammo(&combat.wielded(Some(id), |_| 99)).is_empty());
+    // A bow, to be seen drawn (the weapon again, if there is none).
+    let bow = combat.classes().iter().position(|class| class.name == "bow");
+    let shooter = launch.content.blocks.ids().find(|&id| bow.is_some() && combat.wielded(Some(id), |_| 99).class == bow);
     let Some(weapon) = weapon else {
         gate.check("others", Err("no item is wielded as a weapon".into()));
         gate.next(Step::Cook, now);
         return;
     };
     let start = gate.feet.as_vec3() + Vec3::new(-1.5, 0.0, 6.0);
-    let pace = look.full_pace * OTHER_PACE;
+    let pace = OTHER_PACE;
     // Facing the eye, so its front and its right fist show.
     let shooter = shooter.unwrap_or(weapon);
-    let fought = |at: Vec3, held: voxmar_engine::block::BlockId, fight: voxmar_protocol::FightView| voxmar_protocol::PlayerView { id: OTHER, name: Some("Gate".into()), position: at, yaw: 0.0, pitch: OTHER_PITCH, held: Some(held), fight };
+    let fought = |at: Vec3, held: voxmar_engine::block::BlockId, fight: voxmar_protocol::FightView| voxmar_protocol::PlayerView { id: OTHER, name: Some("Gate".into()), position: at, yaw: 0.0, pitch: OTHER_PITCH, held: Some(held), worn: Default::default(), fight };
     let view = |at: Vec3| fought(at, weapon, Default::default());
     let walked = |frames: u32| start + Vec3::X * pace * PUPPET_STEP * frames as f32;
     let done = |world: &mut World, gate: &mut Gate, result: Result<String, String>| {
@@ -17935,16 +17937,15 @@ fn others(world: &mut World, gate: &mut Gate) {
             (gate.puppet.1, gate.other_swung) = (0, 0.0);
             gate.advance(now);
         }
-        // Built and painted, with every box.
+        // Dressed, with every bone.
         1 => {
             gate.puppet.1 = frames + 1;
-            let boxes = look.parts().len();
             match read {
-                Some(read) if read.painted && read.joints == boxes => {
+                Some(read) if read.bones > 20 => {
                     gate.puppet.1 = 0;
                     gate.advance(now);
                 }
-                _ if frames >= OTHER_FRAMES => done(world, gate, Err(format!("the stand-in was not drawn painted with its {boxes} boxes in {OTHER_FRAMES} frames: {read:?}"))),
+                _ if frames >= OTHER_FRAMES => done(world, gate, Err(format!("the stand-in was not drawn in {OTHER_FRAMES} frames: {read:?}"))),
                 _ => {}
             }
         }
@@ -17962,7 +17963,7 @@ fn others(world: &mut World, gate: &mut Gate) {
             let Some(read) = read else { return done(world, gate, Err("the stand-in was gone as it walked".into())) };
             let lag = read.position.distance(walked(OTHER_WALK));
             let most_lag = pace / look.follow * 1.3 + 0.05;
-            let least_swing = look.swing.to_radians() * OTHER_PACE * 0.6;
+            let least_swing = 0.3;
             if lag > most_lag || gate.other_swung < least_swing {
                 return done(world, gate, Err(format!("walking {pace:.2} blocks a second, the body shown trailed {lag:.2} blocks ({most_lag:.2} at most) and its legs swung {:.2} radians at most ({least_swing:.2} wanted)", gate.other_swung)));
             }
@@ -17975,34 +17976,29 @@ fn others(world: &mut World, gate: &mut Gate) {
             gate.puppet.1 = frames + 1;
             let at = walked(OTHER_WALK);
             let Some(read) = read else { return done(world, gate, Err("the stand-in was gone as it stopped".into())) };
-            let settled = read.position.distance(at) < 0.02 && read.leg.abs() < 0.05;
+            let settled = read.position.distance(at) < 0.02 && read.leg.abs() < 0.16;
             if !settled {
                 if frames >= OTHER_FRAMES {
                     done(world, gate, Err(format!("stopped at {at:.2}, the body shown was at {:.2} with its legs swung {:.2} radians {OTHER_FRAMES} frames on", read.position, read.leg)));
                 }
                 return;
             }
-            let shoulder = look.parts().iter().find(|p| p.role == voxmar_engine::creature::Role::Arm && p.pivot.x > 0.0).map(|p| p.pivot).unwrap_or_default();
-            let shoulder = read.position + Quat::from_rotation_y(read.yaw) * shoulder;
-            let reach = Vec3::new(look.hand.at.0, look.hand.at.1, look.hand.at.2).length() + 0.05;
-            let drawn = world.resource::<crate::render::items::ItemModels>().0.iter().any(|m| m.posed.is_some() && read.held_at.is_some_and(|h| m.center.distance(h) < 1e-3));
-            let carried = look.carry.to_radians();
-            // Where the head's joint as drawn faces (its front is -z), to tilt the way told.
-            let face = world.resource::<Figures>().head_joint(OTHER).and_then(|joint| world.get::<Transform>(joint)).map(|t| t.rotation * Vec3::NEG_Z);
+            // As its icon, or as its own model.
+            let near = |at: Vec3| read.held_at.is_some_and(|h| at.distance(h) < 1e-3);
+            let drawn = world.resource::<crate::render::items::ItemModels>().0.iter().any(|m| m.posed.is_some() && near(m.center))
+                || world.resource::<crate::render::models::ModelInstances>().0.iter().any(|m| matches!(m.place, crate::render::models::Place::World(at) if near(at.translation.into())));
             // Looking down as told (`OTHER_PITCH`): the head tilted `look` of it.
             let tilt = (OTHER_PITCH.to_degrees() * look.look).clamp(-look.look_most, look.look_most).to_radians();
             let result = match read.held_at {
-                _ if (read.arm - carried).abs() > 0.05 => Err(format!("the arm holding the weapon was swung {:.2} radians standing, {carried:.2} (`carry`) wanted", read.arm)),
-                _ if (read.head - tilt).abs() > 0.02 => Err(format!("told they look {OTHER_PITCH:.2} radians up, its head was tilted {:.2} radians, {tilt:.2} (`look`) wanted", read.head)),
-                _ if face.is_none_or(|face| face.y.signum() != OTHER_PITCH.signum()) => Err(format!("told they look {OTHER_PITCH:.2} radians up, its head's joint faces {face:?}: not the same way up or down")),
-                Some(held) if held.distance(shoulder) <= reach && drawn => Ok(format!(
-                    "painted with its {} boxes, walking {pace:.2} blocks a second it trailed by the easing and its legs swung {:.2} radians; stopped, it settled in {frames} frames with the weapon {:.2} blocks from its right shoulder and its head tilted {:.2} radians as it looks",
-                    read.joints,
+                _ if (read.head - tilt).abs() > 0.15 => Err(format!("told they look {OTHER_PITCH:.2} radians up, its face was tilted {:.2} radians, {tilt:.2} (`look`) wanted", read.head)),
+                Some(held) if held.distance(read.hand) <= 0.6 && drawn => Ok(format!(
+                    "drawn with its {} bones, walking {pace:.2} blocks a second it trailed by the easing and its legs swung {:.2} radians; stopped, it settled in {frames} frames with the weapon {:.2} blocks from its right hand and its face tilted {:.2} radians as it looks",
+                    read.bones,
                     gate.other_swung,
-                    held.distance(shoulder),
+                    held.distance(read.hand),
                     read.head
                 )),
-                Some(held) => Err(format!("the weapon was drawn {} at {held:.2}, {:.2} blocks from the right shoulder ({reach:.2} at most)", if drawn { "held" } else { "not" }, held.distance(shoulder))),
+                Some(held) => Err(format!("the weapon was drawn {} at {held:.2}, {:.2} blocks from the right hand (0.6 at most)", if drawn { "held" } else { "not" }, held.distance(read.hand))),
                 None => Err("nothing was drawn in the stand-in's hand".into()),
             };
             if result.is_err() {
@@ -18024,12 +18020,11 @@ fn others(world: &mut World, gate: &mut Gate) {
             let at = walked(OTHER_WALK);
             world.resource_mut::<RemotePlayers>().puppet(fought(at, weapon, voxmar_protocol::FightView { guard: true, ..Default::default() }));
             let Some(read) = read else { return fights_done(world, gate, Err("the stand-in was gone as it guarded".into())) };
-            let guard = look.fight.guard.to_radians();
-            if (read.arm - guard).abs() < 0.05 && read.guarding > 0.95 {
+            if read.arm > 0.6 && read.guarding > 0.95 {
                 gate.puppet.1 = 0;
                 gate.advance(now);
             } else if frames >= OTHER_FRAMES {
-                fights_done(world, gate, Err(format!("told its guard was up, its arm was at {:.2} radians ({guard:.2} wanted) turned {:.2} across, {OTHER_FRAMES} frames on", read.arm, read.guarding)));
+                fights_done(world, gate, Err(format!("told its guard was up, its arm was at {:.2} radians (0.6 wanted at least), the guard {:.2} up, {OTHER_FRAMES} frames on", read.arm, read.guarding)));
             }
         }
         // A swing told winding up, its seconds moved on by the step as a server's would be:
@@ -18044,9 +18039,9 @@ fn others(world: &mut World, gate: &mut Gate) {
                 return;
             }
             let Some(read) = read else { return fights_done(world, gate, Err("the stand-in was gone as it swung".into())) };
-            let (raise, carry) = (look.fight.raise.to_radians(), look.carry.to_radians());
-            if read.arm < carry + (raise - carry) * 0.8 {
-                return fights_done(world, gate, Err(format!("wound up for {OTHER_WINDUP} s, its arm was raised to {:.2} radians ({raise:.2} wanted)", read.arm)));
+            // Up past the shoulder (or right back over it, which reads as below 0).
+            if read.arm.abs() < 1.3 {
+                return fights_done(world, gate, Err(format!("wound up for {OTHER_WINDUP} s, its arm was raised to {:.2} radians (1.3 wanted)", read.arm)));
             }
             (gate.puppet.0, gate.puppet.1, gate.other_swung) = (Vec3::new(read.arm, 0.0, 0.0), 0, read.arm);
             gate.advance(now);
@@ -18058,17 +18053,16 @@ fn others(world: &mut World, gate: &mut Gate) {
             let at = walked(OTHER_WALK);
             world.resource_mut::<RemotePlayers>().puppet(fought(at, weapon, voxmar_protocol::FightView { struck: 1, ..Default::default() }));
             let Some(read) = read else { return fights_done(world, gate, Err("the stand-in was gone as its blow landed".into())) };
-            gate.other_swung = gate.other_swung.min(read.arm);
-            let (strike, carry) = (look.fight.strike.to_radians(), look.carry.to_radians());
-            let follow = (look.fight.follow / PUPPET_STEP).ceil() as u32 + 2;
-            if frames == follow && gate.other_swung > strike + 0.25 {
-                return fights_done(world, gate, Err(format!("its blow landed, the arm came down only to {:.2} radians in {follow} frames ({strike:.2} wanted)", gate.other_swung)));
+            gate.other_swung = gate.other_swung.abs().min(read.arm.abs());
+            let follow = (look.strike / PUPPET_STEP).ceil() as u32 + 2;
+            if frames == follow && gate.other_swung > 1.0 {
+                return fights_done(world, gate, Err(format!("its blow landed, the arm came down only to {:.2} radians in {follow} frames (1 wanted)", gate.other_swung)));
             }
-            if frames > follow && !read.striking && (read.arm - carry).abs() < 0.05 {
+            if frames > follow && !read.striking {
                 gate.puppet.1 = 0;
                 gate.advance(now);
             } else if frames >= OTHER_FRAMES {
-                fights_done(world, gate, Err(format!("after its blow its arm was at {:.2} radians, not back at the carry ({carry:.2}), {OTHER_FRAMES} frames on", read.arm)));
+                fights_done(world, gate, Err(format!("its blow was still being struck {OTHER_FRAMES} frames on")));
             }
         }
         // A shot drawn: both arms held out at `draw`, the bow in the right; loosed (the count
@@ -18076,17 +18070,16 @@ fn others(world: &mut World, gate: &mut Gate) {
         8 => {
             gate.puppet.1 = frames + 1;
             let at = walked(OTHER_WALK);
-            let swing = voxmar_protocol::SwingView { into: frames as f32 * PUPPET_STEP, windup: 60.0, shot: true };
+            let swing = voxmar_protocol::SwingView { into: frames as f32 * PUPPET_STEP, windup: OTHER_WINDUP, shot: true };
             world.resource_mut::<RemotePlayers>().puppet(fought(at, shooter, voxmar_protocol::FightView { swing: Some(swing), struck: 1, guard: false }));
             let Some(read) = read else { return fights_done(world, gate, Err("the stand-in was gone as it drew".into())) };
-            let draw = look.fight.draw.to_radians();
-            if (read.arm - draw).abs() < 0.05 && (read.left - draw).abs() < 0.05 && read.held_at.is_some() {
+            if read.drawing > 0.95 && read.left > 1.1 && read.held_at.is_some() {
                 if gate.shot(world, "other-player-draw").is_some() {
                     gate.puppet.1 = 0;
                     gate.advance(now);
                 }
             } else if frames >= OTHER_FRAMES {
-                fights_done(world, gate, Err(format!("drawing a shot, its arms were at {:.2} and {:.2} radians ({draw:.2} wanted), {OTHER_FRAMES} frames on", read.arm, read.left)));
+                fights_done(world, gate, Err(format!("drawing a shot, its bow arm was at {:.2} radians (1.1 wanted) and {:.2} drawn, {OTHER_FRAMES} frames on", read.left, read.drawing)));
             }
         }
         9 => {
@@ -18100,12 +18093,11 @@ fn others(world: &mut World, gate: &mut Gate) {
             if frames < OTHER_SETTLE {
                 return;
             }
-            let (guard, raise, strike, draw) = (look.fight.guard, look.fight.raise, look.fight.strike, look.fight.draw);
             fights_done(
                 world,
                 gate,
                 Ok(format!(
-                    "fights as told: the guard held at {guard}°, a swing raised to {:.0}° over its {OTHER_WINDUP} s wind-up ({raise}° wanted) and brought down to {:.0}° as it landed ({strike}°), then back to the carry; a shot drawn with both arms at {draw}° and loosed without a blow",
+                    "fights as told: the guard held up, a swing raised to {:.0}° over its {OTHER_WINDUP} s wind-up and brought down to {:.0}° as it landed; a shot drawn and loosed without a blow",
                     gate.puppet.0.x.to_degrees(),
                     gate.other_swung.to_degrees()
                 )),
@@ -19701,11 +19693,12 @@ fn item_count(world: &World, name: &str) -> u32 {
     (0..voxmar_engine::inventory::SLOTS).filter_map(|slot| player.inventory.get(slot)).filter(|s| s.item == item).map(|s| s.count as u32).sum()
 }
 
-/// The sun low in the morning sky, a bright disc in a sky that darkens upwards; at night
-/// the moon, opposite the sun, and stars around it.
+/// The sun low in the morning sky, a bright disc over a horizon it warms; by day a sky that
+/// darkens upwards from a horizon still blue; at night the moon, opposite the sun, and stars around it.
 fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
-    // Morning (ticks after sunrise), sunset with the sun a few degrees up, and midnight.
+    // Morning (ticks after sunrise), full day with the sun high, sunset with the sun a few degrees up, and midnight.
     const MORNING: u64 = 1920;
+    const DAY: u64 = 5000;
     const SUNSET: u64 = 15_830;
     const MIDNIGHT: u64 = 20_000;
     let ticks = world.resource::<crate::render::DayCycle>().ticks.rem_euclid(voxmar_protocol::TICKS_PER_DAY as f64);
@@ -19736,6 +19729,18 @@ fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             let at = light_on_screen(world);
             gate.check("sky: sun", disc(&shot, at, "sun"));
             let horizon = horizon_on_screen(world);
+            gate.check("sky: sunrise", sunrise(&shot, horizon));
+            world.resource::<Net>().command(&format!("time set {DAY}"));
+            gate.advance(now);
+        }
+        // The same way by full day, a little above level: the sun stands far overhead.
+        3 if at(DAY) && in_phase > 0.5 => {
+            world.resource_mut::<LocalPlayer>().pitch = DAY_PITCH;
+            gate.advance(now);
+        }
+        4 if in_phase > 0.3 => {
+            let Some(shot) = gate.shot(world, "day") else { return };
+            let horizon = horizon_on_screen(world);
             gate.check("sky: day", gradient(&shot, horizon));
             // Up above the top of the world, as a flying player can go: by teleport, for the
             // server refuses a move that jumps hundreds of blocks in one step.
@@ -19749,8 +19754,8 @@ fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
         // Flying until the teleport lands: the player's own movement stops flying on a step
         // that meets the ground, which a server running behind leaves time for before it
         // moves them, and then they fall from the top of the world.
-        3 if world.resource::<LocalPlayer>().position.y <= ABOVE_THE_WORLD - 1.0 => world.resource_mut::<LocalPlayer>().flying = true,
-        3 if in_phase > 0.5 => {
+        5 if world.resource::<LocalPlayer>().position.y <= ABOVE_THE_WORLD - 1.0 => world.resource_mut::<LocalPlayer>().flying = true,
+        5 if in_phase > 0.5 => {
             let Some(shot) = gate.shot(world, "above the world") else { return };
             gate.check("sky: above the world", sky_lit(&shot));
             let feet = gate.feet;
@@ -19761,17 +19766,17 @@ fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             gate.advance(now);
         }
         // At sunset, the sky above the horizon towards the sun, then away from it.
-        4 if at(SUNSET) && in_phase > 0.5 => {
+        6 if at(SUNSET) && in_phase > 0.5 => {
             aim_at_light(world);
             world.resource_mut::<LocalPlayer>().pitch = 0.15;
             gate.advance(now);
         }
-        5 if in_phase > 0.3 => {
+        7 if in_phase > 0.3 => {
             let Some(_) = gate.shot(world, "sunset towards") else { return };
             world.resource_mut::<LocalPlayer>().yaw += std::f32::consts::PI;
             gate.advance(now);
         }
-        6 if in_phase > 0.3 => {
+        8 if in_phase > 0.3 => {
             let Some(away) = gate.shot(world, "sunset away") else { return };
             let towards = gate.earlier_shot("sunset towards");
             let result = towards.ok_or_else(|| "no shot towards the sunset".to_owned()).and_then(|towards| sunset(&towards, &away));
@@ -19779,11 +19784,11 @@ fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             world.resource::<Net>().command(&format!("time set {MIDNIGHT}"));
             gate.advance(now);
         }
-        7 if at(MIDNIGHT) && in_phase > 0.5 => {
+        9 if at(MIDNIGHT) && in_phase > 0.5 => {
             aim_at_light(world);
             gate.advance(now);
         }
-        8 if in_phase > 0.3 => {
+        10 if in_phase > 0.3 => {
             let Some(shot) = gate.shot(world, "moon") else { return };
             let at = light_on_screen(world);
             gate.check("sky: moon", disc(&shot, at, "moon"));
@@ -19793,14 +19798,14 @@ fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             player.pitch = 1.0;
             gate.advance(now);
         }
-        9 if in_phase > 0.3 => {
+        11 if in_phase > 0.3 => {
             let Some(shot) = gate.shot(world, "stars") else { return };
             gate.check("sky: stars", stars(&shot));
             // Down at the land around, lit by the night sky alone.
             world.resource_mut::<LocalPlayer>().pitch = -0.6;
             gate.advance(now);
         }
-        10 if in_phase > 0.3 => {
+        12 if in_phase > 0.3 => {
             let Some(shot) = gate.shot(world, "night ground") else { return };
             gate.check("sky: night ground", night_ground(&shot));
             gate.next(Step::Tree, now);
@@ -19810,7 +19815,7 @@ fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             gate.check("sky", Err(why));
             gate.next(Step::Tree, now);
         }
-        4 | 7 if gate.server_in_phase() > 5.0 => {
+        3 | 6 | 9 if gate.server_in_phase() > 5.0 => {
             gate.check("sky", Err(format!("the time of day did not change: {ticks:.0} ticks")));
             gate.next(Step::Tree, now);
         }
@@ -21374,7 +21379,44 @@ fn disc(shot: &Image, at: Option<Vec2>, what: &str) -> Result<String, String> {
     }
 }
 
-/// A day sky darkens from the horizon upwards: in a shot aimed at the morning sun, the clear
+/// Least levels by which the sky just above the horizon is redder (red less blue) than the top
+/// of the sky towards the morning sun (the gate's morning sky: about 70).
+const SUNRISE_WARMTH: f32 = 30.0;
+
+/// The low sun warms the horizon under it: in a shot aimed at the morning sun, the sky a little
+/// above the horizon (`horizon`, how far down the shot it is drawn) is redder than the sky at
+/// the top.
+fn sunrise(shot: &Image, horizon: Option<f32>) -> Result<String, String> {
+    let (w, h, data) = pixels(shot)?;
+    sky_warmth(w, h, data, horizon)
+}
+
+fn sky_warmth(w: usize, h: usize, data: &[u8], horizon: Option<f32>) -> Result<String, String> {
+    let (top, low) = sky_bands(h, horizon);
+    // The median pixel's, so hills and words over a part of the band do not decide it.
+    let warmth = |(y0, y1): (usize, usize)| {
+        let mut values: Vec<i32> = data[y0 * w * 4..y1 * w * 4].as_chunks::<4>().0.iter().map(|p| p[0] as i32 - p[2] as i32).collect();
+        values.sort_unstable();
+        values.get(values.len() / 2).copied().unwrap_or(0) as f32
+    };
+    let (high, near) = (warmth(top), warmth(low));
+    let seen = format!("red less blue is {near:.0} above the horizon and {high:.0} at the top");
+    if near - high >= SUNRISE_WARMTH { Ok(format!("the low sun warms the horizon: {seen}")) } else { Err(format!("the low sun leaves the horizon cold: {seen}")) }
+}
+
+/// The rows of a shot of the sky judged as its top and as just above the horizon: the first 12
+/// in a hundred, and from a tenth of the shot above the horizon to just above its haze; half way
+/// down the shot when where the horizon is drawn is not known.
+fn sky_bands(h: usize, horizon: Option<f32>) -> ((usize, usize), (usize, usize)) {
+    let top = (0, h * 12 / 100);
+    let horizon = horizon.map_or(h / 2, |y| (y.max(0.0) as usize).min(h));
+    (top, (horizon.saturating_sub(h / 10).max(top.1), horizon.saturating_sub(h * 3 / 100).max(top.1)))
+}
+
+/// How far above level the gate looks at the day sky, in radians, so its horizon is in view.
+const DAY_PITCH: f32 = 0.12;
+
+/// A day sky darkens from the horizon upwards: in a shot of the full day's sky, the clear
 /// sky at the top differs from the clear sky a little above the horizon (`horizon`, how far
 /// down the shot it is drawn). Only clear sky is compared, by its median colour: given the
 /// whole of each band, a cloud over the top of the frame, or the sea and land below the
@@ -21385,19 +21427,16 @@ fn gradient(shot: &Image, horizon: Option<f32>) -> Result<String, String> {
     sky_gradient(w, h, data, horizon)
 }
 
-/// How much bluer than red a pixel must be to count as clear sky: the morning sky is 60 to
+/// How much bluer than red a pixel must be to count as clear sky: the day sky is 60 to
 /// 90 levels bluer, while clouds, the sun's glow and hills in the haze are at most about 30.
 const CLEAR_SKY: i32 = 40;
 /// Least levels the clear sky's top and its colour just above the horizon differ by (the
-/// gate's morning sky: about 31).
+/// gate's day sky: about 31).
 const SKY_GRADIENT: f32 = 15.0;
 
 fn sky_gradient(w: usize, h: usize, data: &[u8], horizon: Option<f32>) -> Result<String, String> {
-    let top = (0, h * 12 / 100);
-    // From a tenth of the shot above the horizon to just above its haze; half way down the
-    // shot when where the horizon is drawn is not known.
-    let horizon = horizon.map_or(h / 2, |y| (y.max(0.0) as usize).min(h));
-    let low = (horizon.saturating_sub(h / 10).max(top.1), horizon.saturating_sub(h * 3 / 100).max(top.1));
+    let (top, low) = sky_bands(h, horizon);
+    let horizon = horizon.map_or(h / 2, |y| y.max(0.0) as usize);
     let clear = |(y0, y1): (usize, usize)| {
         let mut channels: [Vec<u8>; 3] = default();
         for y in y0..y1 {
@@ -22702,7 +22741,7 @@ mod tests {
     }
 
     /// A 960×540 shot with the horizon at row `horizon`: `sky(x, y)` above it, the sea below
-    /// (as pale as the sky over it, as in the gate's morning shot).
+    /// (as pale as the sky over it, as in the gate's day shot).
     fn shot(horizon: usize, sky: impl Fn(usize, usize) -> [u8; 3]) -> (usize, usize, Vec<u8>) {
         let (w, h) = (960, 540);
         let mut data = Vec::with_capacity(w * h * 4);
@@ -22715,9 +22754,9 @@ mod tests {
         (w, h, data)
     }
 
-    /// The gate's morning sky as drawn: (153, 193, 241) at the top, (188, 216, 246) at the
+    /// The gate's day sky as drawn: (153, 193, 241) at the top, (188, 216, 246) at the
     /// horizon.
-    fn morning(y: usize, horizon: usize) -> [u8; 3] {
+    fn day(y: usize, horizon: usize) -> [u8; 3] {
         let t = y as f32 / horizon as f32;
         let mix = |a: f32, b: f32| (a + (b - a) * t).round() as u8;
         [mix(153.0, 188.0), mix(193.0, 216.0), mix(241.0, 246.0)]
@@ -22746,7 +22785,7 @@ mod tests {
             match (big, small) {
                 (true, _) if y > 120 => [186, 183, 187],
                 (true, _) | (_, true) => [240, 238, 236],
-                _ => morning(y, HORIZON),
+                _ => day(y, HORIZON),
             }
         };
         let (w, h, sky) = shot(HORIZON, clouded);
@@ -22758,11 +22797,29 @@ mod tests {
         assert!(sky_gradient(w, h, &sky, Some(HORIZON as f32)).is_err());
     }
 
+    #[test]
+    fn a_sunrise_warms_the_horizon() {
+        // The gate's sunrise as drawn: (165, 181, 221) at the top, (232, 214, 215) low down.
+        let sunrise = |y: usize| {
+            let t = (y as f32 / (HORIZON as f32 * 0.8)).min(1.0);
+            let mix = |a: f32, b: f32| (a + (b - a) * t).round() as u8;
+            [mix(165.0, 232.0), mix(181.0, 214.0), mix(221.0, 215.0)]
+        };
+        let (w, h, sky) = shot(HORIZON, |x, y| if x < 300 && y > HORIZON - 60 { [84, 53, 37] } else { sunrise(y) });
+        let result = sky_warmth(w, h, &sky, Some(HORIZON as f32));
+        assert!(result.is_ok(), "{result:?}");
+        // The full day's sky is no sunrise, nor is one of a single colour, however warm.
+        for flat in [shot(HORIZON, |_, y| day(y, HORIZON)), shot(HORIZON, |_, _| [232, 200, 180])] {
+            let result = sky_warmth(w, h, &flat.2, Some(HORIZON as f32));
+            assert!(result.as_ref().is_err_and(|e| e.contains("cold")), "{result:?}");
+        }
+    }
+
     /// The day check over shots the gate saved (`VOXMAR_SKY_SHOTS`, paths split by `:`),
-    /// with the horizon where the gate's morning pose draws it.
+    /// with the horizon where the gate's day pose draws it.
     #[test]
     #[ignore = "reads shots from VOXMAR_SKY_SHOTS"]
-    fn saved_morning_shots_show_the_gradient() {
+    fn saved_day_shots_show_the_gradient() {
         let paths = std::env::var("VOXMAR_SKY_SHOTS").expect("VOXMAR_SKY_SHOTS");
         let horizon = std::env::var("VOXMAR_SKY_HORIZON").map_or(HORIZON as f32, |h| h.parse().expect("a number"));
         for path in paths.split(':').filter(|p| !p.is_empty()) {

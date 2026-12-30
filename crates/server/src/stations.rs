@@ -256,6 +256,10 @@ impl Server {
         let Some((_, work)) = station.work(load.item) else { return };
         let made = load.count / work.takes * work.gives;
         self.stations.loads.remove(&pos);
+        // A full load, worked: now and then it comes out better than it should.
+        if load.count == station.holds {
+            self.seek_work(agent, pos, station.ready);
+        }
         self.set_block(pos, station.empty);
         let Some(player) = self.players.get_mut(&agent) else { return };
         let left = player.inventory.add(work.output, made);

@@ -15,7 +15,7 @@ use crate::hud::combat::{Rgb, blow_name};
 pub const FILE: &str = "combat_fx.ron";
 
 /// Sound names every package set must give between them; the others (`swing.<class>`,
-/// `hit.<style>`, `hit.shell`) are optional.
+/// `hit.<style>`, `hit.<body>`) are optional.
 pub const SOUNDS: [&str; 14] = ["swing", "hit", "beat", "flourish", "counter", "kill", "miss", "bleed", "hurt", "blocked", "perfect", "dodge", "guard", "stagger"];
 
 /// A burst of particles: how many, how fast they fly out, how long they last, how wide,
@@ -51,6 +51,42 @@ pub struct HitLook {
     pub weigh: Weigh,
     pub sparks: Burst,
     pub tufts: Burst,
+    #[serde(default)]
+    pub mark: MarkStyle,
+}
+
+/// The glint over a creature as it winds up its blow: how long it shows, how big (blocks,
+/// over a creature a block tall), and its colour (linear, past 1 glowing), its own for a
+/// blow no guard stops.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GlintLook {
+    pub life: f32,
+    pub size: f32,
+    pub colour: (f32, f32, f32),
+    pub heavy: (f32, f32, f32),
+}
+
+/// The mark a blow leaves where it lands (`render::marks`): how long it shows, how big
+/// beside its creature's height (and at the least and most, blocks), its colour (linear,
+/// past 1 glowing), and a flourish's, counter's or killing blow's own, so many times bigger.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarkStyle {
+    pub life: f32,
+    pub size: f32,
+    pub least: f32,
+    pub most: f32,
+    pub colour: (f32, f32, f32),
+    pub strong: (f32, f32, f32),
+    pub big: f32,
+}
+
+impl Default for MarkStyle {
+    /// A hit given without one leaves a plain white mark.
+    fn default() -> Self {
+        MarkStyle { life: 0.13, size: 0.6, least: 0.4, most: 1.1, colour: (1.5, 1.5, 1.5), strong: (3.0, 1.9, 0.6), big: 1.35 }
+    }
 }
 
 /// How a flinch is sized: a creature `mass` cubic blocks big (its width squared by its
@@ -198,8 +234,8 @@ pub struct MarkerLook {
 
 /// A shot from a sling or a bow, flying from the hand to what it was loosed at: how fast
 /// (blocks a second), how high it arcs over the way (blocks at the middle of a flight 10
-/// blocks long, more for longer), the missile drawn (`length` along its flight by `width`
-/// across, in `colour`), the trail it leaves, how far the hand kicks back as it is loosed,
+/// blocks long, more for longer), the trail it leaves, how far the hand kicks back as it is
+/// loosed,
 /// the puff where it lands (unset colour: the coat of the creature it struck, else dust), and
 /// the sounds it lands with on a creature (`hit`) or anything else (`land`).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -207,9 +243,6 @@ pub struct MarkerLook {
 pub struct ShotLook {
     pub speed: f32,
     pub arc: f32,
-    pub length: f32,
-    pub width: f32,
-    pub colour: Rgb,
     pub trail: TrailLook,
     pub kick: f32,
     pub puff: Burst,
@@ -242,57 +275,27 @@ pub struct CameraLook {
     pub block_jolt: f32,
     pub recoil: f32,
     pub punch_seconds: f32,
+    /// Degrees the view is carried along with a blow that lands.
+    pub push: f32,
     pub perfect_sparks: Burst,
     /// Degrees the view leans into a dodge, and the seconds it takes.
     pub dodge_lean: f32,
     pub dodge_seconds: f32,
 }
 
-/// One layer of a synthesized sound (see `combat_fx.ron`).
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub enum Layer {
-    Click { gain: f32 },
-    Tone { from: f32, to: f32, seconds: f32, gain: f32 },
-    Noise { low: f32, high: f32, attack: f32, seconds: f32, gain: f32 },
-    Sweep { from: f32, to: f32, seconds: f32, gain: f32 },
-    Ring { freq: f32, partials: Vec<f32>, seconds: f32, gain: f32 },
-    Crackle { low: f32, high: f32, grains: u32, seconds: f32, gain: f32 },
-    /// Another layer, starting `at` seconds in: a tell's snap at the end of its wind-up.
-    Later { at: f32, layer: Box<Layer> },
-}
-
-impl Layer {
-    /// Seconds it lasts, its tail included.
-    pub fn seconds(&self) -> f32 {
-        match self {
-            Layer::Click { .. } => 0.006,
-            Layer::Tone { seconds, .. } | Layer::Noise { seconds, .. } | Layer::Sweep { seconds, .. } | Layer::Ring { seconds, .. } | Layer::Crackle { seconds, .. } => *seconds,
-            Layer::Later { at, layer } => at + layer.seconds(),
-        }
-    }
-}
-
-/// A fight sound: synthesized from layers, or one of the package's recordings.
+/// A fight sound: its takes, how loud they play and how far off their pitch each may be.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SoundDef {
     pub gain: f32,
-    #[serde(default)]
-    pub layers: Vec<Layer>,
-    #[serde(default)]
-    pub drive: f32,
-    #[serde(default)]
-    pub room: f32,
-    #[serde(default = "default_variants")]
-    pub variants: u32,
     /// Paths within the package, made asset paths (`content/<package>/...`) as it loads.
-    #[serde(default)]
-    pub recordings: Vec<String>,
+    pub takes: Vec<String>,
+    #[serde(default = "loose")]
+    pub loose: f32,
 }
 
-fn default_variants() -> u32 {
-    4
+fn loose() -> f32 {
+    0.05
 }
 
 #[derive(Default, Deserialize)]
@@ -304,7 +307,9 @@ struct FxFile {
     strikes: BTreeMap<String, StrikeLook>,
     stagger: Option<StaggerLook>,
     camera: Option<CameraLook>,
+    glint: Option<GlintLook>,
     sounds: BTreeMap<String, SoundDef>,
+    struck: BTreeMap<String, Vec<String>>,
     tells: BTreeMap<String, TellLook>,
     shots: BTreeMap<String, ShotLook>,
 }
@@ -318,7 +323,11 @@ pub struct FightLook {
     pub strikes: BTreeMap<String, StrikeLook>,
     pub stagger: StaggerLook,
     pub camera: CameraLook,
+    pub glint: GlintLook,
     pub sounds: BTreeMap<String, SoundDef>,
+    /// What each creature is made of where it is struck (`shell`, `wood`, `spirit`), by its
+    /// name, for the sound over a hit (`hit.shell`): flesh, if it is not here.
+    pub struck: BTreeMap<String, String>,
     /// Wind-ups told by sound and marker, by the creature's name and its move's
     /// (`rootmother.grasp`), or its name alone for its plain attack.
     pub tells: BTreeMap<String, TellLook>,
@@ -379,7 +388,7 @@ impl FightLook {
         for file in files.iter().filter(|f| f.name == FILE) {
             let mut given: FxFile = options.from_str(&file.source).map_err(|e| format!("{}/{FILE}: {e}", file.package))?;
             for sound in given.sounds.values_mut() {
-                for path in &mut sound.recordings {
+                for path in &mut sound.takes {
                     *path = format!("content/{}/{path}", file.package);
                 }
             }
@@ -387,9 +396,11 @@ impl FightLook {
             all.death = given.death.or(all.death);
             all.stagger = given.stagger.or(all.stagger);
             all.camera = given.camera.or(all.camera);
+            all.glint = given.glint.or(all.glint);
             all.blows.extend(given.blows);
             all.strikes.extend(given.strikes);
             all.sounds.extend(given.sounds);
+            all.struck.extend(given.struck);
             all.tells.extend(given.tells);
             all.shots.extend(given.shots);
         }
@@ -400,7 +411,9 @@ impl FightLook {
             strikes: all.strikes,
             stagger: all.stagger.ok_or(format!("no package's {FILE} gives the stagger"))?,
             camera: all.camera.ok_or(format!("no package's {FILE} gives the camera"))?,
+            glint: all.glint.ok_or(format!("no package's {FILE} gives the glint"))?,
             sounds: all.sounds,
+            struck: all.struck.into_iter().flat_map(|(body, names)| names.into_iter().map(move |name| (name, body.clone()))).collect(),
             tells: all.tells,
             shots: all.shots,
         };
@@ -440,6 +453,7 @@ impl FightLook {
             ("camera.block_jolt", camera.block_jolt),
             ("camera.recoil", camera.recoil),
             ("camera.punch_seconds", camera.punch_seconds),
+            ("camera.push", camera.push),
             ("camera.dodge_lean", camera.dodge_lean),
             ("camera.dodge_seconds", camera.dodge_seconds),
         ];
@@ -462,6 +476,13 @@ impl FightLook {
                 "{FILE}: hit.weigh has a mass above 0, heavy 0.1 to 1, light 1 to 4, glancing 0.1 to 1 and telling 1 to 3 (mass {}, heavy {}, light {}, glancing {}, telling {})",
                 weigh.mass, weigh.heavy, weigh.light, weigh.glancing, weigh.telling
             ));
+        }
+        if !(0.05..=1.0).contains(&self.glint.life) || !(0.0..=2.0).contains(&self.glint.size) {
+            return Err(format!("{FILE}: the glint shows 0.05 to 1 s and is at most 2 blocks across"));
+        }
+        let mark = hit.mark;
+        if !(0.02..=1.0).contains(&mark.life) || !(0.0..=4.0).contains(&mark.size) || !(0.05..=mark.most).contains(&mark.least) || mark.most > 6.0 || !(0.5..=3.0).contains(&mark.big) {
+            return Err(format!("{FILE}: hit.mark shows 0.02 to 1 s, 0 to 4 of a creature's height, 0.05 to 6 blocks at least and most, and is 0.5 to 3 times as big for a strong blow"));
         }
         if hit.stop_most > 0.25 || death.stop > 0.25 {
             return Err(format!("{FILE}: a freeze longer than 0.25 s reads as a stall (hit.stop_most {}, death.stop {})", hit.stop_most, death.stop));
@@ -500,10 +521,11 @@ impl FightLook {
             return Err(format!("{FILE}: the stagger's stance turns at most 2 radians, moves at most 2 heights, and rears from 0 to 1"));
         }
         for (name, tell) in &self.tells {
-            let sound = self.sounds.get(&tell.sound).ok_or(format!("{FILE}: the {name} tell's sound `{}` is not given", tell.sound))?;
-            let longest = sound.layers.iter().map(Layer::seconds).fold(0.0, f32::max);
-            if !(0.0..=longest.max(0.0)).contains(&tell.peak) && sound.recordings.is_empty() {
-                return Err(format!("{FILE}: the {name} tell's sound peaks {} s in, past its end", tell.peak));
+            if !self.sounds.contains_key(&tell.sound) {
+                return Err(format!("{FILE}: the {name} tell's sound `{}` is not given", tell.sound));
+            }
+            if !(0.0..=3.0).contains(&tell.peak) {
+                return Err(format!("{FILE}: the {name} tell's sound peaks {} s in, not from 0 to 3", tell.peak));
             }
             if let Some(marker) = tell.marker
                 && (!(0.05..=1.0).contains(&marker.alpha) || !(0.02..=1.0).contains(&marker.width))
@@ -518,15 +540,13 @@ impl FightLook {
             let trail = &shot.trail;
             let fine = (5.0..=120.0).contains(&shot.speed)
                 && (0.0..=3.0).contains(&shot.arc)
-                && (0.02..=2.0).contains(&shot.length)
-                && (0.01..=0.5).contains(&shot.width)
                 && (0.0..=0.3).contains(&shot.kick)
                 && (0.05..=4.0).contains(&trail.every)
                 && (0.005..=0.5).contains(&trail.size)
                 && (0.02..=2.0).contains(&trail.life)
                 && (0.0..=1.0).contains(&trail.alpha);
             if !fine {
-                return Err(format!("{FILE}: the {name} shot flies 5 to 120 blocks a second, arcs 0 to 3 blocks, is 0.02 to 2 long and 0.01 to 0.5 wide, kicks 0 to 0.3, and leaves a speck every 0.05 to 4 blocks 0.005 to 0.5 wide for 0.02 to 2 s at 0 to 1 opaque"));
+                return Err(format!("{FILE}: the {name} shot flies 5 to 120 blocks a second, arcs 0 to 3 blocks, kicks 0 to 0.3, and leaves a speck every 0.05 to 4 blocks 0.005 to 0.5 wide for 0.02 to 2 s at 0 to 1 opaque"));
             }
             let puff = shot.puff;
             if puff.count > 64 || !(puff.life > 0.0 && puff.life <= 4.0) || !(puff.size > 0.0 && puff.size <= 2.0) || !(puff.speed >= 0.0 && puff.speed <= 30.0) {
@@ -557,33 +577,13 @@ fn stance_fits(stance: Stance) -> bool {
     parts.iter().all(|v| v.is_finite() && v.abs() <= 2.0) && (0.0..=1.0).contains(&stance.rear)
 }
 
-/// A sound that can be made: some layers or recordings, sensible gains, times and pitches.
-fn layer_ok(layer: &Layer) -> bool {
-    let audible = |hz: f32| (20.0..=12_000.0).contains(&hz);
-    match layer {
-        Layer::Click { gain } => (0.0..=2.0).contains(gain),
-        Layer::Tone { from, to, seconds, gain } | Layer::Sweep { from, to, seconds, gain } => audible(*from) && audible(*to) && *seconds > 0.0 && *seconds <= 3.0 && (0.0..=2.0).contains(gain),
-        Layer::Noise { low, high, attack, seconds, gain } => audible(*low) && audible(*high) && low < high && *attack >= 0.0 && attack < seconds && *seconds <= 3.0 && (0.0..=2.0).contains(gain),
-        Layer::Ring { freq, partials, seconds, gain } => audible(*freq) && !partials.is_empty() && partials.iter().all(|p| *p > 0.0 && audible(freq * p)) && *seconds > 0.0 && *seconds <= 3.0 && (0.0..=2.0).contains(gain),
-        Layer::Crackle { low, high, grains, seconds, gain } => audible(*low) && audible(*high) && low < high && (1..=200).contains(grains) && *seconds > 0.0 && *seconds <= 3.0 && (0.0..=2.0).contains(gain),
-        Layer::Later { at, layer } => (0.0..=2.0).contains(at) && layer_ok(layer),
-    }
-}
-
+/// A sound that can be played: some takes, at a sensible loudness and pitch.
 fn check_sound(name: &str, sound: &SoundDef) -> Result<(), String> {
-    if sound.layers.is_empty() && sound.recordings.is_empty() {
-        return Err(format!("{FILE}: the {name} sound has no layers and no recordings"));
+    if sound.takes.is_empty() {
+        return Err(format!("{FILE}: the {name} sound has no takes"));
     }
-    if !(0.0..=2.0).contains(&sound.gain) || !(0.0..=8.0).contains(&sound.drive) || !(0.0..=0.8).contains(&sound.room) {
-        return Err(format!("{FILE}: the {name} sound's gain is 0 to 2, its drive 0 to 8 and its room 0 to 0.8"));
-    }
-    if !(1..=8).contains(&sound.variants) {
-        return Err(format!("{FILE}: the {name} sound has 1 to 8 variants, not {}", sound.variants));
-    }
-    for layer in &sound.layers {
-        if !layer_ok(layer) {
-            return Err(format!("{FILE}: a layer of the {name} sound cannot be made: {layer:?} (pitches 20 to 12000 Hz, times over 0 to 3 s, gains 0 to 2)"));
-        }
+    if !(0.0..=2.0).contains(&sound.gain) || !(0.0..=0.3).contains(&sound.loose) {
+        return Err(format!("{FILE}: the {name} sound's gain is 0 to 2, and it is loose by 0 to 0.3"));
     }
     Ok(())
 }
@@ -631,19 +631,19 @@ mod tests {
         let later = ContentFile {
             package: "mod".into(),
             name: FILE.into(),
-            source: r#"(blows: { "plain": (stop: 0.5, sparks: 2.0, punch: 0.1) }, sounds: { "kill": (gain: 0.5, recordings: ["sounds/kill.ogg"]) })"#.into(),
+            source: r#"(blows: { "plain": (stop: 0.5, sparks: 2.0, punch: 0.1) }, sounds: { "kill": (gain: 0.5, takes: ["sounds/kill.ogg"]) })"#.into(),
         };
         let look = FightLook::load(&[core(), later]).unwrap();
         assert_eq!(look.blow(Blow::Plain).stop, 0.5);
         assert_eq!(look.blow(Blow::Beat), FightLook::load(&[core()]).unwrap().blow(Blow::Beat));
-        assert_eq!(look.sounds["kill"].recordings, vec!["content/mod/sounds/kill.ogg".to_owned()]);
+        assert_eq!(look.sounds["kill"].takes, vec!["content/mod/sounds/kill.ogg".to_owned()]);
     }
 
     #[test]
     fn what_cannot_be_is_refused() {
         let with = |source: &str| FightLook::load(&[core(), ContentFile { package: "mod".into(), name: FILE.into(), source: source.into() }]);
-        assert!(with(r#"(sounds: { "hit": (gain: 0.5) })"#).unwrap_err().contains("no layers"));
-        assert!(with(r#"(sounds: { "hit": (gain: 0.5, layers: [Tone(from: 5, to: 50, seconds: 0.1, gain: 1)]) })"#).unwrap_err().contains("cannot be made"));
+        assert!(with(r#"(sounds: { "hit": (gain: 0.5, takes: []) })"#).unwrap_err().contains("no takes"));
+        assert!(with(r#"(sounds: { "hit": (gain: 3, takes: ["a.ogg"]) })"#).unwrap_err().contains("gain is 0 to 2"));
         assert!(with(r#"(strikes: { "stab": (coil: (nod: 0, crouch: 0, rear: 2, lean: 0, paw: 0), strike: (nod: 0, crouch: 0, rear: 0, lean: 0, paw: 0), snap: 0.1, settle: 0.2) })"#).unwrap_err().contains("rear from 0 to 1"));
         let hit = r#"(hit: (stop: 0.5, stop_per_share: 0, stop_most: 0.5, shake: 0, white: 0, red: 0, flinch: 0, recoil: 0, tilt: 0, squash: 0,
             sparks: (count: 1, speed: 1, life: 1, size: 0.1), tufts: (count: 1, speed: 1, life: 1, size: 0.1)))"#;
@@ -660,6 +660,9 @@ mod tests {
         for weigh in ["(mass: 0, light: 1.8, heavy: 0.4, glancing: 0.7, telling: 1.5)", "(mass: 0.5, light: 0.5, heavy: 0.4, glancing: 0.7, telling: 1.5)", "(mass: 0.5, light: 1.8, heavy: 2, glancing: 0.7, telling: 1.5)", "(mass: 0.5, light: 1.8, heavy: 0.4, glancing: 0, telling: 1.5)", "(mass: 0.5, light: 1.8, heavy: 0.4, glancing: 0.7, telling: 9)"] {
             assert!(with(&weighed(weigh)).unwrap_err().contains("hit.weigh"), "{weigh} let through");
         }
+        assert!(with("(glint: (life: 9, size: 0.4, colour: (1, 1, 1), heavy: (1, 0, 0)))").unwrap_err().contains("glint"));
+        let marked = weighed("()").replace(", weigh: ()", ", mark: (life: 0.1, size: 1, least: 2, most: 1, colour: (1, 1, 1), strong: (1, 1, 1), big: 1)");
+        assert!(with(&marked).unwrap_err().contains("hit.mark"));
         let stagger = |sway: f32, rate: f32, ease: f32, rear: f32| {
             format!(
                 "(stagger: (stance: (nod: 0.5, crouch: 0.1, rear: {rear}, lean: -0.1, paw: 0), sway: {sway}, sway_rate: {rate}, ease: {ease}, sparks: (count: 6, speed: 0.8, life: 0.7, size: 0.06)))"

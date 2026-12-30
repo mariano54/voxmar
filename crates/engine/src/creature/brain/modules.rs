@@ -915,6 +915,10 @@ impl Module for Defend {
     }
 }
 
+/// How much nearer than it stands off (`Creature::stands_off`) it lets a player come between
+/// blows before it gives ground.
+const STEP_BACK: f32 = 0.25;
+
 /// Closes on a target and strikes when in reach; stalkers creep crouched and pounce.
 fn strike(ctx: &Ctx, mind: &mut Mind, target: Option<Seen>, stalks: bool) -> Decision {
     let Some(p) = target else { return Decision::default() };
@@ -985,6 +989,15 @@ fn strike(ctx: &Ctx, mind: &mut Mind, target: Option<Seen>, stalks: bool) -> Dec
         decision.attack = Some(p.id);
         decision.pose = Pose::Attacking;
         mind.cooldown = def.attack.map_or(1.0, |a| a.every);
+    } else if mind.cooldown > 0.0 {
+        // Between blows with the player right at it, it gives ground, facing them, to where
+        // all of it is in their view.
+        let off = ctx.creature.stands_off(ctx.at.scale, p.position.y - ctx.at.position.y, 0.0);
+        if d < off - STEP_BACK {
+            let away = (ctx.at.position - p.position).with_y(0.0).try_normalize().unwrap_or(Vec3::X);
+            decision.goal = Some(p.position + away * off);
+            decision.speed = walk(ctx) * 1.3;
+        }
     }
     decision
 }
@@ -1051,8 +1064,8 @@ impl Module for Routine {
         if !there {
             return Decision { goal: Some(errand.to), speed: walk(ctx) * errand.pace, ..Default::default() };
         }
-        // Awake, they turn to a player close by.
-        let near = ctx.nearest().filter(|p| ctx.distance(p.position) < self.look && errand.pose != Pose::Resting);
+        // Awake and not busy, they turn to a player close by.
+        let near = ctx.nearest().filter(|p| ctx.distance(p.position) < self.look && !matches!(errand.pose, Pose::Resting | Pose::Working));
         Decision { face: near.map(|p| p.position).or(errand.face), pose: errand.pose, ..Default::default() }
     }
 }

@@ -1058,8 +1058,9 @@ impl WanderRegistry {
             if registry.by_name.contains_key(&def.name) {
                 return Err(error("another event has this name".into()));
             }
-            if !(def.weight.is_finite() && def.weight > 0.0) {
-                return Err(error("`weight` must be above 0".into()));
+            // One of no weight never comes by chance, only when it is sent for by name.
+            if !(def.weight.is_finite() && def.weight >= 0.0) {
+                return Err(error("`weight` must be 0 or more".into()));
             }
             if def.daylight.0 > def.daylight.1 || def.daylight.0 < 0.0 || def.daylight.1 > 1.0 {
                 return Err(error("`daylight` is a range within 0 to 1".into()));

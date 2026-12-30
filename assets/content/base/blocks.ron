@@ -205,11 +205,11 @@
             tags: ["creative_only", "soil", "worn", "natural", "surface"],
         ),
         (name: "packed_earth", texture_variety: (turn: true, mirror: true), sound: Soil, textures: All("packed_earth"), hardness: 0.6, drops: "dirt", color: (150, 116, 80), tags: ["creative_only", "soil", "worn", "path", "surface"]),
-        (name: "clay", texture_variety: (turn: true, mirror: true), sound: Soil, textures: All("clay"), hardness: 0.6, color: (160, 166, 179), tags: ["clay", "wet", "natural"]),
+        (name: "clay", texture_variety: (turn: true, mirror: true), sound: Soil, textures: All("clay"), hardness: 0.6, color: (160, 166, 179), tags: ["patch", "clay", "wet", "natural"]),
         // Daub: clay worked over wattle or earth, a sound wall that does not burn. Clay held to
         // the side of a wattle panel (blocks_building.ron) or an earth wall coats it in place.
         (name: "daub", sound: Soil, textures: All("daub"), hardness: 1.0, color: (205, 185, 150), tags: ["daub", "wall", "building", "shelter:sound"]),
-        (name: "gravel", texture_variety: (turn: true, mirror: true), sound: Gravel, textures: All("gravel"), hardness: 0.6, color: (136, 126, 126), tags: ["gravel", "natural", "surface"], coat: Some((with: "clay", into: "daub"))),
+        (name: "gravel", texture_variety: (turn: true, mirror: true), sound: Gravel, textures: All("gravel"), hardness: 0.6, color: (136, 126, 126), tags: ["patch", "gravel", "natural", "surface"], coat: Some((with: "clay", into: "daub"))),
         (name: "loam", texture_variety: (turn: true, mirror: true), sound: Soil, textures: All("loam"), hardness: 0.5, color: (94, 71, 54), tags: ["creative_only", "soil", "fertile", "natural", "surface"]),
         (name: "peat", texture_variety: (turn: true, mirror: true), sound: Mud, textures: All("peat"), hardness: 0.5, color: (55, 42, 33), tags: ["soil", "wet", "acidic", "fuel", "natural", "surface", "wetland"]),
         (name: "red_earth", texture_variety: (turn: true, mirror: true), sound: Soil, textures: All("red_earth"), hardness: 0.5, color: (157, 74, 47), tags: ["soil", "dry", "natural", "surface", "tropical", "savanna"]),

@@ -10,6 +10,7 @@ Part of the creatures, food and breeding design:
 - [skills.md](skills.md): the skill list and level guides
 - [systems-web.md](systems-web.md): how all of it connects
 - [creature-data.md](creature-data.md): the data formats and modding
+- [models.md](models.md): modelled bodies and their animation, and how to add a species
 
 Sources: the mob survey (35 mods, 894 creatures, `research/mob-mods.html`, published at
 https://claude.ai/artifact/SLhdhhcRaJyEYQmiSVxubW) and the farming research
@@ -24,7 +25,7 @@ https://claude.ai/artifact/SLhdhhcRaJyEYQmiSVxubW) and the farming research
 | 3 | Where they live | A shared pool, like plants: each species states its comfort (temperature, moisture, aether, light, water) and biome selectors; it appears wherever it fits. A mod's creature turns up in every fitting biome without editing a biome. |
 | 4 | How many | Rare by default. A regional population process holds numbers per 128-block cell; individuals exist only near players. Hunting lowers numbers, which recover over days. |
 | 5 | Supernatural | About 20% of species, tied to the aether field. Rare in ordinary land, the norm in fantasy biomes. Ordinary species also have rare aether variants, and breeding can produce them. |
-| 6 | Models | Box models built from a small part library (body, head, legs, tail, wings, horns), coloured by genes; animated procedurally. CC0 or CC-BY packs (Quaternius, Kenney) may replace them later. Never Mojang models. |
+| 6 | Models | Box models built from a small part library (body, head, legs, tail, wings, horns), coloured by genes; animated procedurally. Since Dec 29 most animals are modelled bodies on skeletons with clips, and villagers, players, the shambler and the hollow warden are people dressed from one wardrobe ([models.md](models.md)). CC0 or CC-BY packs (Quaternius, Kenney) may replace them later. Never Mojang models. |
 | 7 | Server authority | The server simulates creatures and sends position, pose and look; clients interpolate and draw. |
 
 ## Kinds of creature

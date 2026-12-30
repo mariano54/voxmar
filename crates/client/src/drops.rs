@@ -6,6 +6,7 @@
 //! The server owns every item (see `server::items`); this only draws them, through
 //! `render::items`.
 
+use bevy::math::Affine3A;
 use bevy::prelude::*;
 use rustc_hash::FxHashMap;
 use voxmar_engine::action::ActionTarget;
@@ -21,7 +22,9 @@ use crate::breaking::sky_light;
 use crate::menu::Screen;
 use crate::net::{Net, RemotePlayers};
 use crate::player::{LocalPlayer, UiState};
+use crate::held::Catalog;
 use crate::render::items::{CAPACITY, ItemModel, ItemModels, Shape};
+use crate::render::models::{ModelBank, ModelInstance, ModelInstances, Place};
 use crate::render::particles::TexturePieces;
 use crate::sfx::{Cue, SoundCue};
 use crate::world::ClientWorld;
@@ -174,11 +177,12 @@ pub(crate) fn show(
     creatures: Res<crate::creatures::Creatures>,
     pieces: Option<Res<TexturePieces>>,
     mut drops: ResMut<Drops>,
-    mut models: ResMut<ItemModels>,
+    (mut models, mut modelled, catalog, bank): (ResMut<ItemModels>, ResMut<ModelInstances>, Res<Catalog>, Res<ModelBank>),
     mut cues: MessageWriter<SoundCue>,
 ) {
     let (now, dt) = (time.elapsed_secs(), time.delta_secs());
     let eye = player.eye();
+    modelled.0.clear();
     // Where an item flies to: the middle of whoever picked it up. None for another player
     // too far off to be told of (`Limits::players_seen`): it fades where it was.
     let collector_at = |id: Option<PlayerId>| match id {
@@ -216,7 +220,18 @@ pub(crate) fn show(
             item.lit_cell = Some(cell);
             item.light = [sky_light(&world, cell), block_light(&world, cell)];
         }
-        push_models(&mut models.0, &world, pieces.as_deref(), item, scale);
+        match catalog.of(item.stack.item) {
+            Some((model, palette)) => modelled.0.push(ModelInstance {
+                model,
+                palette,
+                place: Place::World(lying(bank.bounds(model), item.position, now + item.phase, scale)),
+                poses: (0, 0),
+                blend: 0.0,
+                light: item.light,
+                flash: 0.0,
+            }),
+            None => push_models(&mut models.0, &world, pieces.as_deref(), item, scale),
+        }
     }
     // Too many to draw: the nearest go first.
     if models.0.len() > CAPACITY {
@@ -327,6 +342,18 @@ fn pickup_flight(from: Vec3, to: Option<Vec3>, t: f32) -> (Vec3, f32) {
         Some(to) => (from.lerp(to, t * t), 1.0),
         None => (from, 1.0 - t),
     }
+}
+
+/// How long a dropped thing with a model of its own is drawn, from end to end.
+const MODEL_SIZE: f32 = 0.72;
+
+/// Where a model `bounds` big lies dropped at `at`, `age` seconds on: leant over, turning
+/// and bobbing as the other items do (items.wgsl).
+fn lying((low, high): (Vec3, Vec3), at: Vec3, age: f32, scale: f32) -> Affine3A {
+    let size = scale * MODEL_SIZE / (high - low).max_element().max(0.05);
+    let middle = at + Vec3::Y * (BOB + SPRITE_SIZE / 2.0 + (age * 2.0).sin() * BOB);
+    let turn = Quat::from_rotation_y(age) * Quat::from_rotation_z(-0.7) * Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    Affine3A::from_scale_rotation_translation(Vec3::splat(size), turn, middle) * Affine3A::from_translation(-(low + high) / 2.0)
 }
 
 fn push_models(models: &mut Vec<ItemModel>, world: &ClientWorld, pieces: Option<&TexturePieces>, item: &Shown, scale: f32) {

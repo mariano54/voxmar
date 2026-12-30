@@ -17,7 +17,8 @@
 //! as `OUT-000.png` on, for checking how things move (wind, water, weather). It starts once
 //! the world has settled, or with `--clip-join` the moment the player joins (to see what
 //! joining shows); `--clip-command LINE` runs a console command as it starts (`/weather
-//! clear`, to watch the weather change).
+//! clear`, to watch the weather change), and `--clip-open SCREEN` opens a screen a third of
+//! the way through and closes it two thirds through, to see how it moves.
 //!
 //! Still shots wait for the weather to be ready (`weather::WeatherReady`) as well as the
 //! world, so they show the place's own weather and air.
@@ -49,6 +50,7 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_dis
 
 use voxmar_protocol::TICKS_PER_DAY;
 
+use crate::hud::screens::GameScreen;
 use crate::menu::Screen;
 use crate::player::{LocalPlayer, UiState};
 use crate::render::DayCycle;
@@ -88,6 +90,8 @@ pub struct CapturePlugin {
     pub clip: Option<f32>,
     /// Start the clip on joining, and run these console lines as it starts.
     pub clip_join: bool,
+    /// A screen opened a third of the way through the clip and closed two thirds through.
+    pub clip_open: Option<GameScreen>,
     pub clip_commands: Vec<String>,
     /// A mouse button to hold at the start of the clip (see the module docs).
     pub press: Option<MouseButton>,
@@ -169,6 +173,7 @@ impl Plugin for CapturePlugin {
             clip: self.clip.map(|seconds| Clip {
                 frames: (seconds * CLIP_RATE as f32).ceil() as u32,
                 join: self.clip_join,
+                open: self.clip_open,
                 commands: self.clip_commands.clone(),
                 ..default()
             }),
@@ -194,12 +199,13 @@ impl Plugin for CapturePlugin {
         .add_systems(PostStartup, render_offscreen.run_if(|state: Res<Capture>| !state.windowed))
         .add_systems(
             Update,
-            (target_ui.run_if(|state: Res<Capture>| !state.windowed), capture, measure_flicker.after(capture), record_clip.after(capture), list_spills.after(capture)),
+            (target_ui.run_if(|state: Res<Capture>, studio: Option<Res<crate::studio::Studio>>| !state.windowed && studio.is_none()), capture, measure_flicker.after(capture), record_clip.after(capture), list_spills.after(capture)),
         )
         .add_systems(
             Update,
             mine.after(crate::interact::InteractSystems).before(crate::breaking::EffectSystems).run_if(in_state(Screen::InGame)),
         )
+        .add_systems(Update, open_in_clip.in_set(crate::hud::screens::ScreenSystems).run_if(in_state(Screen::InGame)))
         .add_systems(Update, (hold, wear, press, dig, showcase, fill_grid).before(crate::interact::InteractSystems).run_if(in_state(Screen::InGame)))
         .add_systems(
             PostUpdate,
@@ -210,8 +216,8 @@ impl Plugin for CapturePlugin {
     }
 }
 
-#[derive(Resource)]
-struct Capture {
+#[derive(Resource, Default)]
+pub(crate) struct Capture {
     path: PathBuf,
     pose: Option<[f32; 5]>,
     flight: Option<f32>,
@@ -263,6 +269,11 @@ struct Capture {
 }
 
 impl Capture {
+    /// Whether a `--clip` is being recorded.
+    pub(crate) fn rolling(&self) -> bool {
+        self.clip.as_ref().is_some_and(|clip| clip.started)
+    }
+
     /// A shot of what is drawn: the offscreen image, or the window. The image is named with
     /// its scale factor, as the camera names it, or Bevy takes it for another target.
     fn screenshot(&self) -> Screenshot {
@@ -280,6 +291,7 @@ struct Clip {
     frames: u32,
     /// Starts on joining rather than once settled, and runs these lines as it starts.
     join: bool,
+    open: Option<GameScreen>,
     commands: Vec<String>,
     started: bool,
     /// Shots asked for, and shots written.
@@ -704,7 +716,7 @@ fn capture(
     (weather, air, launch, creatures): (
         Res<crate::weather::ClientWeather>, Res<crate::weather::atmosphere::ClientAtmosphere>, Res<crate::session::Launch>, Res<crate::creatures::Creatures>,
     ),
-    (ready, mut console, net): (Res<crate::weather::WeatherReady>, ResMut<crate::hud::console::Console>, Res<crate::net::Net>),
+    (ready, mut console, net): (Res<crate::weather::WeatherReady>, ResMut<crate::hud::console::Console>, Option<Res<crate::net::Net>>),
 ) {
     // Real time while `--flicker` stops the game's clock.
     let now = if state.flicker.is_some() { real.elapsed_secs() } else { time.elapsed_secs() };
@@ -779,12 +791,12 @@ fn capture(
         }
         // The server's clock when the server is this process's own; for a remote join, the
         // client's (whose frames count for at most 250 ms each).
-        let server_now = net.server().map_or(now, |server| server.ticks() as f32 / voxmar_protocol::TICKS_PER_SECOND as f32);
+        let server_now = net.as_ref().and_then(|net| net.server()).map_or(now, |server| server.ticks() as f32 / voxmar_protocol::TICKS_PER_SECOND as f32);
         match state.lift_asked {
             None => {
                 // `VOXMAR_CAPTURE_DROP_LIFT` asks for nothing, as if the teleport were lost: to
                 // show that an unanswered one fails the capture.
-                if std::env::var_os("VOXMAR_CAPTURE_DROP_LIFT").is_none() {
+                if let Some(net) = net.filter(|_| std::env::var_os("VOXMAR_CAPTURE_DROP_LIFT").is_none()) {
                     net.command(&format!("tp {} {FLIGHT_HEIGHT} {}", player.position.x, player.position.z));
                 }
                 state.lift_asked = Some(server_now);
@@ -980,6 +992,17 @@ fn record_clip(mut commands: Commands, mut state: ResMut<Capture>, real: Res<Tim
     }
 }
 
+/// Opens and closes `--clip-open`'s screen, as its key would.
+fn open_in_clip(state: Res<Capture>, mut ui: ResMut<UiState>, mut last: Local<u32>) {
+    let Some(clip) = state.clip.as_ref().filter(|clip| clip.started) else { return };
+    let Some(screen) = clip.open else { return };
+    let crossed = |frame: u32| *last < frame && clip.taken >= frame;
+    if crossed(clip.frames / 3) || crossed(clip.frames * 2 / 3) {
+        crate::hud::screens::toggle(&mut ui, screen);
+    }
+    *last = clip.taken;
+}
+
 /// Compares two RGBA8 images: how many pixels changed by more than `FLICKER_LEVELS` in any
 /// channel, and the first image dimmed with those pixels in red.
 fn flicker_map(a: &[u8], b: &[u8]) -> (usize, Vec<u8>) {
@@ -1064,6 +1087,43 @@ mod tests {
         assert!(stats.starts_with("200 frames, median 10.00 ms, p99 10.00 ms, max 50.00 ms, 1 frames over twice the median"), "{stats}");
         // The slowest 1% of 200 frames is the two slowest: 50 and 10 ms.
         assert!(stats.ends_with("mean 10.20 ms (98 fps), 1% low 33 fps"), "{stats}");
+    }
+
+    /// The menus have no game behind them (`--screen title`): nothing a capture reads may
+    /// be a game's own. Its connection once was, and every shot of a menu failed.
+    #[test]
+    fn a_menu_is_shot_with_no_game_running() {
+        use bevy::ecs::system::RunSystemOnce;
+        use crate::render::lod::LodPalette;
+        let content = voxmar_server::load_content(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
+        let registry = content.blocks.clone();
+        let terrain = crate::render::terrain::Terrain::detached();
+        let textures: Vec<_> = registry.textures().iter().map(|_| crate::textures::Rgba { width: 1, height: 1, pixels: vec![255; 4] }).collect();
+        let palette = LodPalette::new(&registry, &textures, &vec![default(); textures.len()]);
+        let mut world = World::new();
+        world.insert_resource(Lod::new(palette, terrain.clone(), 4));
+        world.insert_resource(ClientWorld::new(registry, 4, terrain));
+        world.insert_resource(crate::session::Launch { name: "tester".into(), host: false, content });
+        world.init_resource::<Time>();
+        world.init_resource::<Time<Real>>();
+        world.init_resource::<Time<Virtual>>();
+        world.init_resource::<Capture>();
+        world.init_resource::<DayCycle>();
+        world.init_resource::<LocalPlayer>();
+        world.init_resource::<DiagnosticsStore>();
+        world.init_resource::<Messages<AppExit>>();
+        world.init_resource::<crate::weather::ClientWeather>();
+        world.init_resource::<crate::weather::WeatherReady>();
+        world.init_resource::<crate::weather::atmosphere::ClientAtmosphere>();
+        world.init_resource::<crate::creatures::Creatures>();
+        world.init_resource::<crate::hud::console::Console>();
+        for screen in ["title", "worlds", "create", "join", "settings"] {
+            world.insert_resource(State::new(Screen::from_name(screen).expect("a screen `--screen` takes")));
+            let ran = [world.run_system_once(capture), world.run_system_once(measure_flicker), world.run_system_once(record_clip), world.run_system_once(hold_time)];
+            for ran in ran {
+                ran.unwrap_or_else(|e| panic!("--screen {screen}: {e}"));
+            }
+        }
     }
 
     #[test]

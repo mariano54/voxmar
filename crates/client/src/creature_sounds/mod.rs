@@ -29,15 +29,15 @@
 //! - A boss's own voice (its calls, roars and cries, not its steps) is one the music dips
 //!   under.
 
-use bevy::audio::{AudioPlayer, AudioSource, GlobalVolume, PlaybackSettings, SpatialListener, SpatialScale, Volume};
+use bevy::audio::{AudioSource, GlobalVolume};
 use bevy::prelude::*;
 use rustc_hash::FxHashMap;
 use voxmar_engine::creature::{Bark, CreatureId};
 
 use crate::session::Launch;
 use crate::settings::Settings;
-use crate::mix::{Category, Mix, PAN_SCALE, Voice, falloff};
-use crate::sfx::{self, Cue, MASTER, SoundCue};
+use crate::mix::{Category, Mix, Voice, falloff};
+use crate::sfx::{self, Cue, SoundCue, events::Event};
 use crate::world::ClientWorld;
 
 pub mod aether;
@@ -211,7 +211,7 @@ impl Plugin for CreatureSoundsPlugin {
             .add_systems(Startup, load)
             // After the creatures are shown, so what they did this frame is asked for (and
             // heard) this frame, not the next: a death is counted and cried in one frame.
-            .add_systems(Update, (shimmer_loaded, listen, play).chain().after(crate::creatures::ShowCreatures));
+            .add_systems(Update, (shimmer_loaded, play).chain().after(crate::creatures::ShowCreatures));
     }
 }
 
@@ -347,20 +347,6 @@ fn decode_mono(source: &AudioSource) -> Option<(Vec<f32>, u32)> {
     (!mono.is_empty()).then_some((mono, rate))
 }
 
-/// Gives the camera ears for panning, unless something else already did.
-///
-/// Rodio (0.22) pans a source towards the ear *farther* from it, so the ears are given
-/// swapped: a creature on the left then sounds on the left.
-fn listen(mut commands: Commands, cameras: Query<Entity, With<Camera3d>>, listeners: Query<(), With<SpatialListener>>) {
-    if !listeners.is_empty() {
-        return;
-    }
-    if let Some(camera) = cameras.iter().next() {
-        let ears = SpatialListener::new(0.3);
-        commands.entity(camera).insert(SpatialListener { left_ear_offset: ears.right_ear_offset, right_ear_offset: ears.left_ear_offset });
-    }
-}
-
 /// Whether a sound is dropped by its event's `chance` (`roll` drawn only if it may be): an
 /// answer to the player's hand never is.
 fn thinned(chance: f32, answering: bool, roll: impl FnOnce() -> f32) -> bool {
@@ -377,7 +363,10 @@ fn chatter(calls: f32, roll: f32) -> Kind {
 struct Voiced {
     clip: Handle<AudioSource>,
     at: Vec3,
+    /// How loud it is up close, how far it carries, and how loud it is here.
     volume: f32,
+    range: f32,
+    here: f32,
     speed: f32,
     id: u32,
     vocal: bool,
@@ -397,9 +386,9 @@ fn play(
     global: Option<Res<GlobalVolume>>,
     time: Res<Time>,
     cycle: Option<Res<crate::render::DayCycle>>,
-    listener: Query<&GlobalTransform, With<SpatialListener>>,
+    listener: Query<&GlobalTransform, With<Camera3d>>,
     mix: Option<Res<Mix>>,
-    mut cues: MessageWriter<SoundCue>,
+    (mut cues, mut events, mut falls): (MessageWriter<SoundCue>, MessageWriter<Event>, Local<Vec<(f32, Event)>>),
 ) {
     let mut asked = std::mem::take(&mut asked.0);
     let part = defs::Part::at(cycle.map_or(0.25, |cycle| cycle.ticks.rem_euclid(voxmar_protocol::TICKS_PER_DAY as f64) / voxmar_protocol::TICKS_PER_DAY as f64));
@@ -423,13 +412,25 @@ fn play(
         }
         heard.barks.push_back((sound.id, sound.kind, clips.unwrap_or_default()));
     }
+    // A body hits the ground as it finishes tipping over, by how heavy it is.
+    let now = time.elapsed_secs();
+    for sound in asked.iter().filter(|sound| sound.kind == Kind::Death) {
+        let death = &launch.content.creatures.get(sound.species).def;
+        let mass = mass(death.body.size, sound);
+        let size = if mass < 0.12 { "small" } else if mass < 1.2 { "medium" } else { "large" };
+        falls.push((now + death.death.fall, Event::new(format!("fall.{size}")).at(sound.position).pitched((1.0 / mass.max(0.02)).powf(0.06).clamp(0.85, 1.2))));
+    }
+    falls.retain(|(due, event)| {
+        if *due <= now {
+            events.write(event.clone());
+        }
+        *due > now
+    });
     // A silent run (a capture, VOXMAR_MUTE, the gate) decides nothing and plays nothing.
     if asked.is_empty() || !sfx::sound_on(global) {
         return;
     }
-    let Ok(ear) = listener.single().map(|t| t.translation()) else { return };
-    let now = time.elapsed_secs();
-    let master = MASTER * settings.sound_volume as f32 / 100.0;
+    let Some(ear) = listener.iter().next().map(|t| t.translation()) else { return };
     let mut wanted: Vec<Voiced> = Vec::new();
     for sound in asked {
         let creature = &launch.content.creatures.get(sound.species).def;
@@ -438,7 +439,8 @@ fn play(
         // How heavy it is, by the volume of its body, against a sheep's.
         let (width, height) = creature.body.size;
         let scale = sound.scale.max(0.2) * if sound.young { 0.6 } else { 1.0 };
-        let heft = (width * width * height * scale.powi(3) / 0.45).powf(0.3).clamp(0.12, 1.4);
+        let mass = mass((width, height), &sound);
+        let heft = (mass / 0.45).powf(0.3).clamp(0.12, 1.4);
         let size_pitch = voice.pitch / scale.sqrt();
         if let (Kind::Step, true, Some(world)) = (sound.kind, voice.ground, &world) {
             // The ground's own step, as the player's are heard, softer for light feet and
@@ -446,7 +448,12 @@ fn play(
             let pace = (0.75 + sound.speed / 8.0).min(1.3);
             if let Some(ground) = ground_under(world, sound.position) {
                 let pitch = (1.0 / heft.sqrt()).clamp(0.8, 1.5);
-                cues.write(SoundCue::for_block(world, ground, Cue::Step).at(sound.position).scaled(0.7 * heft * pace).pitched(pitch));
+                let cue = if sound.speed > 3.5 { Cue::Run } else { Cue::Step };
+                cues.write(SoundCue::for_block(world, ground, cue).at(sound.position).scaled(0.7 * heft * pace).pitched(pitch));
+            }
+            // And the weight of the heaviest, felt through it.
+            if mass > 1.2 {
+                events.write(Event::new(if mass > 3.0 { "tread.huge" } else { "tread.heavy" }).at(sound.position).scaled(pace));
             }
         }
         let Some(event) = voice.event(sound.kind) else { continue };
@@ -456,8 +463,8 @@ fn play(
         let fall = falloff(distance, event.range);
         // Big animals are louder than small ones, their steps most of all.
         let presence = if sound.kind == Kind::Step { heft } else { 0.55 + 0.45 * heft.min(1.2) };
-        let volume = event.gain * voice.gain * presence * fall;
-        if volume < FAINTEST {
+        let volume = event.gain * voice.gain * presence;
+        if volume * fall < FAINTEST {
             continue;
         }
         let pick = (random(counter) * event.clips.len() as f32) as usize;
@@ -467,13 +474,13 @@ fn play(
         let loudness = 0.9 + 0.2 * random(counter);
         // From about its mouth, or its feet for a step.
         let at = sound.position + Vec3::Y * if sound.kind == Kind::Step { 0.1 } else { height * scale * 0.7 };
-        wanted.push(Voiced { clip, at, volume: volume * loudness, speed, id: sound.id, vocal: sound.kind.vocal() && !sound.kind.urgent(), boss: creature.boss && sound.kind.vocal() });
+        wanted.push(Voiced { clip, at, volume: volume * loudness, range: event.range, here: volume * loudness * fall, speed, id: sound.id, vocal: sound.kind.vocal() && !sound.kind.urgent(), boss: creature.boss && sound.kind.vocal() });
         if sound.kind.urgent() {
             last.insert(sound.id, now);
         }
     }
     // The loudest first, no more at once than may play; older and farther ones make room.
-    wanted.sort_by(|a, b| b.volume.total_cmp(&a.volume));
+    wanted.sort_by(|a, b| b.here.total_cmp(&a.here));
     let mut room = mix.map_or(usize::MAX, |mix| mix.0.cap(Category::Creatures));
     for voiced in wanted {
         if room == 0 {
@@ -488,19 +495,20 @@ fn play(
         }
         room -= 1;
         heard.played += 1;
-        let settings = PlaybackSettings {
-            speed: voiced.speed,
-            spatial: true,
-            spatial_scale: Some(SpatialScale::new(PAN_SCALE)),
-            ..PlaybackSettings::DESPAWN.with_volume(Volume::Linear(voiced.volume * master))
-        };
-        let voice = Voice { ducks: voiced.boss, ..Voice::at(Category::Creatures, voiced.at) };
-        commands.spawn((AudioPlayer(voiced.clip), settings, Transform::from_translation(voiced.at), voice));
+        let voice = Voice::new(Category::Creatures, voiced.clip, voiced.volume * sfx::master(&settings));
+        commands.spawn(voice.at(voiced.at, voiced.range).pitched(voiced.speed).ducking(voiced.boss));
     }
     // Forget creatures long quiet, so the map stays small.
     if last.len() > 512 {
         last.retain(|_, &mut t| now - t < 10.0);
     }
+}
+
+/// How heavy a creature is, by the volume of its body (cubic blocks: a sheep is under half
+/// of one, a bear over two).
+fn mass((width, height): (f32, f32), sound: &CreatureSound) -> f32 {
+    let scale = sound.scale.max(0.2) * if sound.young { 0.6 } else { 1.0 };
+    width * width * height * scale.powi(3)
 }
 
 /// The solid block under a creature's feet.

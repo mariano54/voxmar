@@ -1127,15 +1127,17 @@ impl Server {
 
     /// The way a new player wakes facing (`spawn_kit::view`), worked out once.
     fn spawn_view(&mut self) -> Vec3 {
-        let (land, spawn) = (&self.overworld, self.spawn);
-        *self.spawn_view.get_or_insert_with(|| spawn_kit::view(land, spawn))
+        let (land, spawn, world, blocks) = (&self.overworld, self.spawn, &self.world, &self.content.blocks);
+        // Ground, trunks and leaves; grass and flowers are looked over.
+        let stands = |p: IVec3| world.block(p).is_some_and(|b| blocks.info(b).solid);
+        *self.spawn_view.get_or_insert_with(|| spawn_kit::view(land, spawn, stands))
     }
 
     /// Sets the spawn kit's camp down ahead of the spawn, on the first site that takes all of
     /// it, and fills its chest. None fit, and there is none: it is a gift, not a need.
     fn leave_camp(&mut self, kit: &spawn_kit::SpawnKit, ahead: Vec3) {
         let today = wear::day(self.day);
-        for middle in kit.camp_sites(&self.overworld, self.spawn, ahead).into_iter().take(12) {
+        for middle in kit.camp_sites(&self.overworld, self.spawn, ahead).into_iter().take(20) {
             let corners = [(-3, -3), (3, -3), (-3, 3), (3, 3)].map(|(x, z)| ColumnPos::of_block(IVec3::new(middle.x + x, 0, middle.y + z)));
             for pos in corners {
                 if !self.world.contains(pos) {
@@ -1222,7 +1224,6 @@ impl Server {
             }
             std::thread::sleep(next_tick.saturating_duration_since(Instant::now()).min(Duration::from_millis(2)));
         }
-        self.finish_felled(None);
         self.save();
     }
 
@@ -1313,7 +1314,6 @@ impl Server {
     /// (`leavers`) for the next. A connection that never said hello holds nothing, and opening
     /// and closing sockets must not make the server save.
     fn leave(&mut self, id: PlayerId) {
-        self.finish_felled(Some(id));
         self.bury_if_dead(id);
         let player = &self.players[&id];
         if player.joined {
@@ -1370,7 +1370,7 @@ impl Server {
         self.run_processes();
         self.bury_the_dead();
         self.regrow();
-        self.tick_felled();
+        self.tick_felled(false);
         self.look_around();
         self.laps.mark("finds and fires");
         self.check_quests();
@@ -1402,6 +1402,7 @@ impl Server {
         self.laps.mark("streaming");
         if self.tick.is_multiple_of(TICKS_PER_SECOND as u64) {
             self.broadcast(self.time_message());
+            self.first_dusk();
             for id in self.players.iter().filter(|(_, p)| !p.kindled).map(|(&id, _)| id).collect::<Vec<_>>() {
                 self.kindle_home(id);
             }
@@ -1424,6 +1425,8 @@ impl Server {
         if self.save.is_none() {
             return;
         }
+        // What a falling tree will leave is lying before the world is written.
+        self.tick_felled(true);
         self.note_all_deaths();
         // A player who died since the last tick (a command, say) is saved buried.
         self.bury_the_dead();

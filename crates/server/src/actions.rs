@@ -178,6 +178,10 @@ impl ActionContext for Context<'_> {
         self.server.players[&self.agent].modifiers.fells
     }
 
+    fn actor_digs(&self) -> u8 {
+        self.server.players[&self.agent].modifiers.digs
+    }
+
     fn occupied(&self, cell: IVec3) -> bool {
         self.server.player_in(cell)
     }
@@ -401,7 +405,14 @@ impl Server {
                 (Effect::DropLoot, ActionTarget::Block { block, .. }) => {
                     // A hoe that reaps takes the ripe crops like this one about it too, each
                     // as if broken on its own; found before this one is gone.
-                    let reaped = self.reaped(agent, block, held);
+                    let mut reaped = self.reaped(agent, block, held);
+                    // And a learnt shovel what joins the clay or gravel it digs, as the land laid it.
+                    let lifted = voxmar_engine::spadework::lifted(&Context { server: self, agent, held }, block);
+                    let laid: Vec<IVec3> = lifted.into_iter().filter(|cell| !self.placed.contains(cell)).collect();
+                    for cell in laid {
+                        self.wear_on_block(agent, cell, false, tool);
+                        reaped.push(cell);
+                    }
                     // A learnt axe brings the tree over the cut down after it.
                     self.fell(agent, block, held, tool);
                     self.break_loot(agent, block, held);
@@ -938,6 +949,34 @@ mod tests {
         assert!((1..64).contains(&flint), "flint {flint} times in 64 breaks of gravel");
         assert!((1..64).contains(&first.3), "a bonus drop {} times in 64 breaks with finds", first.3);
         assert_eq!(broken(1_377), first, "the same breaks later gave otherwise");
+    }
+
+    /// One who has learnt it lifts the clay joined to what they dig, up to their most, with a
+    /// stone shovel and not a digging stick; not another earth, nor what lies apart. The dig
+    /// takes longer, but far less than each on its own.
+    #[test]
+    fn a_full_spade_lifts_the_clay_that_joins() {
+        let mut server = crate::test_server();
+        let (_client, connection) = voxmar_protocol::local_pair();
+        let mut player = crate::player::Player::new(1, connection, server.spawn, 2, server.tick, server.survival.max_health, &server.config.limits);
+        player.joined = true;
+        player.modifiers.digs = 4;
+        server.players.insert(1, player);
+        let id = |server: &crate::Server, name: &str| server.content.blocks.expect(name);
+        let (clay, dirt, shovel, stick) = (id(&server, "base:clay"), id(&server, "base:dirt"), id(&server, "base:stone_shovel"), id(&server, "base:digging_stick"));
+        let at = server.spawn.floor().as_ivec3() + IVec3::new(0, 30, 0);
+        for (x, z) in (-1..=1).flat_map(|x| (-1..=1).map(move |z| (x, z))) {
+            server.set_block(at + IVec3::new(x, 0, z), clay);
+        }
+        server.set_block(at + IVec3::X, dirt);
+        server.set_block(at + IVec3::X * 4, clay);
+        let lifted = |server: &crate::Server, tool| voxmar_engine::spadework::lifted(&super::holding(server, 1, Some(Some(tool))), at);
+        let with = lifted(&server, shovel);
+        assert_eq!(with.len(), 4, "{with:?}");
+        assert!(with.iter().all(|&p| server.block(p) == Some(clay) && (p - at).abs().max_element() == 1));
+        assert!(lifted(&server, stick).is_empty(), "a digging stick lifts no patch");
+        server.players.get_mut(&1).unwrap().modifiers.digs = 0;
+        assert!(lifted(&server, shovel).is_empty(), "lifted without having learnt it");
     }
 
     /// Leaves a player set down are marked as theirs, so breaking them gives no stick: forty

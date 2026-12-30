@@ -783,7 +783,7 @@ impl Server {
         let Some(trip) = person.trip.as_mut() else { return false };
         trip.path = vec![at.floor().as_ivec3()];
         trip.step = 0;
-        trip.pose = Pose::Idle;
+        trip.pose = Pose::Talking;
         trip.face = Some(eyes + Vec3::new(0.0, 1.6, 0.0));
         if new {
             person.greeting = Some((player, tick + ticks(react.greet_for)));
@@ -1126,7 +1126,7 @@ impl Server {
             let trip = person.trip.as_mut().expect("idle");
             trip.path = vec![stand.floor().as_ivec3()];
             trip.step = 0;
-            trip.pose = Pose::Idle;
+            trip.pose = Pose::Talking;
             trip.face = Some(face);
         }
         self.bark(id, Bark::Content);
@@ -1288,6 +1288,7 @@ impl Server {
             }
             Place::Work => match resident.work {
                 Some(w) => {
+                    trip.pose = Pose::Working;
                     let b = &buildings[w];
                     if matches!(b.kind, BuildingKind::House | BuildingKind::Trader | BuildingKind::Inn) {
                         stay(trip, 3);

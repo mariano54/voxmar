@@ -8775,6 +8775,20 @@ impl Fresh {
         self.mined += 1;
     }
 
+    /// Breaks one block and says how many of `item` that gives, with what a learnt shovel
+    /// lifts beside it (`full_spade`), counted once gone.
+    fn mine_for(&mut self, target: IVec3, item: BlockId) -> u32 {
+        let gives = |p: IVec3| {
+            let info = self.c.content.blocks.info(self.c.world.block(p).unwrap_or(BlockId::AIR));
+            if info.drops == item { info.drop_count as u32 } else { 0 }
+        };
+        let around = (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| target + IVec3::new(x, y, z))));
+        let would: Vec<(IVec3, u32)> = around.map(|p| (p, gives(p))).filter(|&(_, n)| n > 0).collect();
+        self.mine(target);
+        self.c.settle();
+        would.iter().filter(|&&(p, _)| !solid(&self.c, p)).map(|&(_, n)| n).sum()
+    }
+
     /// Breaks `targets` that lie within the drops' pull of `stands` (visited in turn) with
     /// `tool`, nearest and highest first, until the blocks broken will have given `need` of
     /// `item` (the player counts the drops coming, as one watching them would). Then waits for
@@ -8795,9 +8809,7 @@ impl Fresh {
                 while owed < need {
                     targets.retain(|&t| solid(&self.c, t));
                     let Some(target) = targets.iter().copied().filter(near).min_by_key(|t| ((across(Self::middle(*t), stand) * 10.0) as i32, -t.y)) else { break };
-                    let info = self.c.content.blocks.info(self.c.world.block(target).unwrap());
-                    owed += if info.drops == id { info.drop_count as u32 } else { 0 };
-                    self.mine(target);
+                    owed += self.mine_for(target, id);
                 }
             }
             assert!(owed >= need, "the blocks ran out: {owed} of {need} {item}");
@@ -8838,9 +8850,7 @@ impl Fresh {
                 if across(centre, self.at) > 2.3 {
                     self.walk_toward(centre, 1.3);
                 } else {
-                    let info = self.c.content.blocks.info(self.c.world.block(target).unwrap());
-                    owed += if info.drops == id { info.drop_count as u32 } else { 0 };
-                    self.mine(target);
+                    owed += self.mine_for(target, id);
                 }
             }
             // As in `gather_from`: what lies out of every reach is dug again.
@@ -10727,7 +10737,9 @@ fn first_fights_measured() {
 /// round, chasing on foot at a sprint (no teleports) and swinging on the cooldown whenever
 /// the creature is in reach. Each creature is fought `FIGHT_RUNS` times (3 unless set)
 /// twice over: never guarding, then raising the guard to meet every other wind-up just
-/// before it lands (about half the tells answered well). For each: how long the kill took
+/// before it lands (about half the tells answered well), running for it once a third of
+/// their health is left; then reading: three in four of the blows no guard stops dashed out
+/// of, to the side, and every other plain one met with the guard. For each: how long the kill took
 /// and how much of it was spent chasing, the health left (or a death), and the blows that
 /// came back. Run by hand (`--ignored --nocapture`); it fights on the clock, so a loaded
 /// machine stretches it.
@@ -10737,18 +10749,28 @@ fn first_age_fights_balanced() {
     real_time("combat is judged on the clock: chases, wind-ups and guards in seconds, not in ticks");
     use voxmar_engine::combat::Defended;
     /// A run: killed, died, seconds, seconds chasing, blows back, damage taken, health left.
+    /// Neither killed nor dead, they got away.
     type Run = (bool, bool, f32, f32, usize, u32, f32);
     let only = std::env::var("FIGHT_ONLY").ok();
     let runs: u32 = std::env::var("FIGHT_RUNS").ok().and_then(|r| r.parse().ok()).unwrap_or(3);
     let weapon = std::env::var("FIGHT_WEAPON").unwrap_or_else(|_| "stone_sword".into());
-    let modes: Vec<bool> = match std::env::var("FIGHT_GUARD").as_deref() {
-        Ok("0") => vec![false],
-        Ok("1") => vec![true],
-        _ => vec![false, true],
+    #[derive(Clone, Copy, PartialEq)]
+    enum Mode {
+        Open,
+        Guarding,
+        Reading,
+    }
+    let modes: Vec<Mode> = match std::env::var("FIGHT_GUARD").as_deref() {
+        Ok("0") => vec![Mode::Open],
+        Ok("1") => vec![Mode::Guarding],
+        Ok("2") => vec![Mode::Reading],
+        _ => vec![Mode::Open, Mode::Guarding, Mode::Reading],
     };
     let mut lines = Vec::new();
-    for name in ["wild_boar", "badger", "fox", "aurochs", "wolf", "brown_bear", "scarred_wolf", "bristleback", "brood_crawler", "hollow_warden"].into_iter().filter(|n| only.as_deref().is_none_or(|o| o == *n)) {
-        for &guarding in &modes {
+    for name in ["wild_boar", "badger", "fox", "aurochs", "wolf", "brown_bear", "scarred_wolf", "bristleback", "brood_crawler", "hollow_warden"].into_iter().filter(|n| only.as_deref().is_none_or(|o| o.split(',').any(|o| o == *n))) {
+        for &mode in &modes {
+            let guarding = mode != Mode::Open;
+            let named = match mode { Mode::Open => "open", Mode::Guarding => "guarding", Mode::Reading => "reading" };
             let mut results: Vec<Run> = Vec::new();
             for run in 0..runs {
                 let mut client = Client::join();
@@ -10757,7 +10779,6 @@ fn first_age_fights_balanced() {
                 let species = client.content.creatures.find(name).unwrap();
                 let def = client.content.creatures.get(species).def.clone();
                 let feel = client.content.combat.feel;
-                let windup = def.attack.map(|a| a.windup.unwrap_or(feel.creature_windup));
                 // An open floor 80 blocks across, walled round so nothing flees off it.
                 client.ok("/fill ~-40 ~-1 ~-40 ~40 ~-1 ~40 stone");
                 client.ok("/fill ~-40 ~ ~-40 ~40 ~3 ~40 air");
@@ -10783,6 +10804,7 @@ fn first_age_fights_balanced() {
                 let reach = class.reach;
                 let sprint = client.content.movement.sprint_speed * 0.95;
                 let floor_y = client.position.y;
+                let home = client.position;
                 let start = Instant::now();
                 let mut last = Instant::now();
                 let mut chasing = 0.0f32;
@@ -10792,6 +10814,9 @@ fn first_age_fights_balanced() {
                 let (mut tells, mut seen) = (0u32, None::<Instant>);
                 let mut guard: Option<(Instant, Instant)> = None;
                 let mut up = false;
+                // The dash waited for and the dash under way: when, and which way; and heavy blows so far.
+                let (mut dodge_at, mut dash, mut heavies) = (None::<Instant>, None::<(Instant, Vec3)>, 0u32);
+                let mut leaving = None::<Instant>;
                 while client.creatures.contains_key(&id) && client.died == died_before && start.elapsed() < Duration::from_secs(120) {
                     let now = Instant::now();
                     let dt = (now - last).as_secs_f32().min(0.1);
@@ -10803,7 +10828,22 @@ fn first_age_fights_balanced() {
                     let edge = flat.length() - half;
                     // Run at it, stopping a step short of touching it.
                     let mut position = client.position;
-                    if edge > 1.0 {
+                    if let Some(from) = leaving {
+                        // Straight away from it, at a sprint.
+                        position -= flat.normalize_or(Vec3::X) * sprint * dt;
+                        position.y = floor_y;
+                        let clear = Vec3::new(position.x.clamp(home.x - 39.0, home.x + 39.0), position.y, position.z.clamp(home.z - 39.0, home.z + 39.0));
+                        position = clear;
+                        if flat.length() > 14.0 || now - from > Duration::from_secs(20) {
+                            break;
+                        }
+                    } else if let Some((until, way)) = dash {
+                        position += way * 12.0 * dt;
+                        position.y = floor_y;
+                        if now >= until {
+                            dash = None;
+                        }
+                    } else if edge > 1.0 {
                         position += flat.normalize() * (sprint * dt).min(edge - 0.9);
                         position.y = floor_y;
                     }
@@ -10819,10 +10859,29 @@ fn first_age_fights_balanced() {
                     {
                         seen = Some(since);
                         tells += 1;
-                        if guarding && tells % 2 == 1 {
-                            let w = windup.unwrap_or(feel.creature_windup);
+                        let index = view.tell as usize;
+                        let attack = if index == 0 { def.attack } else { def.moves.get(index - 1).map(|m| m.attack) };
+                        let w = attack.and_then(|a| a.windup).unwrap_or(feel.creature_windup);
+                        let heavy = attack.is_some_and(|a| a.heavy);
+                        heavies += u32::from(heavy);
+                        if mode == Mode::Reading && heavy {
+                            // Late in the wind-up, its aim locked; one in four missed.
+                            if heavies % 4 != 3 {
+                                dodge_at = Some(since + Duration::from_secs_f32(w - 0.12));
+                            }
+                        } else if guarding && tells % 2 == 1 {
                             guard = Some((since + Duration::from_secs_f32((w - 0.1).max(0.0)), since + Duration::from_secs_f32(w + 0.25)));
                         }
+                    }
+                    if let Some(at) = dodge_at.filter(|&at| now >= at) {
+                        dodge_at = None;
+                        if now - at < Duration::from_millis(250) {
+                            client.propose("core:dodge", ActionTarget::None);
+                            dash = Some((now + Duration::from_millis(250), Vec3::new(-flat.z, 0.0, flat.x).normalize_or(Vec3::X)));
+                        }
+                    }
+                    if guarding && leaving.is_none() && f32::from(client.health) < f32::from(max) * 0.34 {
+                        leaving = Some(now);
                     }
                     match guard {
                         Some((raise, _)) if !up && now >= raise => {
@@ -10836,7 +10895,7 @@ fn first_age_fights_balanced() {
                         }
                         _ => {}
                     }
-                    if !up && client.ticks() >= next_swing && edge <= reach {
+                    if !up && leaving.is_none() && dash.is_none() && client.ticks() >= next_swing && edge <= reach {
                         client.propose("core:attack", ActionTarget::Creature(id));
                         swings += 1;
                         next_swing = client.ticks() + SWORD_TICKS;
@@ -10852,7 +10911,7 @@ fn first_age_fights_balanced() {
                 let left = if died { 0.0 } else { f32::from(client.health) / f32::from(max) };
                 eprintln!(
                     "balance: {name} {} run {run}: killed {killed} died {died} in {:.1} s ({chasing:.1} s chasing), {swings} swings; {} blows back ({met} guarded, {tells} tells) for {taken}; health {}/{max} -> {:.0}% left",
-                    if guarding { "guarding" } else { "open" },
+                    named,
                     start.elapsed().as_secs_f32(),
                     back.len(),
                     health,
@@ -10863,11 +10922,12 @@ fn first_age_fights_balanced() {
             let n = results.len() as f32;
             let mean = |f: &dyn Fn(&Run) -> f32| results.iter().map(f).sum::<f32>() / n;
             let line = format!(
-                "{name:<11} {:<8} {}/{} killed, {} died; kill {:>5.1} s (chase {:>4.1} s); {:>4.1} blows back for {:>4.1}; {:>3.0}% health left (worst {:.0}%)",
-                if guarding { "guarding" } else { "open" },
+                "{name:<11} {:<8} {}/{} killed, {} died, {} away; kill {:>5.1} s (chase {:>4.1} s); {:>4.1} blows back for {:>4.1}; {:>3.0}% health left (worst {:.0}%)",
+                named,
                 results.iter().filter(|r| r.0).count(),
                 results.len(),
                 results.iter().filter(|r| r.1).count(),
+                results.iter().filter(|r| !r.0 && !r.1).count(),
                 mean(&|r| r.2),
                 mean(&|r| r.3),
                 mean(&|r| r.4 as f32),

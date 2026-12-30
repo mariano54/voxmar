@@ -4,16 +4,19 @@
 //! what came is one of the HUD's moments (`celebrate`).
 
 use bevy::prelude::*;
+use bevy::ui::UiTransform;
 use voxmar_engine::content::Content;
 
 use super::quests::claimable;
-use crate::lang::Locale;
+use crate::lang::{Locale, TightLine};
 use crate::menu::Screen;
 use crate::net::Net;
 use crate::player::{LocalPlayer, UiState};
 use crate::session::Launch;
 use crate::settings::Settings;
-use crate::ui::widgets::{BODY, GOLD, SHADOW, UiFont, shadowed, space};
+use crate::ui::motion::Arrive;
+use crate::ui::skin::{PX, Piece};
+use crate::ui::widgets::{BODY, GOLD, TEXT, UiFont, key_cap, shadowed, space};
 
 pub struct HandInPlugin;
 
@@ -31,19 +34,39 @@ impl Plugin for HandInPlugin {
 
 /// Seconds a claim sent is waited on before the key asks for the same quest again.
 const ASKED: f32 = 1.0;
-/// How long a glimmer of the line takes, seconds.
+/// How long a beat of its mark takes, seconds.
 const GLIMMER: f32 = 1.6;
 
 /// The line that says rewards wait.
 #[derive(Component)]
 pub struct Waiting;
 
+/// Its words, its key, and the mark that glimmers.
+#[derive(Component)]
+struct WaitingWords;
+#[derive(Component)]
+struct WaitingKey;
+#[derive(Component)]
+struct WaitingMark;
+
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
-    // Just over the pinned quests (`quests::spawn_tracker`).
-    let row = Node { position_type: PositionType::Absolute, right: Val::Px(space::SECTION), top: Val::Percent(4.6), ..default() };
-    let plate = (Node { padding: UiRect::axes(Val::Px(space::INNER), Val::Px(space::HAIR)), ..default() }, BackgroundColor(SHADOW.with_alpha(0.5)));
-    commands.spawn((row, GlobalZIndex(0), Visibility::Hidden, Waiting)).with_children(|row| {
-        row.spawn(plate).with_child(shadowed(&font.0, "", BODY, GOLD));
+    let font = &font.0;
+    // Just over the pinned quests (`quests::spawn_tracker`), on the same shade as they are.
+    let row = Node {
+        position_type: PositionType::Absolute,
+        right: Val::Px(space::SECTION),
+        top: Val::Percent(4.0),
+        align_items: AlignItems::Center,
+        column_gap: Val::Px(space::INNER),
+        padding: UiRect::new(Val::Px(space::OUTER + space::GAP), Val::Px(space::HAIR), Val::Px(space::HAIR), Val::Px(space::HAIR)),
+        ..default()
+    };
+    let dusk = Color::srgba(0.03, 0.045, 0.10, 0.88);
+    let shade = LinearGradient::to_right(vec![ColorStop::percent(dusk.with_alpha(0.0), 0.0), ColorStop::percent(dusk, 25.0), ColorStop::percent(dusk, 100.0)]);
+    commands.spawn((row, BackgroundGradient::from(shade), GlobalZIndex(0), Visibility::Hidden, Waiting)).with_children(|row| {
+        row.spawn((Node { width: Val::Px(9.0 * PX), height: Val::Px(9.0 * PX), flex_shrink: 0.0, ..default() }, Piece::QuestReady.image(), WaitingMark));
+        row.spawn((shadowed(font, "", BODY, GOLD), TightLine, WaitingWords));
+        row.spawn(key_cap()).with_child((shadowed(font, "", BODY, TEXT), TightLine, WaitingKey));
     });
 }
 
@@ -79,38 +102,47 @@ fn hand_in(
 
 #[allow(clippy::too_many_arguments)]
 fn show(
+    mut commands: Commands,
     time: Res<Time>,
     ui: Res<UiState>,
     launch: Res<Launch>,
     settings: Res<Settings>,
     locale: Res<Locale>,
     player: Res<LocalPlayer>,
-    mut line: Query<&mut Visibility, With<Waiting>>,
-    mut words: Query<(&mut Text, &mut TextColor), With<ChildOf>>,
-    children: Query<&Children>,
-    rows: Query<Entity, With<Waiting>>,
+    mut line: Query<(Entity, &mut Visibility), With<Waiting>>,
+    mut words: Query<&mut Text, (With<WaitingWords>, Without<WaitingKey>)>,
+    mut key: Query<&mut Text, (With<WaitingKey>, Without<WaitingWords>)>,
+    mut mark: Query<&mut UiTransform, With<WaitingMark>>,
     mut counted: Local<(u32, usize)>,
 ) {
+    let before = counted.1;
     if counted.0 != player.quests_rev {
         *counted = (player.quests_rev, waiting(&launch.content, &player, &[]).len());
     }
     let screen = ui.inventory_open || ui.character_open || ui.journal_open || ui.quests_open || ui.menu_open || ui.recipes_open || player.dead;
-    let Ok(mut shown) = line.single_mut() else { return };
+    let Ok((entity, mut shown)) = line.single_mut() else { return };
     if counted.1 == 0 || screen || player.quests.is_empty() {
         shown.set_if_neq(Visibility::Hidden);
         return;
     }
     shown.set_if_neq(Visibility::Inherited);
-    let said = locale.format("quest.waiting", &[("count", &counted.1), ("key", &settings.claim_key.name(&locale))]);
-    let glow = 0.5 + 0.5 * (time.elapsed_secs() / GLIMMER * std::f32::consts::TAU).sin();
-    for row in &rows {
-        for child in children.iter_descendants(row) {
-            if let Ok((mut text, mut color)) = words.get_mut(child) {
-                if text.0 != said {
-                    text.0.clone_from(&said);
-                }
-                color.0 = GOLD.with_alpha(0.75 + 0.25 * glow);
-            }
+    // One more to take slides the line in again.
+    if counted.1 > before {
+        commands.entity(entity).insert(Arrive::slide(Vec2::new(60.0, 0.0)));
+    }
+    let said = locale.format("quest.waiting", &[("count", &counted.1)]);
+    for (query, said) in [(words.single_mut().ok(), said), (key.single_mut().ok(), settings.claim_key.name(&locale))] {
+        if let Some(mut text) = query
+            && text.0 != said
+        {
+            text.0 = said;
+        }
+    }
+    if let Ok(mut mark) = mark.single_mut() {
+        let beat = 0.5 + 0.5 * (time.elapsed_secs() / GLIMMER * std::f32::consts::TAU).sin();
+        let scale = Vec2::splat(if settings.reduce_motion { 1.0 } else { 1.0 + 0.16 * beat });
+        if mark.scale != scale {
+            mark.scale = scale;
         }
     }
 }
