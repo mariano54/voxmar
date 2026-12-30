@@ -127,6 +127,8 @@ const HURRY: f32 = 1.5;
 const MEALS: f32 = 0.4;
 /// The share of their time at work they are at their station, if there is one.
 const AT_STATION: f32 = 0.85;
+/// How often one on the square stays where they are when a spell there is over.
+const STAY_PUT: f32 = 0.7;
 /// The share of those on the square who stand in one of its rounds of talk.
 const GATHER: f32 = 0.8;
 /// Seconds they take to hand over what was traded for.
@@ -225,8 +227,9 @@ struct Town {
 struct Person {
     species: Option<CreatureId>,
     creature: Option<u32>,
-    /// The work a greeting took them from: when they would leave it, and what they faced.
-    left_off: Option<(Option<u64>, Option<Vec3>)>,
+    /// What a greeting or a talk took them from where they stood: what they were at, when they
+    /// would leave it, and what they faced.
+    left_off: Option<(Pose, Option<u64>, Option<Vec3>)>,
     /// Handing a player what they traded for: where the player's eyes were, till when.
     trading: Option<(Vec3, u64)>,
     trip: Option<Trip>,
@@ -281,6 +284,14 @@ enum Way {
     Later,
 }
 
+impl Person {
+    /// A greeting or a talk over: back to what it took them from, or off to their next spot.
+    fn go_back(&mut self, tick: u64) {
+        let Some(trip) = self.trip.as_mut() else { return };
+        (trip.pose, trip.next_spot, trip.face) = self.left_off.take().unwrap_or((trip.pose, Some(tick), None));
+    }
+}
+
 /// Where someone is going and the way there.
 #[derive(Clone)]
 struct Trip {
@@ -304,6 +315,13 @@ struct Trip {
     retry: u64,
     /// The player an angry guard is going after, by the way found to them.
     pursuit: Option<u32>,
+}
+
+impl Trip {
+    /// Whether one at `at` has come where the trip leads.
+    fn there(&self, at: Vec3) -> bool {
+        self.step + 1 >= self.path.len() && self.path.last().is_some_and(|c| (c.as_vec3() + Vec3::new(0.5, 0.0, 0.5)).with_y(at.y).distance(at) < 0.8)
+    }
 }
 
 impl Town {
@@ -846,14 +864,8 @@ impl Server {
         let Some((player, eyes, new)) = greeted else {
             // A greeting over: back to their day from where they stand, no longer turned to
             // the player.
-            if person.greeting.take().is_some()
-                && let Some(trip) = person.trip.as_mut()
-            {
-                match person.left_off.take() {
-                    // Back to the work they looked up from.
-                    Some((next, face)) => (trip.pose, trip.next_spot, trip.face) = (Pose::Working, next, face),
-                    None => (trip.next_spot, trip.face) = (Some(tick), None),
-                }
+            if person.greeting.take().is_some() {
+                person.go_back(tick);
             }
             return self.talk(id, town, i, at, react, !afraid && !asleep && !guard);
         };
@@ -861,8 +873,7 @@ impl Server {
         // A player met ends any talk with a neighbour (the neighbour walks on alone).
         person.chat = None;
         let Some(trip) = person.trip.as_mut() else { return false };
-        let there = trip.step + 1 >= trip.path.len() && trip.path.last().is_some_and(|c| (c.as_vec3() + Vec3::new(0.5, 0.0, 0.5)).with_y(at.y).distance(at) < 0.8);
-        let at_work = there && trip.pose == Pose::Working;
+        let there = trip.there(at);
         if new && there && matches!(trip.pose, Pose::Resting | Pose::Eating) {
             // One sat down greets from their seat, and stays on it.
             if let Some(name) = key {
@@ -873,7 +884,7 @@ impl Server {
             return false;
         }
         if new {
-            person.left_off = at_work.then_some((trip.next_spot, trip.face));
+            person.left_off = there.then_some((trip.pose, trip.next_spot, trip.face));
         }
         trip.path = vec![at.floor().as_ivec3()];
         trip.step = 0;
@@ -1193,8 +1204,7 @@ impl Server {
                 return true;
             }
             person.chat = None;
-            trip.next_spot = Some(tick);
-            trip.face = None;
+            person.go_back(tick);
             return false;
         }
         if !free || !(react.chat > 0.0) || t.people[i].chat_after > tick || !idle(i) {
@@ -1225,6 +1235,7 @@ impl Server {
             person.chat = Some((with, tick + ticks(react.chat_for)));
             person.chat_after = tick + ticks(react.chat_every);
             let trip = person.trip.as_mut().expect("idle");
+            person.left_off = trip.there(stand).then_some((trip.pose, trip.next_spot, trip.face));
             trip.path = vec![stand.floor().as_ivec3()];
             trip.step = 0;
             trip.pose = Pose::Talking;
@@ -1434,6 +1445,15 @@ impl Server {
                         trip.pose = Pose::Resting;
                         return Some(seat);
                     }
+                }
+                // Most stay where they stand from one spell to the next.
+                let old = t.people[i].trip.as_ref().filter(|o| o.place == Place::Square && o.face.is_some()).and_then(|o| Some((*o.path.last()?, o.pose, o.face)));
+                if let Some((spot, pose, face)) = old
+                    && unit_from(mix(seed, 0x90a8)) < STAY_PUT
+                    && t.people[i].creature.and_then(|c| self.creatures.live.get(&c)).is_some_and(|c| c.body.position.floor().as_ivec3() == spot)
+                {
+                    (trip.pose, trip.face) = (pose, face);
+                    return Some(spot);
                 }
                 // Most stand in one of two rounds of talk, a new pair of places every few
                 // hours: everyone turned to its middle.
@@ -2486,7 +2506,7 @@ mod tests {
         let at = server.creatures.live[&id].body.position;
         server.players.get_mut(&1).unwrap().position = at + Vec3::new(2.0, 0.0, 0.0);
         let anvil = Some(at + Vec3::new(0.0, 1.0, 1.0));
-        for pose in [Pose::Eating, Pose::Working] {
+        for pose in [Pose::Eating, Pose::Working, Pose::Idle] {
             let person = &mut server.villagers.towns.get_mut(&1).unwrap().people[0];
             person.greet_after.clear();
             let trip = person.trip.as_mut().unwrap();

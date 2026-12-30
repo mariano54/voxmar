@@ -66,24 +66,25 @@ impl Server {
         let seen = self.creatures.live.values().filter(|c| villager(c.species) && (calling == Some(c.species) || doing(c.pose())));
         let mut seen: Vec<_> = seen.collect();
         seen.sort_by(|a, b| a.body.position.distance_squared(at).total_cmp(&b.body.position.distance_squared(at)));
-        let clear = |from: Vec3, to: Vec3| {
+        // In the clear: through open air if there is such a place, else past furniture.
+        let clear = |from: Vec3, to: Vec3, open: bool| {
             let (way, far) = (to - from, (to - from).length());
-            voxmar_engine::physics::raycast(from, way / far, far, |cell| self.block(cell).is_none_or(|b| self.content.blocks.info(b).occludes)).is_none_or(|hit| hit.distance >= far - 0.7)
+            voxmar_engine::physics::raycast(from, way / far, far, |cell| self.block(cell).is_none_or(|b| if open { self.content.blocks.info(b).solid } else { self.content.blocks.info(b).occludes })).is_none_or(|hit| hit.distance >= far - 0.7)
         };
-        seen.into_iter().find_map(|c| {
+        [true, false].into_iter().find_map(|open| seen.iter().find_map(|c| {
             let (feet, ahead) = (c.body.position, Quat::from_rotation_y(c.body.yaw) * Vec3::NEG_Z);
             let cells = (-4..=4).flat_map(|x| (-4..=4).flat_map(move |z| (-1..=1).map(move |y| IVec3::new(x, y, z))));
             cells
                 .map(|d| feet.floor().as_ivec3() + d)
                 .filter(|&cell| self.stands(cell))
                 .map(|cell| cell.as_vec3() + Vec3::new(0.5, 0.0, 0.5))
-                .filter(|spot| (1.6..4.4).contains(&spot.distance(feet)) && clear(*spot + Vec3::Y * 1.6, feet + Vec3::Y * 0.9))
+                .filter(|spot| (1.6..4.4).contains(&spot.distance(feet)) && clear(*spot + Vec3::Y * 1.6, feet + Vec3::Y * 1.3, open))
                 .max_by_key(|spot| {
                     // Three blocks off, and a little to one side of straight before them.
                     let way = (*spot - feet).with_y(0.0).normalize_or_zero();
                     (-(spot.distance(feet) - 3.0).abs() * 400.0 - (spot.y - feet.y).abs() * 900.0 - (way.dot(ahead) - 0.75).abs() * 1000.0) as i32
                 })
-        })
+        }))
     }
 }
 

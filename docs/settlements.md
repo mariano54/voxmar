@@ -435,7 +435,7 @@ wear the first two on their tabards), `swaps` (what its people wear for a garmen
 `people.ron`: a kilt for trousers, a wide felt hat for a cap), `wear` (what any of them may
 wear besides) and the clip they greet with (a bow for a wave). A creature's view carries its
 people's number (`CreatureView::folk`, in the order the packages give the families). A calling
-that is `uniform` (guards, bakers) keeps its own cut in every land. A family without a `dress`
+that is `uniform` (guards) keeps its own cut in every land. A family without a `dress`
 wears what `people.ron` says.
 
 **Stations.** Each of a calling's `works` in `people.ron` may name blocks (`at`, by name or
@@ -551,7 +551,8 @@ list, so a rich martial hold hangs banners and a festive one paper lanterns and 
 Pieces never stand in the doorway or at the foot of a stair, and none cuts a part of a
 floor off from the door: the floor is walked from the door (and from each stairwell
 upstairs) before every solid piece is set. A home with a lit hearth needs no stove; one
-without may get one. Only plain homes are furnished: inns, temples and workshops keep their
+without may get one. An inn is furnished for its keepers with
+`counts.inn_tables` tables, a full round of seats at each. Temples and workshops keep their
 own insides.
 
 Every piece is a furnishing (P58a), so breaking it in a village gives nothing, and a bed in

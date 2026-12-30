@@ -63,7 +63,6 @@
             holds: "crook",
         ),
         "baker": (
-            uniform: true,
             loads: 0.35,
             wear: [[(piece: "shirt")], [(piece: "trousers")], [(piece: "shoes")], [(piece: "apron_bib")], [(piece: "cap_baker")]],
             works: [(clip: "knead", at: ["campfire", "table"]), (clip: "knead")],

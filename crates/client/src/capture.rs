@@ -456,7 +456,12 @@ fn press(
     // `--face-creature`: the eye follows the nearest creature, as a player tracks one.
     if state.face_creature {
         let eye = player.eye();
-        if let Some(view) = creatures.views().min_by(|a, b| a.position.distance(eye).total_cmp(&b.position.distance(eye))) {
+        // One of a settlement's people near before the cat at their feet.
+        let away = |v: &voxmar_protocol::CreatureView| {
+            let person = launch.content.creatures.get(v.species).def.kind == voxmar_engine::creature::Kind::Villager;
+            v.position.distance(eye) + if person { 0.0 } else { 4.0 }
+        };
+        if let Some(view) = creatures.views().min_by(|a, b| away(a).total_cmp(&away(b))) {
             // At the middle of it, or a person's breast.
             let tall = launch.content.creatures.get(view.species).def.body.size.1 * view.scale;
             let to = view.position + Vec3::Y * (tall * 0.6).max(0.25) - eye;
