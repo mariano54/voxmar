@@ -747,9 +747,10 @@ fn splats(
             SplatFrame::Draw { age, over_fallen } => (age, over_fallen),
         };
         let at = at.expect("a drawable mark has an anchor");
-        // It springs out larger, a killing blow's more, and settles.
+        // It springs out larger, a killing blow's more and the player's own, which stand close
+        // over one another, less, and settles.
         let settle = (1.0 - (now - mark.at) as f32 / splat.pop.1.max(1e-3)).clamp(0.0, 1.0).powi(2);
-        let pop = Vec2::splat(1.0 + (splat.pop.0 - 1.0) * settle * if mark.killed { 1.6 } else { 1.0 });
+        let pop = Vec2::splat(1.0 + (splat.pop.0 - 1.0) * settle * if mark.killed { 1.6 } else if mark.creature.is_none() { 0.35 } else { 1.0 });
         if transform.scale != pop {
             transform.scale = pop;
         }
