@@ -7,8 +7,10 @@
 //! of them. A second camera would draw the body smooth, and every pass of the renderer would
 //! have to be told to leave it out; a portrait instead is one small image, made once (a
 //! creature's) or a few dozen times a second only while it is looked at (the player's), and
-//! costs nothing else. It reads only the engine's bodies and skins, so a creature a mod adds
-//! has its portrait as it has its body.
+//! costs nothing else. It reads only the engine's bodies and skins, planned (`creature::volume`)
+//! or modelled (`creature::rig`), so a creature a mod adds has its portrait as it has its body.
+
+use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
@@ -19,8 +21,12 @@ use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, futures_lite::future};
 use rustc_hash::FxHashMap;
 use voxmar_engine::creature::skin::{self, TEXELS};
 use voxmar_engine::creature::volume::{self, BodyMesh, Shape};
+use voxmar_engine::creature::coat::{Coat, Pixels};
+use voxmar_engine::creature::rig::{self, Rig};
+use voxmar_engine::creature::{BodyDef, CreatureId, CreatureRegistry, Creature, Part, Role, Swing, anatomy};
+use voxmar_engine::genes::Traits;
+use crate::creature_rig::Rigs;
 use crate::session::Launch;
-use voxmar_engine::creature::{BodyDef, CreatureId, CreatureRegistry, Part, Role, Swing, anatomy};
 
 /// The dark ring round a figure, and the flat fill of one not found yet with its lit edge.
 const OUTLINE: [u8; 4] = [10, 11, 20, 255];
@@ -109,7 +115,7 @@ impl Figure {
 
     /// Draws the figure in `pose` (a matrix a part) and what it holds, as RGBA pixels.
     pub fn draw(&self, pose: &[Mat4], held: &[Held], view: &View, finish: Finish) -> Vec<u8> {
-        let turn = Mat4::from_rotation_x(view.pitch) * Mat4::from_rotation_y(std::f32::consts::PI - view.yaw);
+        let turn = view.turn();
         // Every vertex posed as the game's skinning does, then seen from the front.
         let seen: Vec<Vec3> = self
             .mesh
@@ -122,38 +128,64 @@ impl Figure {
                 turn.transform_point3(posed)
             })
             .collect();
-        let (width, height) = (view.size.0 as usize, view.size.1 as usize);
-        let (middle, scale) = match view.frame {
-            Some((at, half)) => (turn.transform_point3(at).truncate(), height as f32 / 2.0 / half),
+        let place = view.framing(&seen);
+        let mut canvas = Canvas::new(view.size);
+        canvas.body(&seen, &self.mesh.indices, &place, self.glows, |corners, w| {
+            let rest = corners.map(|i| Vec3::from_array(self.mesh.positions[i]));
+            self.colour(rest[0] * w.x + rest[1] * w.y + rest[2] * w.z)
+        });
+        for held in held {
+            canvas.sprite(held, turn * pose[held.part], &place, LIGHT.normalize());
+        }
+        canvas.finish(finish)
+    }
+}
+
+impl View {
+    /// Model space, facing −Z, to the viewer's: X right, Y up, Z nearer.
+    fn turn(&self) -> Mat4 {
+        Mat4::from_rotation_x(self.pitch) * Mat4::from_rotation_y(std::f32::consts::PI - self.yaw)
+    }
+
+    /// Where on the picture a point as seen (turned already) falls, `seen` being the body's.
+    fn framing(&self, seen: &[Vec3]) -> impl Fn(Vec3) -> Vec3 + use<> {
+        let (width, height) = (self.size.0 as f32, self.size.1 as f32);
+        let (middle, scale) = match self.frame {
+            Some((at, half)) => (self.turn().transform_point3(at).truncate(), height / 2.0 / half),
             None => {
                 let (min, max) = seen.iter().fold((Vec2::MAX, Vec2::MIN), |(a, b), p| (a.min(p.truncate()), b.max(p.truncate())));
                 let span = (max - min).max(Vec2::splat(1e-3));
                 // Two texels clear of every edge: one for the outline, one for air.
-                ((min + max) / 2.0, ((width as f32 - 4.0) / span.x).min((height as f32 - 4.0) / span.y))
+                ((min + max) / 2.0, ((width - 4.0) / span.x).min((height - 4.0) / span.y))
             }
         };
-        let place = |p: Vec3| Vec3::new((p.x - middle.x) * scale + width as f32 / 2.0, height as f32 / 2.0 - (p.y - middle.y) * scale, p.z);
-        let mut canvas = Canvas { width, height, colour: vec![[0; 4]; width * height], depth: vec![f32::MIN; width * height] };
-        // Lit from above and to the left, over the viewer's shoulder.
-        let light = Vec3::new(-0.45, 0.75, 0.6).normalize();
-        for t in self.mesh.indices.chunks_exact(3) {
-            let [a, b, c] = [t[0], t[1], t[2]].map(|i| i as usize);
-            let normal = (seen[b] - seen[a]).cross(seen[c] - seen[a]).normalize_or_zero();
-            if normal.z <= 0.0 {
-                continue;
-            }
-            let shade = if self.glows { 1.05 } else { ((0.5 + 0.62 * normal.dot(light).max(0.0) + 0.08 * normal.y) * TONES).round() / TONES };
-            let rest = [a, b, c].map(|i| Vec3::from_array(self.mesh.positions[i]));
-            canvas.triangle([a, b, c].map(|i| place(seen[i])), |w| {
-                let colour = self.colour(rest[0] * w.x + rest[1] * w.y + rest[2] * w.z)?;
-                Some([lit(colour[0], shade), lit(colour[1], shade), lit(colour[2], shade), 255])
-            });
-        }
-        for held in held {
-            canvas.sprite(held, turn * pose[held.part], &place, light);
-        }
-        canvas.finish(finish)
+        move |p| Vec3::new((p.x - middle.x) * scale + width / 2.0, height / 2.0 - (p.y - middle.y) * scale, p.z)
     }
+}
+
+/// Lit from above and to the left, over the viewer's shoulder.
+const LIGHT: Vec3 = Vec3::new(-0.45, 0.75, 0.6);
+
+/// A modelled body (`creature::rig`) standing idle in `skin`, with all its kind may have (a
+/// stag its antlers).
+fn draw_rig(rig: &Rig, skin: &Pixels, glows: bool, view: &View, finish: Finish) -> Vec<u8> {
+    let mut pose = rig.rest();
+    if let Some(idle) = rig.clip("idle") {
+        rig.clips[idle].sample(0.0, &mut pose);
+    }
+    let (globals, turn) = (pose.globals(rig), view.turn());
+    let seen: Vec<Vec3> = (0..rig.mesh.positions.len()).map(|i| turn.transform_point3(rig::skinned(rig, &globals, i))).collect();
+    let mut canvas = Canvas::new(view.size);
+    let (wide, high) = (skin.width as i32, skin.height as i32);
+    canvas.body(&seen, &rig.mesh.indices, &view.framing(&seen), glows, |corners, w| {
+        let [a, b, c] = corners.map(|i| Vec2::from_array(rig.mesh.uvs[i]));
+        let at = a * w.x + b * w.y + c * w.z;
+        let (x, y) = ((at.x * wide as f32).floor() as i32, (at.y * high as f32).floor() as i32);
+        let i = ((y.rem_euclid(high) * wide + x.rem_euclid(wide)) * 4) as usize;
+        let p = &skin.data[i..i + 4];
+        (p[3] > 127).then(|| [p[0], p[1], p[2]].map(f32::from))
+    });
+    canvas.finish(finish)
 }
 
 /// A channel lit by `shade`; what is brighter than its colour turns toward white, not flat.
@@ -171,6 +203,30 @@ struct Canvas {
 }
 
 impl Canvas {
+    fn new((width, height): (u32, u32)) -> Self {
+        let (width, height) = (width as usize, height as usize);
+        Self { width, height, colour: vec![[0; 4]; width * height], depth: vec![f32::MIN; width * height] }
+    }
+
+    /// Fills a body's triangles, each flat in one of a few tones by how it faces the light;
+    /// `colour` gives its skin's colour from a triangle's corners and their weights.
+    fn body(&mut self, seen: &[Vec3], indices: &[u32], place: &impl Fn(Vec3) -> Vec3, glows: bool, colour: impl Fn([usize; 3], Vec3) -> Option<[f32; 3]>) {
+        let light = LIGHT.normalize();
+        for t in indices.chunks_exact(3) {
+            let corners = [t[0], t[1], t[2]].map(|i| i as usize);
+            let [a, b, c] = corners.map(|i| seen[i]);
+            let normal = (b - a).cross(c - a).normalize_or_zero();
+            if normal.z <= 0.0 {
+                continue;
+            }
+            let shade = if glows { 1.05 } else { ((0.5 + 0.62 * normal.dot(light).max(0.0) + 0.08 * normal.y) * TONES).round() / TONES };
+            self.triangle([a, b, c].map(place), |w| {
+                let [r, g, b] = colour(corners, w)?;
+                Some([lit(r, shade), lit(g, shade), lit(b, shade), 255])
+            });
+        }
+    }
+
     /// Fills a triangle, each texel by its middle; `paint` gives its colour from the corners'
     /// weights there, or nothing to leave it.
     fn triangle(&mut self, [a, b, c]: [Vec3; 3], paint: impl Fn(Vec3) -> Option<[u8; 4]>) {
@@ -297,15 +353,14 @@ pub struct Portraits {
 impl Portraits {
     /// The pictures of `creature` (its silhouette unless `known`), once drawn; asking starts
     /// them.
-    fn of(&mut self, creature: CreatureId, known: bool, creatures: &CreatureRegistry) -> Option<Pair> {
+    fn of(&mut self, creature: CreatureId, known: bool, creatures: &CreatureRegistry, rigs: &Rigs) -> Option<Pair> {
         let key = (creature, known);
         if let Some(pair) = self.ready.get(&key) {
             return Some(pair.clone());
         }
         self.drawing.entry(key).or_insert_with(|| {
-            let species = creatures.get(creature);
-            let (body, parts) = (species.def.body.clone(), species.parts.clone());
-            AsyncComputeTaskPool::get().spawn(async move { portrait(&body, parts, if known { Finish::Painted } else { Finish::Silhouette }) })
+            let sitter = Sitter::of(creatures.get(creature), rigs);
+            AsyncComputeTaskPool::get().spawn(async move { sitter.portrait(if known { Finish::Painted } else { Finish::Silhouette }) })
         });
         None
     }
@@ -343,7 +398,7 @@ impl Plugin for PortraitsPlugin {
 
 /// Hangs every picture that is drawn, new places and those waiting alike, and asks for the
 /// rest.
-fn hang(launch: Option<Res<Launch>>, mut portraits: ResMut<Portraits>, mut images: ResMut<Assets<Image>>, mut frames: Query<(Ref<Portrait>, &mut ImageNode)>) {
+fn hang(launch: Option<Res<Launch>>, rigs: Res<Rigs>, mut portraits: ResMut<Portraits>, mut images: ResMut<Assets<Image>>, mut frames: Query<(Ref<Portrait>, &mut ImageNode)>) {
     let mut fresh = false;
     if portraits.busy() {
         let done: Vec<_> = portraits.drawing.iter_mut().filter_map(|(key, task)| block_on(future::poll_once(task)).map(|pair| (*key, pair))).collect();
@@ -359,17 +414,40 @@ fn hang(launch: Option<Res<Launch>>, mut portraits: ResMut<Portraits>, mut image
         if !portrait.is_changed() && !fresh {
             continue;
         }
-        let picture = portraits.of(portrait.creature, portrait.known, &launch.content.creatures).map(|pair| pair[portrait.large as usize].clone()).unwrap_or_default();
+        let picture = portraits.of(portrait.creature, portrait.known, &launch.content.creatures, &rigs).map(|pair| pair[portrait.large as usize].clone()).unwrap_or_default();
         // Clear while it waits: a node with no image is drawn as a white square.
         node.color = if picture == Handle::default() { Color::NONE } else { Color::WHITE };
         node.image = picture;
     }
 }
 
-fn portrait(body: &BodyDef, parts: Vec<Part>, finish: Finish) -> [Vec<u8>; 2] {
-    let figure = Figure::new(body, parts, 7);
-    let pose = posed(figure.parts());
-    [TILE, PLATE].map(|size| figure.draw(&pose, &[], &View { yaw: 0.85, pitch: 0.2, size, frame: None }, finish))
+/// All it takes to draw a creature, to be done off the frame's thread: the body the game
+/// shows it in, modelled if it has a model.
+enum Sitter {
+    Planned(BodyDef, Vec<Part>),
+    Modelled { rig: Arc<Rig>, skin: Pixels, glows: bool },
+}
+
+impl Sitter {
+    fn of(species: &Creature, rigs: &Rigs) -> Self {
+        let body = &species.def.body;
+        match body.rig.as_deref().and_then(|name| rigs.get(name)) {
+            Some(model) => Self::Modelled { rig: model.rig.clone(), skin: model.painted(&Coat::new(&body.colours, &Traits::default(), 0)), glows: body.glows },
+            None => Self::Planned(body.clone(), species.parts.clone()),
+        }
+    }
+
+    fn portrait(self, finish: Finish) -> [Vec<u8>; 2] {
+        let view = |size| View { yaw: 0.85, pitch: 0.2, size, frame: None };
+        match self {
+            Self::Modelled { rig, skin, glows } => [TILE, PLATE].map(|size| draw_rig(&rig, &skin, glows, &view(size), finish)),
+            Self::Planned(body, parts) => {
+                let figure = Figure::new(&body, parts, 7);
+                let pose = posed(figure.parts());
+                [TILE, PLATE].map(|size| figure.draw(&pose, &[], &view(size), finish))
+            }
+        }
+    }
 }
 
 /// What a player wears, by the colours of its pieces: each worn piece's own (its icon's),
@@ -459,6 +537,10 @@ mod tests {
         voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap()
     }
 
+    fn rigs(content: &voxmar_engine::content::Content) -> Rigs {
+        Rigs::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets"), &content.creatures).unwrap()
+    }
+
     fn covered(pixels: &[u8]) -> usize {
         pixels.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count()
     }
@@ -466,15 +548,19 @@ mod tests {
     #[test]
     fn a_creature_fills_its_portrait_and_its_silhouette_says_nothing_more_than_its_shape() {
         let content = content();
-        let id = content.creatures.find("base:wolf").expect("wolves");
-        let species = content.creatures.get(id);
-        let [tile, plate] = portrait(&species.def.body, species.parts.clone(), Finish::Painted);
-        assert_eq!(tile.len(), (TILE.0 * TILE.1 * 4) as usize);
-        assert!(covered(&plate) * 5 > (PLATE.0 * PLATE.1) as usize, "it fills a fair part of the picture");
-        let edge = |x: u32, y: u32| plate[((y * PLATE.0 + x) * 4 + 3) as usize];
-        assert!((0..PLATE.0).all(|x| edge(x, 0) == 0 && edge(x, PLATE.1 - 1) == 0), "and stands clear of its edges");
-        let [_, dark] = portrait(&species.def.body, species.parts.clone(), Finish::Silhouette);
-        assert!(dark.as_chunks::<4>().0.iter().all(|p| p[3] == 0 || *p == UNKNOWN || *p == UNKNOWN_EDGE));
+        let rigs = rigs(&content);
+        // One with a model and one drawn from its plan.
+        for name in ["base:wolf", "base:rootmother"] {
+            let species = content.creatures.get(content.creatures.find(name).unwrap_or_else(|| panic!("no {name}")));
+            assert_eq!(matches!(Sitter::of(species, &rigs), Sitter::Modelled { .. }), species.def.body.rig.is_some(), "{name} sits in the body it is met in");
+            let [tile, plate] = Sitter::of(species, &rigs).portrait(Finish::Painted);
+            assert_eq!(tile.len(), (TILE.0 * TILE.1 * 4) as usize);
+            assert!(covered(&plate) * 5 > (PLATE.0 * PLATE.1) as usize, "it fills a fair part of the picture");
+            let edge = |x: u32, y: u32| plate[((y * PLATE.0 + x) * 4 + 3) as usize];
+            assert!((0..PLATE.0).all(|x| edge(x, 0) == 0 && edge(x, PLATE.1 - 1) == 0), "and stands clear of its edges");
+            let [_, dark] = Sitter::of(species, &rigs).portrait(Finish::Silhouette);
+            assert!(dark.as_chunks::<4>().0.iter().all(|p| p[3] == 0 || *p == UNKNOWN || *p == UNKNOWN_EDGE));
+        }
     }
 
     #[test]
@@ -499,7 +585,7 @@ mod tests {
     fn portrait_sheet() {
         let Ok(path) = std::env::var("VOXMAR_SHEET") else { return };
         let content = content();
-        let creatures = &content.creatures;
+        let (creatures, rigs) = (&content.creatures, rigs(&content));
         let columns = 8;
         let ids: Vec<CreatureId> = (0..creatures.len()).map(|i| CreatureId(i as u16)).collect();
         let (w, h) = (PLATE.0 * columns, PLATE.1 * (ids.len() as u32).div_ceil(columns));
@@ -507,7 +593,7 @@ mod tests {
         for (n, &id) in ids.iter().enumerate() {
             let species = creatures.get(id);
             let finish = if n % 5 == 4 { Finish::Silhouette } else { Finish::Painted };
-            let [_, plate] = portrait(&species.def.body, species.parts.clone(), finish);
+            let [_, plate] = Sitter::of(species, &rigs).portrait(finish);
             let (x0, y0) = (n as u32 % columns * PLATE.0, n as u32 / columns * PLATE.1);
             for y in 0..PLATE.1 {
                 let from = (y * PLATE.0 * 4) as usize;

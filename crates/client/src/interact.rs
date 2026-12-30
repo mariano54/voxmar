@@ -354,10 +354,11 @@ fn break_and_place(
             Some((pos, progress)) if pos == hit.block => {
                 let step = time.delta_secs() / target.mining_seconds.max(0.05);
                 let block = world.block(pos).unwrap_or(BlockId::AIR);
-                // A tap sound four times a second while mining; the last one is the break.
+                // A tap sound four times a second while mining, rising a little as it nears
+                // giving; the last one is the break.
                 let taps = (target.mining_seconds * 4.0).max(1.0);
                 if progress + step < 1.0 && ((progress + step) * taps).floor() > (progress * taps).floor() {
-                    cues.write(SoundCue::for_block(&world, block, Cue::Hit));
+                    cues.write(SoundCue::for_block(&world, block, Cue::Hit).pitched(0.96 + 0.1 * progress).scaled(0.85 + 0.25 * progress));
                 }
                 let progress = progress + step;
                 if progress >= 1.0 {
@@ -550,7 +551,8 @@ fn break_and_place(
                 Some(Ok(())) => {
                     // Eating takes the player's hands: the server drops (or, if nearly
                     // done, completes) any mining it replaces, and so does the client.
-                    net.propose_from(&player, eat, ActionTarget::None);
+                    // Said with what is eaten, so a drink is heard as one (`sounds.ron`).
+                    net.propose_from_with(&player, eat, ActionTarget::None, held.into_iter().collect());
                     if let Some(voxmar_engine::action::Duration::Seconds(seconds)) = actions.0.get(eat).map(|def| def.duration) {
                         target.eating_until = time.elapsed_secs() + seconds;
                     }

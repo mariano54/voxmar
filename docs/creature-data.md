@@ -37,6 +37,11 @@ From the design philosophy, applied here:
 
 Every file is optional in a package; any package can add to any of them.
 
+`body.rig` names a modelled body to draw it with (`assets/models/creatures/NAME.glb`,
+[models.md](models.md)), `body.rig_scale` how much larger than modelled. The plan is then
+what the server goes by (and what a creature with no model is drawn as), and `colours`,
+with what genes make of them, tint the model's skin; `skin` paints only plan bodies.
+
 Under `body.skin`, `eye: 0.065` sets the eye radius in model blocks (scaled with
 `body.scale`). It must be finite and positive. Explicit `eyes: Front` eyes paint a pale
 sclera round the iris, pupil and catchlight, so small human heads do not paint as black

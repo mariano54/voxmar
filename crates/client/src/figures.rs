@@ -21,6 +21,7 @@ use voxmar_engine::content::ContentFile;
 use voxmar_protocol::PlayerId;
 
 use crate::breaking::sky_light;
+use crate::creature_rig::BodyLight;
 use crate::creatures::{CreatureSkin, SkinFrame, SkinMaterial, SpeciesBody};
 use crate::drops::block_light;
 use crate::menu::Screen;
@@ -364,7 +365,7 @@ fn spawn_figure(commands: &mut Commands, body: &SpeciesBody, parts: &[Part], mat
 fn figure_material(body: &SpeciesBody, skin: Handle<Image>, atmosphere: Buffer) -> SkinMaterial {
     let size = Vec3::from_array(body.dims.map(|n| n as f32)) / skin::TEXELS;
     let frame = SkinFrame { origin: body.origin.extend(skin::TEXELS), size: size.extend(0.0) };
-    SkinMaterial { base: StandardMaterial { unlit: true, ..default() }, extension: CreatureSkin { skin, frame, atmosphere } }
+    SkinMaterial { base: StandardMaterial { unlit: true, ..default() }, extension: CreatureSkin { skin, frame, atmosphere, light: BodyLight::new(15, 0, false) } }
 }
 
 pub(crate) fn show(
@@ -374,7 +375,6 @@ pub(crate) fn show(
     remote: Res<RemotePlayers>,
     world: Res<ClientWorld>,
     pieces: Option<Res<crate::render::particles::TexturePieces>>,
-    light: Res<crate::render::SceneLight>,
     atmosphere: Res<crate::render::atmosphere::SharedAtmosphere>,
     mut figures: ResMut<Figures>,
     mut models: ResMut<ItemModels>,
@@ -534,13 +534,11 @@ pub(crate) fn show(
         // Lit as the ground it stands on, as creatures are.
         let cell = (figure.position + Vec3::Y * 0.5).floor().as_ivec3();
         let (sky, block) = (sky_light(&world, cell), block_light(&world, cell));
-        let lit = light.at(sky, block);
-        let step = |c: f32| (c * crate::creatures::LIGHT_STEPS).round() / crate::creatures::LIGHT_STEPS;
-        let colour = Color::LinearRgba(LinearRgba::rgb(step(lit.red), step(lit.green), step(lit.blue)));
-        if skins.get(&figure.material).is_some_and(|m| m.base.base_color != colour)
+        let lit = BodyLight::new(sky, block, false);
+        if skins.get(&figure.material).is_some_and(|m| m.extension.light != lit)
             && let Some(mut material) = skins.get_mut(&figure.material)
         {
-            material.base.base_color = colour;
+            material.extension.light = lit;
         }
         // What is in the hand, held still in the right fist.
         figure.held_at = None;

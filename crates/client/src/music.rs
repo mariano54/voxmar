@@ -27,7 +27,7 @@ use std::io::Cursor;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bevy::audio::{AudioPlayer, AudioSink, AudioSinkPlayback, AudioSource, GlobalVolume, PlaybackSettings, Volume};
+use bevy::audio::AudioSource;
 use bevy::prelude::*;
 use crossbeam_channel::{Receiver, TryRecvError, bounded};
 
@@ -37,7 +37,7 @@ use crate::creatures::Creatures;
 use crate::lang::Locale;
 use crate::player::{LocalPlayer, UiState};
 use crate::session::Launch;
-use crate::mix::Duck;
+use crate::mix::Voice;
 use crate::settings::Settings;
 use crate::sfx::sound_on;
 use crate::world::ClientWorld;
@@ -220,9 +220,11 @@ impl Music {
     fn start(&mut self, commands: &mut Commands, time: &Time, settings: &Settings, index: usize, source: Handle<AudioSource>) {
         let track = &self.tracks[index];
         let trim = if track.own() { self.rules.trim(&track.name) } else { 1.0 };
-        let level = self.level(settings, track.own(), trim);
+        let motif = track.contexts.iter().any(|context| Context::MOTIFS.contains(context));
+        let come_in = if motif { 1.0 } else { 0.0 };
+        let level = self.level(settings, track.own(), trim) * come_in;
         let entity = commands
-            .spawn((MusicTrack { own: track.own(), trim, category: track.category.clone() }, AudioPlayer(source), PlaybackSettings::DESPAWN.with_volume(Volume::Linear(level))))
+            .spawn((MusicTrack { own: track.own(), trim, category: track.category.clone(), come_in }, Voice::new(crate::mix::Category::Music, source, level).steady()))
             .id();
         self.playing = Some(entity);
         self.current = Some(index);
@@ -255,6 +257,8 @@ struct MusicTrack {
     /// The gain bringing it to the loudness of the rest (`MusicRules::trim`).
     trim: f32,
     category: String,
+    /// How far it has come in, 0 to 1.
+    come_in: f32,
 }
 
 /// A track on its way out, with the seconds it has left.
@@ -848,43 +852,29 @@ fn leave_game(mut commands: Commands, time: Res<Time>, music: Option<ResMut<Musi
     music.fighting = false;
 }
 
-fn fade_out(
-    mut commands: Commands,
-    time: Res<Time>,
-    settings: Res<Settings>,
-    global: Res<GlobalVolume>,
-    music: Option<Res<Music>>,
-    mut fading: Query<(Entity, &MusicTrack, &mut FadingOut, Option<&mut AudioSink>)>,
-    duck: Option<Res<Duck>>,
-) {
-    let duck = duck.map_or(1.0, |d| d.0);
+fn fade_out(mut commands: Commands, time: Res<Time>, settings: Res<Settings>, music: Option<Res<Music>>, mut fading: Query<(Entity, &MusicTrack, &mut FadingOut, &mut Voice)>) {
     let Some(music) = music else { return };
-    for (entity, track, mut fade, sink) in &mut fading {
+    for (entity, track, mut fade, mut voice) in &mut fading {
         fade.0 -= time.delta_secs();
-        // A track that has not started playing yet has nothing to fade.
-        let Some(mut sink) = sink.filter(|_| fade.0 > 0.0) else {
+        if fade.0 <= 0.0 {
             commands.entity(entity).despawn();
             continue;
-        };
-        // Bevy applies the global volume only as a track starts (see main.rs).
+        }
+        // Evenly to the ear: quick at first, its last trace long in going.
         let left = fade.0 / music.rules.fade_out.max(f32::EPSILON);
-        sink.set_volume(Volume::Linear(music.level(&settings, track.own, track.trim) * left * duck) * global.volume);
+        voice.set(music.level(&settings, track.own, track.trim) * track.come_in * left * left, 0.0);
     }
 }
 
-/// Keeps the track playing at the volume the settings ask, dipped while the mix makes room
-/// for a jingle or a boss (`mix::Duck`).
-fn set_volume(
-    settings: Res<Settings>,
-    global: Res<GlobalVolume>,
-    music: Option<Res<Music>>,
-    duck: Option<Res<Duck>>,
-    mut playing: Query<(&MusicTrack, &mut AudioSink), Without<FadingOut>>,
-) {
+/// Keeps the track playing at the volume the settings ask. (It dips under jingles, bosses and
+/// blows on the desk: `sounds.ron`'s `presses`.)
+fn set_volume(time: Res<Time>, settings: Res<Settings>, music: Option<Res<Music>>, mut playing: Query<(&mut MusicTrack, &mut Voice), Without<FadingOut>>) {
     let Some(music) = music else { return };
-    let duck = duck.map_or(1.0, |d| d.0);
-    for (track, mut sink) in &mut playing {
-        sink.set_volume(Volume::Linear(music.level(&settings, track.own, track.trim) * duck) * global.volume);
+    for (mut track, mut voice) in &mut playing {
+        if track.come_in < 1.0 {
+            track.come_in = (track.come_in + time.delta_secs() / music.rules.fade_in.max(1e-3)).min(1.0);
+        }
+        voice.set(music.level(&settings, track.own, track.trim) * track.come_in, 0.0);
     }
 }
 

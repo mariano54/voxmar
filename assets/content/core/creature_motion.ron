@@ -61,20 +61,8 @@
             paired_run: true,
         ),
     },
-    // A species' own gaits, over its style's.
-    species: {
-        // Deer and horses gallop with long reaching legs.
-        "red_deer": (
-            walk: (swing: 0.4, duty: 0.62, bob: 0.025, lift: 0.14),
-            run: (swing: 0.95, duty: 0.3, bob: 0.1, pitch: 0.1, lift: 0.24),
-            paired_run: true,
-        ),
-        "wild_horse": (
-            walk: (swing: 0.4, duty: 0.62, bob: 0.025, lift: 0.14),
-            run: (swing: 0.9, duty: 0.32, bob: 0.09, pitch: 0.08, lift: 0.22),
-            paired_run: true,
-        ),
-    },
+    // A species' own gaits, over its style's: `species: {"name": (walk: (..), run: (..))}`.
+    // A modelled creature's gaits are its clips (docs/models.md).
     // A body turns at up to `share` of its species' turning speed (`movement.turn`), easing
     // in over the last `ease` seconds of the turn; it leans into the turn `lean` for each
     // radian a second at each block a second, at most `lean_most`; its head turns ahead by

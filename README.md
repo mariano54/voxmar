@@ -48,7 +48,7 @@ Client flags: `--seed N` (for worlds `--world` creates, and captures), `--name N
 frame rate), `--language CODE` (`en` or `ja`; captures are in English without it), `--weather KIND[:INTENSITY]` (show a kind of weather from `weather.ron`, such as
 `cumulus`, `storm`, `rain:0.3` or `snow:heavy`, instead of the server's), `--command LINE` (run a console line once in game, such as
 `--command "/time set noon"`; repeatable, and handy with captures), and
-`--capture out.png [--pose dx,dy,dz,yaw,pitch | --flight SECONDS | --dig SECONDS] [--hold ITEM] [--repeat] [--face-creature] [--time FRACTION] [--mine PROGRESS] [--flicker | --flicker-still] [--menu | --inventory | --character | --loading | --screen title|worlds|create|join|settings]`,
+`--capture out.png [--pose dx,dy,dz,yaw,pitch | --flight SECONDS | --dig SECONDS] [--hold ITEM] [--repeat] [--face-creature] [--studio CREATURE:SCENES --view YAW,PITCH,DISTANCE] [--time FRACTION] [--mine PROGRESS] [--flicker | --flicker-still] [--menu | --inventory | --character | --loading | --screen title|worlds|create|join|settings]`,
 which runs headless, waits for the world (an unsaved one unless `--world` or `--connect` is
 given) or the menu backdrop to load, logs frame time and saves a screenshot; `--time` holds the
 time of day (a fraction of the day, 0 at sunrise), `--hold` selects the hotbar slot holding an item once it is there (after a `/give`), `--claim` takes a finished quest's reward a second into the clip, `--repeat` clicks `--press`'s button every 0.4 s through the clip instead of holding it, `--face-creature` keeps the eye on the nearest creature, `--dig` digs straight down for that many seconds
@@ -64,6 +64,13 @@ stepping the camera 4 cm sideways, logs the share of pixels that changed by more
 levels, and marks them in red in `OUT-flicker.png`.
 `--flicker-still` instead keeps the camera still and lets the game run on one 60 fps frame
 between the shots (the sun and wind moving), as shadows and leaves flicker over time.
+`--studio CREATURE[:SCENE+SCENE...]` with `--capture` puts a creature by itself on a bare floor high above
+the world, with no grass, hand or interface in the way, in the game's own light: `--studio wolf:walk`,
+or with `--clip SECONDS` several scenes in turn (`wolf:warn+attack+hit+death`, `=SECONDS` after one to
+set its length). Scenes: `idle`, `look`, `walk`, `run`, `amble`, `turn`, `stalk`, `circle`, `eat`, `sleep`,
+`alert`, `warn`, `attack`, `move1` on (a boss's moves), `hit`, `stagger`, `death`, and `herd` (60 walking,
+to measure). `--view YAW,PITCH,DISTANCE` puts the eye round it (yaw 0 behind it, 90 at its right, 180 before
+it), `--coat N` gives it the N-th allele of each gene. See docs/models.md.
 `--gate DIR` plays a scripted session headless and checks it, saving its shots and report in
 DIR, and `--server-lag MS` makes every tick of the integrated server take that much longer,
 as on a busy machine (see docs/quality.md).
@@ -874,20 +881,19 @@ what this machine's instance has, with every copy skipped from the 1.21 and StaT
 and checks every track is placed and decodes.
 
 Block sounds follow each block's material (`sound: Wood` in its definition; the kinds are listed
-in `blocks.ron`), so new blocks sound right without new audio. Steps, landings, placing, the taps
-while mining and breaking come from the player's own Minecraft install when it has them and the
-Minecraft assets setting is on (the official launcher's or Prism Launcher's asset store; nothing
-from Minecraft is shipped), with
-Minecraft's pitches, levelled to the loudness of our own cues so footsteps are heard. Otherwise
-they are synthesized at startup: short, soft and warm, with several variants per cue and a small
-random pitch change so nothing repeats exactly. Footsteps come from whatever is underfoot: the
-ground, the rustle of plants, flowers and moss carpet walked through (with the ground softer
-under them), a splash when wading, strokes when swimming. Every broken block plays its break
-sound once, whether the player's own break or one the server reports, fading out over 16 blocks
-for others' breaks, panned to the nearer ear.
-Rain is a synthesized loop of tiny drops over a soft hiss, as loud as the rain is heavy and
-quieter under cover. `cargo test -p voxmar_client sfx_preview -- --ignored` writes every
-synthesized cue to `target/sfx_preview.wav`.
+in `blocks.ron`), so new blocks sound right without new audio: `sounds.ron`'s `families` gives each
+kind its steps, runs, landings, placing, taps while mined and breaks, and its `materials` the
+building materials theirs. With the Minecraft assets setting on, the player's own install (the
+official launcher's or Prism Launcher's asset store; nothing from Minecraft is shipped) lends its
+block sounds instead, with Minecraft's pitches, levelled to ours. Footsteps come from whatever is
+underfoot: the ground, the rustle of plants, flowers and moss carpet walked through (with the ground
+softer under them), a splash when wading, strokes when swimming; harder at a run, a push off at a
+jump, and a landing as heavy as the fall. Every broken block plays its break sound once, whether the
+player's own break or one the server reports, fading out over 20 blocks for others' breaks.
+
+Every sound but the music, the jingles and part of the creatures' voices is made from CC0
+recordings by `tools/sfx`; what each event is, when it plays, how to ask for one and how to make one
+are in [docs/sound.md](docs/sound.md).
 
 Ambience follows where the player is. About once a second a
 flood fill from the eye (on a worker, capped at 16,000 cells) measures how much air is around,
@@ -896,27 +902,27 @@ sand and snow it meets, nearer ones counting more. With the climate and biome fr
 generator, height above the land around, depth underground, the weather and the time of day,
 that makes an environment vector, and `ambience.ron` in any content package lists what plays
 where: beds (breeze, high wind and storm wind, rustling leaves, grasshoppers, crickets,
-surf, a fire's crackle by a campfire, hearth or kiln, synthesized; rain by strength and cover, hail, dripping trees, streams, lakes, a
-waterfall's roar by falling water, a slight cave air and lava bubbling, recorded) as stereo
+surf, far birds, cicadas, a jungle, a marsh at night, the desert's wind, a fire's crackle by a campfire, hearth or kiln, rain by
+strength and cover, hail, dripping trees, streams, lakes, a waterfall's roar by falling water, a
+slight cave air, lava bubbling, the deep hum under water) as stereo
 segments that crossfade and never repeat back to back, and one-shots at a rate per minute (songbirds and a dawn chorus in the leaves around, a woodpecker on a trunk,
 owls, a cricket in the grass, frogs in the water, gusts on heights, creaking trees, drips
-near and far and rumbles in caves, lava bursting bubbles, logs snapping in a fire). Recordings are CC0 field recordings in the package
-(`assets/content/base/sounds/`, credited in THIRD_PARTY_NOTICES.md), as are thunder near to
-far, swimming strokes and splashes (`sounds.ron`). One-shots sound from real blocks the fill found,
-panned by direction, with a reverb as wet as the place is enclosed. Every condition is a soft
+near and far and rumbles in caves, lava bursting bubbles, logs snapping in a fire, gulls on the
+coast, a hawk over the heights, wolves a valley away). All are CC0 field recordings in the package
+(`assets/content/base/sounds/`, credited in THIRD_PARTY_NOTICES.md), as is thunder near to
+far (`sounds.ron`). One-shots sound from real blocks the fill found. Every condition is a soft
 range with a fade, and rain ducks layers rather than silencing them. Indoors is asked apart
 (the fill leaks out of an open door): a roof over the eye and walls met by short rays around it
 make the `shelter` axis, and a roof close overhead the `roof` axis. Outdoor layers duck by
-shelter and are muffled as far as they duck (one-shots by a low-pass; beds by a darkened twin,
-made at startup at a quarter of the rate, played beside them), rain drums on the
+shelter and are muffled as far as they duck, rain drums on the
 roof, a fire's layers never duck, and thunder is quieter (`ambience.ron` `shelter`;
 `indoor_preview -- --ignored` writes a wood and a storm heard outside and then from a home by
 its hearth to `target/indoor_preview.wav`). Captures run it silently
 and log which beds would play. `cargo test -p voxmar_client ambience_preview -- --ignored`
 writes about twenty seconds of each of seventeen typical places to `target/ambience_preview.wav`, and
 `ambience_survey -- --ignored` prints what the scan makes of real places in a world (`SEED`).
-`weather_sound_preview -- --ignored` writes the thunder, swimming and splashes to
-`target/sound_preview/`, as the game plays them.
+`weather_sound_preview -- --ignored` writes the thunder to
+`target/sound_preview/`, as the game plays it.
 
 What the player does is heard as they do it: eating, crafting at the grid, loading a home
 station, lighting a fire or a kiln, opening a chest or a door, putting food on to cook,
@@ -928,8 +934,7 @@ the fire done, or burnt.
 slightly different pitch) and a volume, around the loudness of placing a block, or says it is
 `silent` on purpose or `heard` elsewhere (by the block touched, the interface or the fight). A
 later package replaces an action's sound; the launch fails on a sound for an action the content
-lacks, and on an action, a mod's too, that says nothing of how it sounds. The clips, and the pop of an item picked up
-when Minecraft's own sounds are off, are our own, synthesized by `tools/generate_sfx.py`.
+lacks, and on an action, a mod's too, that says nothing of how it sounds.
 
 The interface is heard the same way: `sounds.ron`'s `interface` names what each thing that
 happens in it sounds like (a button pressed, the pointer over one, an item picked up or put
@@ -967,9 +972,13 @@ The mix (`sounds.ron`'s `mix`, crates/client/src/mix.rs) holds it all together. 
 sound (music, ambience, interface, everyday, combat, jingles, creatures, weather) has a loudness
 band, and tests measure every clip we ship, as the game plays it, against its band; Voxmar's own
 music tracks are each brought to one loudness by levels `music.ron` lists (a test measures the
-files again and says what to write when one is off). The music dips under a jingle and under a
-boss's voice, and comes back after. Each kind has a cap on sounds playing at once: past it, the
-farthest, then the oldest, fades out to make room. Things the player can walk up to (blocks,
+files again and says what to write when one is off). Everything plays through
+one desk (`mix/desk.rs`) on the audio thread: the music dips under a jingle, a boss's voice or a
+blow that lands, as much as it is loud, and comes back after; what happens in the world is dulled
+by distance and by walls between, heard from its side, and echoes as the place does (a cavern
+long, a tunnel short and hard, a room barely); under water everything is dull; and a limiter holds
+the sum under full scale. Each kind has a cap on sounds playing at once: past it, the one heard
+least, then the oldest, fades out to make room. Things the player can walk up to (blocks,
 creatures) fade along one curve to silence at their reach; the ambience's distant birds and
 thunder fade by their own reach, never quite to nothing.
 

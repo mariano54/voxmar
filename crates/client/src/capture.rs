@@ -199,7 +199,7 @@ impl Plugin for CapturePlugin {
         .add_systems(PostStartup, render_offscreen.run_if(|state: Res<Capture>| !state.windowed))
         .add_systems(
             Update,
-            (target_ui.run_if(|state: Res<Capture>| !state.windowed), capture, measure_flicker.after(capture), record_clip.after(capture), list_spills.after(capture)),
+            (target_ui.run_if(|state: Res<Capture>, studio: Option<Res<crate::studio::Studio>>| !state.windowed && studio.is_none()), capture, measure_flicker.after(capture), record_clip.after(capture), list_spills.after(capture)),
         )
         .add_systems(
             Update,
@@ -217,7 +217,7 @@ impl Plugin for CapturePlugin {
 }
 
 #[derive(Resource, Default)]
-struct Capture {
+pub(crate) struct Capture {
     path: PathBuf,
     pose: Option<[f32; 5]>,
     flight: Option<f32>,
@@ -269,6 +269,11 @@ struct Capture {
 }
 
 impl Capture {
+    /// Whether a `--clip` is being recorded.
+    pub(crate) fn rolling(&self) -> bool {
+        self.clip.as_ref().is_some_and(|clip| clip.started)
+    }
+
     /// A shot of what is drawn: the offscreen image, or the window. The image is named with
     /// its scale factor, as the camera names it, or Bevy takes it for another target.
     fn screenshot(&self) -> Screenshot {
