@@ -321,7 +321,8 @@ one. The last two run once under a third of their health.
 
 So reading wins 24 of 32, the bristleback the gentlest teacher, and guarding alone wins 9 and gets away from 22: the
 heavy blow goes through the guard within some ten seconds, and a sprint (6.1 blocks a second)
-outruns every leader. Of the kinds a first day holds, boar, badger and aurochs fall to any of the
+outruns every leader. Run again on the modelled animals: reading won 23 of the 28 fights that
+finished (the machine cut four short), guarding 8 of 32, and neither died once. Of the kinds a first day holds, boar, badger and aurochs fall to any of the
 three ways, a wolf kills an open player 1 time in 4, and a brown bear is not to be fought yet
 (0 of 12) but can be run from (8 of 8). `FIGHT_ONLY`, `FIGHT_RUNS` and `FIGHT_GUARD` pick what runs.
 Tests: `a_leader_comes_at_the_head_of_its_kind_after_the_first_day` (server); `leaders_probe`
