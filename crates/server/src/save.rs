@@ -568,6 +568,10 @@ struct PlayerFile {
     /// How worn the tools in the inventory are, by slot (only those worn at all).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     wear: Vec<(u8, u16)>,
+    /// What was on the pointer or in the crafting grid with no room for it in the inventory:
+    /// item, how many and how worn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    loose: Vec<(String, u8, u16)>,
     /// What is worn, slot by slot (`inventory::WORN`).
     #[serde(default)]
     worn: Vec<Option<String>>,
@@ -876,7 +880,8 @@ impl WorldSave {
             }
         }
         // Tools stacked before they wore come apart, one to a slot.
-        let spilled = inventory.split_overfull();
+        let mut spilled = inventory.split_overfull();
+        spilled.extend(file.loose.iter().filter_map(|(item, count, wear)| Some(ItemStack { wear: *wear, ..ItemStack::new(registry.item_named(item)?, *count) })));
         // Older saves' items that merged into one add up.
         for (item, count) in file.pouched.iter().filter_map(|(item, count)| Some((registry.item_named(item)?, *count))).filter(|&(_, n)| n > 0) {
             match inventory.pouched.iter_mut().find(|(have, _)| *have == item) {
@@ -907,10 +912,11 @@ impl WorldSave {
     }
 
     pub fn write_player(&self, name: &str, player: &SavedPlayer, registry: &BlockRegistry) -> io::Result<()> {
-        // A stack held on the pointer is saved back in the inventory (only a full one
-        // loses it).
+        // A stack held on the pointer, and what the crafting grid holds, are saved back in the
+        // inventory, and what a full one has no room for beside it.
         let mut held = player.inventory.clone();
         held.stow_cursor();
+        let loose = std::iter::once(held.cursor).chain(held.craft).flatten().map(|s| (registry.def(s.item).name.clone(), s.count, s.wear)).collect();
         let inventory = held
             .slots
             .iter()
@@ -925,6 +931,7 @@ impl WorldSave {
             health: player.health,
             inventory,
             wear: held.slots.iter().enumerate().filter_map(|(slot, stack)| stack.filter(|s| s.wear > 0).map(|s| (slot as u8, s.wear))).collect(),
+            loose,
             worn: held.worn.iter().map(|slot| slot.map(|stack| registry.def(stack.item).name.clone())).collect(),
             skills: player.skills.clone(),
             effects: player.effects.clone(),

@@ -138,6 +138,28 @@ fn many_leaving_together_share_a_save() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// What a full pack leaves on the pointer and in the crafting grid lies at the player's feet
+/// as they join again, theirs alone.
+#[test]
+fn what_a_full_pack_has_no_room_for_is_not_lost_by_leaving() {
+    let (mut server, dir, _) = saved_world("loose");
+    let (dirt, ore, sand) = (server.content.blocks.expect("base:dirt"), server.content.blocks.expect("base:iron_ore"), server.content.blocks.expect("base:sand"));
+    let _bob = join(&mut server, 1, "Bob");
+    let inventory = &mut server.players.get_mut(&1).unwrap().inventory;
+    inventory.slots.fill(Some(ItemStack::new(dirt, 64)));
+    inventory.cursor = Some(ItemStack::new(ore, 20));
+    inventory.craft[4] = Some(ItemStack::new(sand, 7));
+    server.leave(1);
+    server.last_save = 0;
+    let _bob = join(&mut server, 1, "Bob");
+    let blocks = server.content.blocks.clone();
+    let lying: Vec<_> = server.items.saved(|item| blocks.def(item).name.clone()).into_iter().filter(|i| i.owner.is_some()).map(|i| (i.item, i.count)).collect();
+    for want in [("base:iron_ore".to_owned(), 20), ("base:sand".to_owned(), 7)] {
+        assert!(lying.contains(&want), "{want:?} was lost by leaving: {lying:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Land made in place of a column file that cannot be read says nothing of the chest that
 /// stands there: it keeps what it holds, instead of spilling it over land never saved.
 #[test]
