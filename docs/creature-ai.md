@@ -354,7 +354,10 @@ along it, and its head is let over the step's edge only on that hop. A wall two 
 a head carried high meets in its upper block), a lintel at head height, or a step under a
 low ceiling is no step. It gives up a goal after two stuck
 seconds, or four going round, or about one once a search finds no way there. Fliers on
-the wing, drifters and swimmers do not steer.
+the wing, drifters and swimmers do not steer. A small wild bird that gets nowhere under
+something (hopped up into a crown, flown in at a door) looks for the way through open air to
+the nearest cell under the sky, within 10 blocks (`path::air_way`), and flies it before
+anything else.
 
 A way open to steer by is also one it can stand on: it looks a body's length ahead along
 the slide, and a step down further than `SAFE_DROP` (3 blocks), or into water two deep

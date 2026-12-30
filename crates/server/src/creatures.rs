@@ -58,6 +58,10 @@ pub const NEAR_THINK_LONGEST: u64 = NEAR_THINK + THINK_SPREAD - 1;
 pub(crate) const THOUGHT: u64 = 0x7409;
 pub(crate) const PRODUCT: u64 = 0x9d0c;
 
+fn middle_of(cell: IVec3) -> Vec3 {
+    cell.as_vec3() + Vec3::splat(0.5)
+}
+
 /// The roll a creature of `seed` draws at its own count `rolls` for a kind (`THOUGHT`,
 /// `PRODUCT`): the kind's salt nested round the count, so no count's draw of one kind is
 /// another count's draw of the other.
@@ -88,6 +92,10 @@ const FOOD_RANGE: i32 = 6;
 /// Ticks a grazer leaves a plant it could not get to (grass past its fence, a tuft up a bank)
 /// and those beside it be, looking for others.
 const GRAZE_ELSEWHERE: u64 = 60 * TICKS_PER_SECOND as u64;
+/// Ticks between a shut-in bird's looks for a way out (`path::air_way`), and how far over its
+/// feet it goes by when it follows one.
+const AIR_WAY_EVERY: u64 = 3 * TICKS_PER_SECOND as u64;
+const AIR_LEVEL: f32 = 0.15;
 /// Seconds a player must keep within `SETTLE_RADIUS` blocks of one spot before hunters
 /// there leave them be (RuneScape's ten minutes in 21 × 21 squares).
 pub(crate) const TOLERANCE: u64 = 600 * TICKS_PER_SECOND as u64;
@@ -169,6 +177,10 @@ pub struct Live {
     pub way_from: Option<IVec3>,
     pub way_to: Option<IVec3>,
     pub way_at: u64,
+    /// The way a bird shut in under something flies out by, cell by cell (`path::air_way`),
+    /// and when it last looked for one.
+    pub air_way: Vec<IVec3>,
+    pub air_way_at: u64,
     /// Out of its depth (a land animal), the dry cell it makes for, and the tick it last
     /// looked for one. Not saved.
     pub shore: Option<IVec3>,
@@ -1248,6 +1260,23 @@ impl Server {
             body.velocity.x = 0.0;
             body.velocity.z = 0.0;
         }
+        // Shut in and on its way out, it flies that and nothing else until it is.
+        let mut air_way = creature.air_way.clone();
+        while air_way.first().is_some_and(|cell| middle_of(*cell).distance(body.position + Vec3::Y * AIR_LEVEL) < 0.3) {
+            air_way.remove(0);
+        }
+        body.level = None;
+        let drive = match air_way.first() {
+            Some(cell) if !held && charging.is_none() => {
+                let to = middle_of(*cell) - body.position;
+                body.level = Some(cell.y as f32 + 0.5 - AIR_LEVEL);
+                // Straight up or down once under it: at a wing's pace it would overshoot.
+                let wish = if to.with_y(0.0).length() > 0.12 { to.with_y(0.0).normalize() } else { Vec3::Y };
+                let pace = (to.with_y(0.0).length() * 6.0).min(species.def.movement.run * 0.4);
+                Drive { wish, speed: pace.max(species.def.movement.walk * motion::TAKES_WING + 0.01), face: None }
+            }
+            _ => drive,
+        };
         let before = body.position;
         body.reach = species.reach * creature.scale;
         body.head = species.head * creature.scale;
@@ -1378,6 +1407,7 @@ impl Server {
         }
         creature.detour = detour;
         (creature.way, creature.way_from) = (way, way_from);
+        creature.air_way = air_way;
         if let Some((to, at)) = searched {
             (creature.way_to, creature.way_at) = (to, at);
             // No way there at all (a player shut in a box, or behind a fence with no gap):
@@ -1386,7 +1416,7 @@ impl Server {
                 creature.stuck = creature.stuck.max(NO_WAY_STUCK);
             }
         }
-        let (mut balked, mut no_way) = (false, false);
+        let (mut balked, mut no_way, mut shut_in) = (false, false, false);
         // Over or under what it chases, out of its reach up or down (`moves::Strike`: a
         // player down a hole too deep for it), or standing at them with no way through the
         // air for its blow (`blow_open`: a roof between them), it can come no nearer: it has
@@ -1445,6 +1475,11 @@ impl Server {
                 creature.decision.goal = None;
                 creature.mind.goal = None;
                 creature.stuck = 0.0;
+                // A wild bird that gets nowhere under something (it hopped up into a crown,
+                // flew in at a door) looks for the way out into the open air.
+                let bird = species.def.movement.style == voxmar_engine::creature::Style::Flier && creature.owner.is_none();
+                shut_in = bird && creature.air_way_at + AIR_WAY_EVERY <= self.tick;
+                creature.air_way.clear();
                 creature.headway = (body.position, self.tick);
                 // Balked twice running in a chase (a player behind a fence it has no way
                 // through, or round a box it cannot get into): it gives the chase up and
@@ -1479,6 +1514,9 @@ impl Server {
             let mind = &mut self.creatures.live.get_mut(&id).expect("still there").mind;
             if no_way { mind.find_no_way() } else { mind.give_up() }
         }
+        if shut_in {
+            self.look_for_open_air(id);
+        }
         if charging.is_some() {
             self.charge_ran(id, before);
         }
@@ -1494,6 +1532,19 @@ impl Server {
     pub(crate) fn in_a_creatures_way(&self, aabb: &Aabb) -> bool {
         let ground = Ground::of(self);
         aabb.overlaps(|cell| motion::Surroundings::boxes(&ground, cell))
+    }
+
+    /// A bird under something looks for the way out from there (`Live::air_way`), if it is
+    /// small enough to go through a gap a block wide.
+    fn look_for_open_air(&mut self, id: u32) {
+        let Some(creature) = self.creatures.live.get(&id) else { return };
+        let from = (creature.body.position + Vec3::Y * AIR_LEVEL).floor().as_ivec3();
+        let fits = creature.body.size.0 <= 0.8 && creature.body.size.1 <= 0.9;
+        let free = |cell: IVec3| !self.is_solid(cell) && self.boxes(cell).is_empty() && !self.is_water(cell) && self.world.contains(ColumnPos::of_block(cell));
+        let way = if fits && !self.open_sky(from) { path::air_way(free, |cell| self.open_sky(cell), from) } else { None };
+        let tick = self.tick;
+        let creature = self.creatures.live.get_mut(&id).expect("still there");
+        (creature.air_way, creature.air_way_at) = (way.unwrap_or_default(), tick);
     }
 
     /// Acts on what a creature decided.
@@ -1996,6 +2047,8 @@ impl Server {
             headway: (Vec3::ZERO, 0),
             detour: 0.0,
             way: Vec::new(),
+            air_way: Vec::new(),
+            air_way_at: 0,
             way_from: None,
             way_to: None,
             shore: None,
@@ -7442,6 +7495,53 @@ mod review_tests {
             assert!(!ground.water_at(home) && !ground.water_at(home - IVec3::Y), "its home went over the water at {} (tick {t})", creature.home - c.as_vec3());
         }
         assert!(waded, "the fixture means it to be led through the pool: at {}", server.creatures.live[&id].body.position - c.as_vec3());
+    }
+
+    /// A small bird that lands in a pocket of a crown, one way out of it, finds its way out,
+    /// and does not beat about in there with its head in the leaves.
+    #[test]
+    fn a_bird_in_a_crown_finds_its_way_out() {
+        let (mut left, mut buried) = (Vec::new(), Vec::new());
+        for seed in 0..20 {
+            let mut server = crate::test_server();
+            let c = pen(&mut server, 12);
+            let leaf = server.content.blocks.expect("base:oak_leaves");
+            let middle = c + IVec3::new(0, 7, 0);
+            // A crown seven across and five high with a room three across and two high in it,
+            // and a way out a block wide on one side.
+            for x in -3..=3i32 {
+                for y in -2..=2i32 {
+                    for z in -3..=3i32 {
+                        let room = x.abs() <= 1 && z.abs() <= 1 && (0..=1).contains(&y);
+                        let out = x > 1 && z == 0 && y == 0;
+                        if !room && !out {
+                            server.set_block(middle + IVec3::new(x, y, z), leaf);
+                        }
+                    }
+                }
+            }
+            let species = server.content.creatures.id("base:song_thrush").expect("thrushes");
+            let id = server.spawn_creature(species, middle.as_vec3() + Vec3::new(0.5, 0.0, 0.5), seed).expect("room");
+            server.creatures.live.get_mut(&id).unwrap().home = c.as_vec3() + Vec3::new(8.5, 0.0, 0.5);
+            let mut out = None;
+            let mut head_in = 0;
+            for tick in 0..90 * TICKS_PER_SECOND {
+                server.tick += 1;
+                server.think_and_move();
+                let body = server.creatures.live[&id].body;
+                head_in += u32::from(body.head_blocked(&Ground::of(&server)));
+                let from = body.position - middle.as_vec3() - Vec3::new(0.5, 0.0, 0.5);
+                if from.with_y(0.0).abs().max_element() > 3.5 || from.y < -2.0 || from.y > 3.0 {
+                    out = Some(tick / TICKS_PER_SECOND);
+                    break;
+                }
+            }
+            left.push(out);
+            buried.push(head_in / TICKS_PER_SECOND);
+        }
+        println!("P out after {left:?} s, head in the leaves for {buried:?} s");
+        let kept = left.iter().filter(|out| out.is_none()).count();
+        assert!(kept == 0, "{kept} of 20 never got out: {left:?}, head in the leaves for {buried:?} s");
     }
 
     /// A grazer whose nearest grass it has no way to (a snail's up a block, a sheep's past

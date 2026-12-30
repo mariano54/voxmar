@@ -412,6 +412,37 @@ pub fn find(world: &impl Surroundings, walker: &Walker, from: IVec3, to: IVec3) 
     None
 }
 
+/// How far from where it is a flier looks for a way out, and how many cells it looks at.
+const AIR_RANGE: i32 = 10;
+const AIR_BUDGET: usize = 2000;
+
+/// The cells, after `from`, through which a small flier shut in under something (the leaves
+/// of a crown, a roof) comes to the nearest cell that is `out`, through cells that are
+/// `free`, a side at a time; none if there is no way near.
+pub fn air_way(free: impl Fn(IVec3) -> bool, out: impl Fn(IVec3) -> bool, from: IVec3) -> Option<Vec<IVec3>> {
+    let mut came: FxHashMap<IVec3, IVec3> = FxHashMap::from_iter([(from, from)]);
+    let mut next = std::collections::VecDeque::from([from]);
+    while let Some(cell) = next.pop_front() {
+        if out(cell) {
+            let (mut way, mut at) = (Vec::new(), cell);
+            while at != from {
+                way.push(at);
+                at = came[&at];
+            }
+            way.reverse();
+            return Some(way);
+        }
+        for by in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z, IVec3::Y, IVec3::NEG_Y] {
+            let to = cell + by;
+            if (to - from).abs().max_element() <= AIR_RANGE && came.len() < AIR_BUDGET && !came.contains_key(&to) && free(to) {
+                came.insert(to, cell);
+                next.push_back(to);
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,6 +463,22 @@ mod tests {
     }
 
     const WOLF: Walker = Walker { height: 1, climbs: true, step: crate::creature::STEP, wary: true, span: 1, drop: SAFE_DROP };
+
+    /// Out of a room through its one door, round the corner to where the roof ends, and none
+    /// out of a room with no door.
+    #[test]
+    fn a_flier_finds_the_door_of_a_room() {
+        // Three across and two high, a door on +x, under a roof reaching to x = 5.
+        let room = |c: IVec3| c.x.abs() <= 1 && c.z.abs() <= 1 && (0..=1).contains(&c.y);
+        let free = |door: bool| move |c: IVec3| room(c) || door && c.x >= 2 && (c.y == 0 && c.z == 0 || c.x >= 3 && c.y < 2) || c.x > 5;
+        let out = |c: IVec3| c.x > 5;
+        let way = air_way(free(true), out, IVec3::new(-1, 1, 1)).expect("a way out");
+        assert_eq!(way.last().map(|c| c.x), Some(6));
+        assert!(way.contains(&IVec3::new(2, 0, 0)), "not through the door: {way:?}");
+        assert!(std::iter::once(&IVec3::new(-1, 1, 1)).chain(&way).zip(&way).all(|(a, b)| (*b - *a).abs().element_sum() == 1), "not a side at a time: {way:?}");
+        assert_eq!(air_way(free(false), out, IVec3::ZERO), None);
+        assert_eq!(air_way(free(true), out, IVec3::new(8, 0, 0)), Some(Vec::new()), "out already");
+    }
 
     #[test]
     fn a_way_goes_through_the_door_and_up_the_step() {
