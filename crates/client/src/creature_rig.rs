@@ -75,7 +75,7 @@ impl MaterialExtension for RigSkin {
 pub struct RigBody {
     pub rig: Arc<Rig>,
     /// Which of its clips does what.
-    pub moves: Moves,
+    pub moves: Arc<Moves>,
     skin: Pixels,
     slots: Option<Pixels>,
     chart: Chart,
@@ -88,7 +88,7 @@ pub struct RigBody {
 #[derive(Resource, Default)]
 pub struct Rigs(FxHashMap<String, RigBody>);
 
-fn pixels(png: &[u8]) -> Result<Pixels, String> {
+pub(crate) fn pixels(png: &[u8]) -> Result<Pixels, String> {
     let image = image::load_from_memory_with_format(png, image::ImageFormat::Png).map_err(|e| format!("its skin cannot be read: {e}"))?.to_rgba8();
     Ok(Pixels { width: image.width(), height: image.height(), data: image.into_raw() })
 }
@@ -105,7 +105,7 @@ impl RigBody {
             return Err(format!("its slots are {}x{} texels and its skin {}x{}", slots.width, slots.height, skin.width, skin.height));
         }
         let chart = Chart::new(&rig, skin.width, skin.height);
-        Ok(Self { rig: Arc::new(rig), moves, skin, slots, chart, drawn: None, coats: Vec::new() })
+        Ok(Self { rig: Arc::new(rig), moves: Arc::new(moves), skin, slots, chart, drawn: None, coats: Vec::new() })
     }
 
     /// Its mesh and binds, made when first asked for.
@@ -141,7 +141,7 @@ impl RigBody {
 }
 
 /// A rig's mesh as Bevy draws it.
-fn rig_mesh(rig: &Rig) -> Mesh {
+pub(crate) fn rig_mesh(rig: &Rig) -> Mesh {
     let m = &rig.mesh;
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.positions.clone())

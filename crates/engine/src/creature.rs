@@ -23,6 +23,7 @@ pub mod model;
 pub mod motion;
 pub mod moves;
 pub mod path;
+pub mod people;
 pub mod pose;
 pub mod rig;
 pub mod skin;
@@ -440,6 +441,9 @@ pub struct BodyDef {
     /// by, and what is drawn if there is none.
     #[serde(default)]
     pub rig: Option<String>,
+    /// Or it is a person, dressed as `people.ron`'s kind of this name is ([`people`]).
+    #[serde(default)]
+    pub person: Option<String>,
     /// How much larger than it was modelled its rig is drawn, for kinds that share one. A
     /// model is made at its creature's full size: `scale` is only its plan's.
     #[serde(default = "unscaled")]

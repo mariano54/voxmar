@@ -85,6 +85,10 @@ pub enum Pose {
     Crouched,
     /// Warning a player off before it attacks (`Warn`): in its warning stance, facing them.
     Warning,
+    /// At their work, where they do it: people of a settlement (server `villagers`).
+    Working,
+    /// Stopped to talk with a neighbour or a player.
+    Talking,
 }
 
 /// A player as a creature sees them.

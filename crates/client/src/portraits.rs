@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
-use bevy::math::{Mat4, Quat, Vec2, Vec3};
+use bevy::math::{Affine3A, Mat4, Quat, Vec2, Vec3};
 use bevy::prelude::{App, Assets, Color, Component, Handle, Image, ImageNode, IntoScheduleConfigs, Node, Plugin, PostUpdate, Query, Ref, Res, ResMut, Resource, Val, default, DetectChanges};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, futures_lite::future};
@@ -23,9 +23,12 @@ use voxmar_engine::creature::skin::{self, TEXELS};
 use voxmar_engine::creature::volume::{self, BodyMesh, Shape};
 use voxmar_engine::creature::coat::{Coat, Pixels};
 use voxmar_engine::creature::rig::{self, Rig};
-use voxmar_engine::creature::{BodyDef, CreatureId, CreatureRegistry, Creature, Part, Role, Swing, anatomy};
+use voxmar_engine::creature::{BodyDef, CreatureId, CreatureRegistry, Creature, Part, Swing, anatomy};
 use voxmar_engine::genes::Traits;
+use crate::creature_anim::{Animator, Frame};
 use crate::creature_rig::Rigs;
+use crate::people::{Dyed, Wardrobe};
+use crate::render::models::{ModelBank, ModelInstance};
 use crate::session::Launch;
 
 /// The dark ring round a figure, and the flat fill of one not found yet with its lit edge.
@@ -36,7 +39,7 @@ const UNKNOWN_EDGE: [u8; 4] = [96, 76, 58, 255];
 const TONES: f32 = 6.0;
 
 /// A body ready to be drawn: its mesh, its parts to pose it by, and its painted skin.
-pub struct Figure {
+struct Figure {
     mesh: BodyMesh,
     parts: Vec<Part>,
     /// The skin's volume: RGBA texels, its corner and its size.
@@ -46,14 +49,12 @@ pub struct Figure {
     glows: bool,
 }
 
-/// Something flat held in a figure's hand: its art, and where its middle, right and up lie.
-pub struct Held<'a> {
-    pub pixels: &'a [u8],
-    pub side: u32,
-    /// Places its art, a block across and centred, in the frame of the part that holds it.
-    pub place: Mat4,
-    /// The part that holds it, by its place in the body.
-    pub part: usize,
+/// Something held in a hand, in the space of the body that holds it.
+pub enum Held<'a> {
+    /// Flat art, `side` texels across: `place` puts it, a block across and centred.
+    Art { pixels: &'a [u8], side: u32, place: Mat4 },
+    /// A thing with a model of its own.
+    Thing(&'a ModelBank, ModelInstance),
 }
 
 /// How a figure is looked at.
@@ -79,7 +80,7 @@ pub enum Finish {
 impl Figure {
     /// The body `def` describes, its coat varied by `seed`. Some tens of milliseconds: off
     /// the frame's thread.
-    pub fn new(def: &BodyDef, parts: Vec<Part>, seed: u32) -> Self {
+    fn new(def: &BodyDef, parts: Vec<Part>, seed: u32) -> Self {
         let anatomy = anatomy::of(&def.model, &parts);
         let mesh = volume::build(&parts, anatomy.as_ref());
         let shape = Shape::new(&parts, anatomy.as_ref());
@@ -91,7 +92,7 @@ impl Figure {
         Self { mesh, parts, skin, origin, dims: dims.map(|n| n as usize), glows: def.glows }
     }
 
-    pub fn parts(&self) -> &[Part] {
+    fn parts(&self) -> &[Part] {
         &self.parts
     }
 
@@ -113,8 +114,8 @@ impl Figure {
         })
     }
 
-    /// Draws the figure in `pose` (a matrix a part) and what it holds, as RGBA pixels.
-    pub fn draw(&self, pose: &[Mat4], held: &[Held], view: &View, finish: Finish) -> Vec<u8> {
+    /// Draws the figure in `pose` (a matrix a part), as RGBA pixels.
+    fn draw(&self, pose: &[Mat4], view: &View, finish: Finish) -> Vec<u8> {
         let turn = view.turn();
         // Every vertex posed as the game's skinning does, then seen from the front.
         let seen: Vec<Vec3> = self
@@ -134,9 +135,6 @@ impl Figure {
             let rest = corners.map(|i| Vec3::from_array(self.mesh.positions[i]));
             self.colour(rest[0] * w.x + rest[1] * w.y + rest[2] * w.z)
         });
-        for held in held {
-            canvas.sprite(held, turn * pose[held.part], &place, LIGHT.normalize());
-        }
         canvas.finish(finish)
     }
 }
@@ -166,26 +164,57 @@ impl View {
 /// Lit from above and to the left, over the viewer's shoulder.
 const LIGHT: Vec3 = Vec3::new(-0.45, 0.75, 0.6);
 
-/// A modelled body (`creature::rig`) standing idle in `skin`, with all its kind may have (a
-/// stag its antlers).
-fn draw_rig(rig: &Rig, skin: &Pixels, glows: bool, view: &View, finish: Finish) -> Vec<u8> {
-    let mut pose = rig.rest();
-    if let Some(idle) = rig.clip("idle") {
-        rig.clips[idle].sample(0.0, &mut pose);
+/// What a modelled body is coloured by: a skin of its own, or the one people share.
+pub enum Paint {
+    Skin(Pixels),
+    Person(Dyed),
+}
+
+/// A modelled body (`creature::rig`), to be drawn as it is posed.
+pub struct Model {
+    pub rig: Arc<Rig>,
+    pub paint: Paint,
+    pub glows: bool,
+}
+
+impl Model {
+    /// Its bones as it stands about, with all its kind may have (a stag its antlers).
+    fn standing(&self) -> Vec<Affine3A> {
+        let mut pose = self.rig.rest();
+        if let Some(idle) = self.rig.clip("idle") {
+            self.rig.clips[idle].sample(0.0, &mut pose);
+        }
+        pose.globals(&self.rig)
     }
-    let (globals, turn) = (pose.globals(rig), view.turn());
-    let seen: Vec<Vec3> = (0..rig.mesh.positions.len()).map(|i| turn.transform_point3(rig::skinned(rig, &globals, i))).collect();
-    let mut canvas = Canvas::new(view.size);
-    let (wide, high) = (skin.width as i32, skin.height as i32);
-    canvas.body(&seen, &rig.mesh.indices, &view.framing(&seen), glows, |corners, w| {
-        let [a, b, c] = corners.map(|i| Vec2::from_array(rig.mesh.uvs[i]));
-        let at = a * w.x + b * w.y + c * w.z;
-        let (x, y) = ((at.x * wide as f32).floor() as i32, (at.y * high as f32).floor() as i32);
-        let i = ((y.rem_euclid(high) * wide + x.rem_euclid(wide)) * 4) as usize;
-        let p = &skin.data[i..i + 4];
-        (p[3] > 127).then(|| [p[0], p[1], p[2]].map(f32::from))
-    });
-    canvas.finish(finish)
+
+    /// Draws it with its bones at `globals`, and what it holds, as RGBA pixels.
+    pub fn draw(&self, globals: &[Affine3A], held: &[Held], view: &View, finish: Finish) -> Vec<u8> {
+        let (rig, turn) = (&*self.rig, view.turn());
+        let seen: Vec<Vec3> = (0..rig.mesh.positions.len()).map(|i| turn.transform_point3(rig::skinned(rig, globals, i))).collect();
+        let place = view.framing(&seen);
+        let mut canvas = Canvas::new(view.size);
+        canvas.body(&seen, &rig.mesh.indices, &place, self.glows, |corners, w| {
+            let [a, b, c] = corners.map(|i| Vec2::from_array(rig.mesh.uvs[i]));
+            let at = a * w.x + b * w.y + c * w.z;
+            match &self.paint {
+                Paint::Person(dyed) => Some(dyed.texel(at, corners[0])),
+                Paint::Skin(skin) => {
+                    let (wide, high) = (skin.width as i32, skin.height as i32);
+                    let (x, y) = ((at.x * wide as f32).floor() as i32, (at.y * high as f32).floor() as i32);
+                    let i = ((y.rem_euclid(high) * wide + x.rem_euclid(wide)) * 4) as usize;
+                    let p = &skin.data[i..i + 4];
+                    (p[3] > 127).then(|| [p[0], p[1], p[2]].map(f32::from))
+                }
+            }
+        });
+        for held in held {
+            match held {
+                Held::Art { pixels, side, place: at } => canvas.sprite(pixels, *side, turn * *at, &place),
+                Held::Thing(bank, instance) => canvas.thing(bank, instance, turn, &place),
+            }
+        }
+        canvas.finish(finish)
+    }
 }
 
 /// A channel lit by `shade`; what is brighter than its colour turns toward white, not flat.
@@ -257,15 +286,31 @@ impl Canvas {
         }
     }
 
+    /// Draws a thing by its own model, lit as the body is.
+    fn thing(&mut self, bank: &ModelBank, instance: &ModelInstance, turn: Mat4, place: &impl Fn(Vec3) -> Vec3) {
+        for corners in bank.triangles(instance) {
+            let seen = corners.map(|(at, _)| turn.transform_point3(at));
+            let normal = (seen[1] - seen[0]).cross(seen[2] - seen[0]).normalize_or_zero();
+            if normal.z <= 0.0 {
+                continue;
+            }
+            let shade = ((0.56 + 0.66 * normal.dot(LIGHT.normalize()).max(0.0)) * TONES).round() / TONES;
+            let [a, b, c] = corners.map(|(_, texel)| Vec2::from_array(texel));
+            self.triangle(seen.map(place), |w| {
+                let [r, g, b, _] = bank.colour(instance.palette, (a * w.x + b * w.y + c * w.z).to_array());
+                Some([lit(f32::from(r), shade), lit(f32::from(g), shade), lit(f32::from(b), shade), 255])
+            });
+        }
+    }
+
     /// Draws flat art as a thin slab: its picture at the front and the back, and its edge
     /// between them in its own colours, darker.
-    fn sprite(&mut self, held: &Held, frame: Mat4, place: &impl Fn(Vec3) -> Vec3, light: Vec3) {
+    fn sprite(&mut self, pixels: &[u8], across: u32, at: Mat4, place: &impl Fn(Vec3) -> Vec3) {
         const THICK: f32 = 1.0 / 14.0;
         const SLICES: i32 = 5;
-        let at = frame * held.place;
         let normal = at.transform_vector3(Vec3::Z).normalize_or_zero();
-        let shade = 0.72 + 0.4 * normal.dot(light).abs();
-        let side = held.side as f32;
+        let shade = 0.72 + 0.4 * normal.dot(LIGHT.normalize()).abs();
+        let side = across as f32;
         for slice in 0..SLICES {
             let z = (slice as f32 / (SLICES - 1) as f32 - 0.5) * THICK;
             let face = slice == 0 || slice == SLICES - 1;
@@ -273,8 +318,8 @@ impl Canvas {
             let corner = |x: f32, y: f32| place(at.transform_point3(Vec3::new(x - 0.5, 0.5 - y, z)));
             let art = |u: f32, v: f32| {
                 let (x, y) = ((u * side) as usize, (v * side) as usize);
-                let i = (y.min(held.side as usize - 1) * held.side as usize + x.min(held.side as usize - 1)) * 4;
-                let p = &held.pixels[i..i + 4];
+                let i = (y.min(across as usize - 1) * across as usize + x.min(across as usize - 1)) * 4;
+                let p = &pixels[i..i + 4];
                 (p[3] > 100).then(|| [lit(p[0] as f32, shade), lit(p[1] as f32, shade), lit(p[2] as f32, shade), 255])
             };
             let (tl, tr, bl, br) = (corner(0.0, 0.0), corner(1.0, 0.0), corner(0.0, 1.0), corner(1.0, 1.0));
@@ -314,7 +359,7 @@ pub fn image(pixels: Vec<u8>, size: (u32, u32)) -> Image {
 }
 
 /// A part turned by `turn` about its pivot.
-pub fn about(part: &Part, turn: Quat) -> Mat4 {
+fn about(part: &Part, turn: Quat) -> Mat4 {
     Mat4::from_translation(part.pivot) * Mat4::from_quat(turn) * Mat4::from_translation(-part.pivot)
 }
 
@@ -353,13 +398,13 @@ pub struct Portraits {
 impl Portraits {
     /// The pictures of `creature` (its silhouette unless `known`), once drawn; asking starts
     /// them.
-    fn of(&mut self, creature: CreatureId, known: bool, creatures: &CreatureRegistry, rigs: &Rigs) -> Option<Pair> {
+    fn of(&mut self, creature: CreatureId, known: bool, creatures: &CreatureRegistry, bodies: (&Rigs, &Wardrobe)) -> Option<Pair> {
         let key = (creature, known);
         if let Some(pair) = self.ready.get(&key) {
             return Some(pair.clone());
         }
         self.drawing.entry(key).or_insert_with(|| {
-            let sitter = Sitter::of(creatures.get(creature), rigs);
+            let sitter = Sitter::of(creatures.get(creature), bodies);
             AsyncComputeTaskPool::get().spawn(async move { sitter.portrait(if known { Finish::Painted } else { Finish::Silhouette }) })
         });
         None
@@ -398,7 +443,7 @@ impl Plugin for PortraitsPlugin {
 
 /// Hangs every picture that is drawn, new places and those waiting alike, and asks for the
 /// rest.
-fn hang(launch: Option<Res<Launch>>, rigs: Res<Rigs>, mut portraits: ResMut<Portraits>, mut images: ResMut<Assets<Image>>, mut frames: Query<(Ref<Portrait>, &mut ImageNode)>) {
+fn hang(launch: Option<Res<Launch>>, rigs: Res<Rigs>, wardrobe: Res<Wardrobe>, mut portraits: ResMut<Portraits>, mut images: ResMut<Assets<Image>>, mut frames: Query<(Ref<Portrait>, &mut ImageNode)>) {
     let mut fresh = false;
     if portraits.busy() {
         let done: Vec<_> = portraits.drawing.iter_mut().filter_map(|(key, task)| block_on(future::poll_once(task)).map(|pair| (*key, pair))).collect();
@@ -414,7 +459,7 @@ fn hang(launch: Option<Res<Launch>>, rigs: Res<Rigs>, mut portraits: ResMut<Port
         if !portrait.is_changed() && !fresh {
             continue;
         }
-        let picture = portraits.of(portrait.creature, portrait.known, &launch.content.creatures, &rigs).map(|pair| pair[portrait.large as usize].clone()).unwrap_or_default();
+        let picture = portraits.of(portrait.creature, portrait.known, &launch.content.creatures, (&rigs, &wardrobe)).map(|pair| pair[portrait.large as usize].clone()).unwrap_or_default();
         // Clear while it waits: a node with no image is drawn as a white square.
         node.color = if picture == Handle::default() { Color::NONE } else { Color::WHITE };
         node.image = picture;
@@ -425,108 +470,40 @@ fn hang(launch: Option<Res<Launch>>, rigs: Res<Rigs>, mut portraits: ResMut<Port
 /// shows it in, modelled if it has a model.
 enum Sitter {
     Planned(BodyDef, Vec<Part>),
-    Modelled { rig: Arc<Rig>, skin: Pixels, glows: bool },
+    /// A model, its bones as it sits.
+    Modelled(Model, Vec<Affine3A>),
 }
 
 impl Sitter {
-    fn of(species: &Creature, rigs: &Rigs) -> Self {
+    fn of(species: &Creature, (rigs, wardrobe): (&Rigs, &Wardrobe)) -> Self {
         let body = &species.def.body;
-        match body.rig.as_deref().and_then(|name| rigs.get(name)) {
-            Some(model) => Self::Modelled { rig: model.rig.clone(), skin: model.painted(&Coat::new(&body.colours, &Traits::default(), 0)), glows: body.glows },
-            None => Self::Planned(body.clone(), species.parts.clone()),
+        if let Some(model) = body.rig.as_deref().and_then(|name| rigs.get(name)) {
+            let model = Model { rig: model.rig.clone(), paint: Paint::Skin(model.painted(&Coat::new(&body.colours, &Traits::default(), 0))), glows: body.glows };
+            let stands = model.standing();
+            return Self::Modelled(model, stands);
         }
+        // One of their calling, as they stand in the world.
+        if let Some(look) = body.person.as_deref().and_then(|kind| wardrobe.people.villager(kind, &body.colours, &Traits::default(), 11)) {
+            let (rig, moves, dyed) = wardrobe.sitter(&look);
+            let mut animator = Animator::new(&rig, &moves, 11, false);
+            animator.frame(&rig, &moves, &Frame { dt: 1e-3, ..Default::default() });
+            let stands = animator.placed.iter().map(|at| at.affine()).collect();
+            return Self::Modelled(Model { rig, paint: Paint::Person(dyed), glows: body.glows }, stands);
+        }
+        Self::Planned(body.clone(), species.parts.clone())
     }
 
     fn portrait(self, finish: Finish) -> [Vec<u8>; 2] {
         let view = |size| View { yaw: 0.85, pitch: 0.2, size, frame: None };
         match self {
-            Self::Modelled { rig, skin, glows } => [TILE, PLATE].map(|size| draw_rig(&rig, &skin, glows, &view(size), finish)),
+            Self::Modelled(model, stands) => [TILE, PLATE].map(|size| model.draw(&stands, &[], &view(size), finish)),
             Self::Planned(body, parts) => {
                 let figure = Figure::new(&body, parts, 7);
                 let pose = posed(figure.parts());
-                [TILE, PLATE].map(|size| figure.draw(&pose, &[], &view(size), finish))
+                [TILE, PLATE].map(|size| figure.draw(&pose, &view(size), finish))
             }
         }
     }
-}
-
-/// What a player wears, by the colours of its pieces: each worn piece's own (its icon's),
-/// over the part of the body it covers.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Outfit {
-    pub head: Option<[u8; 3]>,
-    pub body: Option<[u8; 3]>,
-    pub legs: Option<[u8; 3]>,
-    pub hands: Option<[u8; 3]>,
-    pub feet: Option<[u8; 3]>,
-}
-
-/// `body` dressed in `outfit`: the parts a piece covers take its colour and stand a little
-/// proud of what is under them.
-pub fn dressed(body: &BodyDef, outfit: &Outfit) -> (BodyDef, Vec<Part>) {
-    let mut def = body.clone();
-    let mut parts = def.model.parts(def.scale);
-    let mut paint = |colour: [u8; 3]| {
-        def.colours.push(colour);
-        (def.colours.len() - 1) as u8
-    };
-    // Each piece in two shades: its own, and a darker one for its plates and rims.
-    let mut shades = |colour: Option<[u8; 3]>| colour.map(|c| (paint(c), paint(c.map(|c| (c as f32 * 0.62) as u8))));
-    let [body_piece, legs, hands, head, feet] = [outfit.body, outfit.legs, outfit.hands, outfit.head, outfit.feet].map(&mut shades);
-    let mut plates: Vec<Part> = Vec::new();
-    for part in &mut parts {
-        let covered = match part.role {
-            // The belt (the thin band of the torso) is the body piece's, in its darker shade.
-            Role::Torso => body_piece.map(|(own, dark)| if part.size.y > 0.2 { (own, 0.05) } else { (dark, 0.06) }),
-            Role::Arm => body_piece.map(|(own, _)| (own, 0.03)),
-            Role::Leg => legs.map(|(own, _)| (own, 0.03)),
-            // The hands are the arms' ends.
-            Role::Neck => hands.map(|(own, _)| (own, 0.03)),
-            Role::Crest => head.map(|(own, _)| (own, 0.06)),
-            _ => None,
-        };
-        let bare = *part;
-        if let Some((colour, proud)) = covered {
-            part.colour = colour;
-            part.size += Vec3::splat(proud);
-            if part.role == Role::Neck {
-                // The body's skin colour would paint over a hand.
-                part.role = Role::Arm;
-            }
-        }
-        let mut plate = |role: Role, colour: u8, size: Vec3, centre: Vec3| plates.push(Part { role, colour, size, centre, ..bare });
-        match bare.role {
-            // Over each shoulder, moving with its arm.
-            Role::Arm => {
-                if let Some((_, dark)) = body_piece {
-                    plate(Role::Shell, dark, Vec3::new(bare.size.x + 0.09, 0.13, bare.size.z + 0.09), bare.pivot + Vec3::new(0.02 * bare.pivot.x.signum(), 0.01, 0.0));
-                }
-            }
-            Role::Leg => {
-                if let Some((_, dark)) = legs {
-                    plate(Role::Shell, dark, Vec3::new(bare.size.x * 0.8, 0.13, 0.08), bare.centre + Vec3::new(0.0, 0.04, -bare.size.z / 2.0 - 0.02));
-                }
-                if let Some((own, _)) = feet {
-                    plate(Role::Foot, own, Vec3::new(bare.size.x + 0.05, 0.2, bare.size.z + 0.12), Vec3::new(bare.centre.x, 0.1, bare.centre.z - 0.03));
-                }
-            }
-            _ => {}
-        }
-    }
-    parts.extend(plates);
-    (def, parts)
-}
-
-/// An icon's own colour: the mean of its texels, leaving out the darkest (its outline) and
-/// what is clear.
-pub fn icon_colour(pixels: &[u8]) -> [u8; 3] {
-    let mut sum = [0u32; 3];
-    let mut count = 0;
-    for p in pixels.as_chunks::<4>().0.iter().filter(|p| p[3] > 128 && p[0] as u32 + p[1] as u32 + p[2] as u32 > 150) {
-        (0..3).for_each(|c| sum[c] += p[c] as u32);
-        count += 1;
-    }
-    sum.map(|s| (s / count.max(1)) as u8)
 }
 
 #[cfg(test)]
@@ -541,6 +518,10 @@ mod tests {
         Rigs::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets"), &content.creatures).unwrap()
     }
 
+    fn wardrobe(content: &voxmar_engine::content::Content) -> Wardrobe {
+        Wardrobe::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets"), &content.files).unwrap()
+    }
+
     fn covered(pixels: &[u8]) -> usize {
         pixels.as_chunks::<4>().0.iter().filter(|p| p[3] > 0).count()
     }
@@ -548,36 +529,22 @@ mod tests {
     #[test]
     fn a_creature_fills_its_portrait_and_its_silhouette_says_nothing_more_than_its_shape() {
         let content = content();
-        let rigs = rigs(&content);
-        // One with a model and one drawn from its plan.
-        for name in ["base:wolf", "base:rootmother"] {
+        let (rigs, wardrobe) = (rigs(&content), wardrobe(&content));
+        let bodies = (&rigs, &wardrobe);
+        // One with a model, one a person and one drawn from its plan.
+        for name in ["base:wolf", "base:smith", "base:rootmother"] {
             let species = content.creatures.get(content.creatures.find(name).unwrap_or_else(|| panic!("no {name}")));
-            assert_eq!(matches!(Sitter::of(species, &rigs), Sitter::Modelled { .. }), species.def.body.rig.is_some(), "{name} sits in the body it is met in");
-            let [tile, plate] = Sitter::of(species, &rigs).portrait(Finish::Painted);
+            assert_eq!(matches!(Sitter::of(species, bodies), Sitter::Modelled(..)), species.def.body.rig.is_some() || species.def.body.person.is_some(), "{name} sits in the body it is met in");
+            let [tile, plate] = Sitter::of(species, bodies).portrait(Finish::Painted);
             assert_eq!(tile.len(), (TILE.0 * TILE.1 * 4) as usize);
-            assert!(covered(&plate) * 5 > (PLATE.0 * PLATE.1) as usize, "it fills a fair part of the picture");
+            // A person standing is tall and narrow in a wide picture.
+            let part = if species.def.body.person.is_some() { 14 } else { 5 };
+            assert!(covered(&plate) * part > (PLATE.0 * PLATE.1) as usize, "{name} fills a fair part of the picture");
             let edge = |x: u32, y: u32| plate[((y * PLATE.0 + x) * 4 + 3) as usize];
             assert!((0..PLATE.0).all(|x| edge(x, 0) == 0 && edge(x, PLATE.1 - 1) == 0), "and stands clear of its edges");
-            let [_, dark] = Sitter::of(species, &rigs).portrait(Finish::Silhouette);
+            let [_, dark] = Sitter::of(species, bodies).portrait(Finish::Silhouette);
             assert!(dark.as_chunks::<4>().0.iter().all(|p| p[3] == 0 || *p == UNKNOWN || *p == UNKNOWN_EDGE));
         }
-    }
-
-    #[test]
-    fn what_is_worn_shows_on_the_body() {
-        let content = content();
-        let look = crate::figures::PlayerLook::load(&content.files).unwrap();
-        let bare = look.body_of("someone");
-        let steel = [200, 205, 215];
-        let view = View { yaw: 0.4, pitch: 0.1, size: (56, 112), frame: None };
-        let draw = |outfit: Outfit| {
-            let (def, parts) = dressed(&bare, &outfit);
-            let figure = Figure::new(&def, parts, 1);
-            figure.draw(&vec![Mat4::IDENTITY; figure.parts().len()], &[], &view, Finish::Painted)
-        };
-        let steely = |pixels: &[u8]| pixels.as_chunks::<4>().0.iter().filter(|p| p[3] > 0 && p[2] > 120 && p[2].abs_diff(p[0]) < 30).count();
-        let (plain, armoured) = (draw(Outfit::default()), draw(Outfit { body: Some(steel), legs: Some(steel), head: Some(steel), ..Outfit::default() }));
-        assert!(steely(&armoured) > steely(&plain) + 200, "{} against {}", steely(&armoured), steely(&plain));
     }
 
     /// Writes a sheet of portraits to look at: `VOXMAR_SHEET=out.png cargo test portrait_sheet`.
@@ -585,7 +552,8 @@ mod tests {
     fn portrait_sheet() {
         let Ok(path) = std::env::var("VOXMAR_SHEET") else { return };
         let content = content();
-        let (creatures, rigs) = (&content.creatures, rigs(&content));
+        let (creatures, rigs, wardrobe) = (&content.creatures, rigs(&content), wardrobe(&content));
+        let bodies = (&rigs, &wardrobe);
         let columns = 8;
         let ids: Vec<CreatureId> = (0..creatures.len()).map(|i| CreatureId(i as u16)).collect();
         let (w, h) = (PLATE.0 * columns, PLATE.1 * (ids.len() as u32).div_ceil(columns));
@@ -593,7 +561,7 @@ mod tests {
         for (n, &id) in ids.iter().enumerate() {
             let species = creatures.get(id);
             let finish = if n % 5 == 4 { Finish::Silhouette } else { Finish::Painted };
-            let [_, plate] = Sitter::of(species, &rigs).portrait(finish);
+            let [_, plate] = Sitter::of(species, bodies).portrait(finish);
             let (x0, y0) = (n as u32 % columns * PLATE.0, n as u32 / columns * PLATE.1);
             for y in 0..PLATE.1 {
                 let from = (y * PLATE.0 * 4) as usize;
