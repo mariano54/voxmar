@@ -197,6 +197,14 @@ pub struct Animator {
     holds: Vec<(Option<Vec3>, Vec3)>,
 }
 
+/// Whether a charge has struck out and runs on: its clip has done its part, and its gait
+/// carries it for as long as it goes.
+fn running_on(rig: &Rig, clip: usize, blow: Blow, pace: f32) -> bool {
+    let meta = &rig.clips[clip].meta;
+    let burst = meta.recover.zip(meta.strike).map_or(0.0, |(recover, strike)| recover - strike);
+    meta.runs && pace.abs() > 1.0 && matches!(blow, Blow::Struck { since, .. } if since >= burst)
+}
+
 /// How long each change takes to fade in, in seconds.
 const INTO_BLOW: f32 = 0.07;
 const INTO_GAIT: f32 = 0.16;
@@ -298,7 +306,7 @@ impl Animator {
         {
             (fade, head_free) = (0.12, false);
             clip
-        } else if let Some((clip, blow)) = now.blow {
+        } else if let Some((clip, blow)) = now.blow.filter(|&(clip, blow)| !running_on(rig, clip, blow, now.pace)) {
             let c = &rig.clips[clip];
             let (strike, recover) = (c.meta.strike.unwrap_or(0.0), c.meta.recover.unwrap_or(c.seconds));
             time = Some(match blow {

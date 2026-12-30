@@ -440,8 +440,8 @@ pub struct BodyDef {
     /// by, and what is drawn if there is none.
     #[serde(default)]
     pub rig: Option<String>,
-    /// How much larger than it was modelled its rig is drawn (over `scale`), for kinds that
-    /// share one.
+    /// How much larger than it was modelled its rig is drawn, for kinds that share one. A
+    /// model is made at its creature's full size: `scale` is only its plan's.
     #[serde(default = "unscaled")]
     pub rig_scale: f32,
     /// Drawn this much larger than its plan's numbers (and its box with it): small animals

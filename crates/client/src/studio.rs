@@ -272,7 +272,12 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
                 (view.pose, view.tell) = (Pose::Attacking, index as u8);
             } else if into >= 0.35 + windup {
                 // Its lunge, as the server moves it: over a tenth of a second or so.
-                let gone = ((into - 0.35 - windup) / 0.12).min(1.0) * lunge * 0.6;
+                let after = into - 0.35 - windup;
+                let charge = attack(index).and_then(|a| a.charge);
+                let gone = charge.map_or((after / 0.12).min(1.0) * lunge * 0.6, |c| (after * c.speed).min(c.distance.min(12.0)));
+                if let Some(charge) = charge.filter(|c| after * c.speed < c.distance.min(12.0)) {
+                    view.velocity = Vec3::NEG_Z * charge.speed;
+                }
                 view.position = show.at + Vec3::NEG_Z * gone;
                 show.lunged = gone;
             }

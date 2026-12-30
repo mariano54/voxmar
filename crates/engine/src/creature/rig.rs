@@ -123,6 +123,8 @@ pub struct ClipMeta {
     /// An attack: seconds in when the blow lands, and when it has done and gathers itself.
     pub strike: Option<f32>,
     pub recover: Option<f32>,
+    /// A charge: once it has struck out it runs on in its gait as long as it goes.
+    pub runs: bool,
     /// A death: seconds in when the body meets the ground.
     pub landed: Option<f32>,
     /// Added over whatever else the body does, from its own first frame.

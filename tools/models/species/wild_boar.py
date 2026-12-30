@@ -103,7 +103,7 @@ def charge(c):
         (1.0, pose(z=-0.12, y=-0.04, neck__pitch=n - 6, head__pitch=h - 6, chest__pitch=-2, arch=2, fl__y=0, fr__y=0, fl__heel=6, fr__heel=6, fl__z=-0.18, fr__z=-0.12, hl__heel=-12, hr__heel=-12, ears=36, jaw=8)),
         (1.4, s),
     ]
-    return Clip("charge", 1.4, False, keys, meta={"strike": 0.80, "recover": 0.96})
+    return Clip("charge", 1.4, False, keys, meta={"strike": 0.80, "recover": 0.96, "runs": True})
 
 
 def carriage():

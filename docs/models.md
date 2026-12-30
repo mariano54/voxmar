@@ -85,7 +85,8 @@ What the file says of each clip (`asset.extras.voxmar.clips`; `meta` in the scri
   body goes on (a test), and the game holds it there besides (`Animator::plant`).
 - An attack gives `strike` and `recover`. Up to `strike` plays over the wind-up however long
   it is, so the deepest of the coil, the tell to dodge by, belongs just before it, and the
-  blow just after; from `recover` on plays over the creature's recovery.
+  blow just after; from `recover` on plays over the creature's recovery. One that `runs` (a
+  charge) goes on in its gait once it has struck out, for as long as the server moves it.
 
 `asset.extras.voxmar.some` names bones only a share of the animals have, and no young: a
 stag's `antlers`.
