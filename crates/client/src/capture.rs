@@ -1099,7 +1099,7 @@ mod tests {
         let registry = content.blocks.clone();
         let terrain = crate::render::terrain::Terrain::detached();
         let textures: Vec<_> = registry.textures().iter().map(|_| crate::textures::Rgba { width: 1, height: 1, pixels: vec![255; 4] }).collect();
-        let palette = LodPalette::new(&registry, &textures, &vec![default(); textures.len()]);
+        let palette = LodPalette::new(&registry, &crate::block_layers::BlockLayers::plain(textures));
         let mut world = World::new();
         world.insert_resource(Lod::new(palette, terrain.clone(), 4));
         world.insert_resource(ClientWorld::new(registry, 4, terrain));
