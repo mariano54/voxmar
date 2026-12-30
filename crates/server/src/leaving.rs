@@ -9,7 +9,8 @@ use voxmar_engine::block::BlockId;
 use voxmar_engine::coords::{ColumnPos, Face};
 use voxmar_engine::glam::{IVec3, Vec3};
 use voxmar_engine::inventory::{HOTBAR_SLOTS, ItemStack, STORE};
-use voxmar_protocol::{ClientConnection, PROTOCOL_VERSION, PlayerId};
+use voxmar_engine::lang::Words;
+use voxmar_protocol::{ChatKind, ClientConnection, PROTOCOL_VERSION, PlayerId, ServerMessage};
 
 use crate::Server;
 use crate::save::WorldSave;
@@ -71,9 +72,29 @@ fn one_who_leaves_as_a_save_fails_is_saved_by_the_next() {
     assert_eq!(held(&server, ore), (0, 64), "the ore is in the chest");
     fail_saves(&server, &dir, 1);
     server.leave(1);
+    server.save_leavers();
     server.save();
     let bob = server.save.as_ref().unwrap().read_player("bob", &server.content.blocks).unwrap().expect("a file");
     assert!(bob.inventory.slots.iter().flatten().all(|s| s.item != ore), "the chest was saved with the ore and Bob's file still held it");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A world that stops being saved says so to whoever plays in it, once, and says when it is
+/// saved again.
+#[test]
+fn players_are_told_when_the_world_cannot_be_saved() {
+    let (mut server, dir, _) = saved_world("told");
+    let bob = join(&mut server, 1, "Bob");
+    let told = || -> Vec<ChatKind> { std::iter::from_fn(|| bob.try_recv().ok().flatten()).filter_map(|m| match m { ServerMessage::Chat { kind, text: Words::Key(key, _) } if key.starts_with("save.") => Some(kind), _ => None }).collect() };
+    server.save();
+    assert_eq!(told(), []);
+    fail_saves(&server, &dir, 2);
+    server.save();
+    server.save();
+    assert_eq!(told(), [ChatKind::Error]);
+    server.save();
+    server.save();
+    assert_eq!(told(), [ChatKind::Info]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -87,6 +108,7 @@ fn one_who_rejoins_before_a_save_counts_is_as_they_left() {
     server.players.get_mut(&1).unwrap().inventory.slots[3] = Some(ItemStack::new(ore, 64));
     fail_saves(&server, &dir, 1);
     server.leave(1);
+    server.save_leavers();
     let _bob = join(&mut server, 1, "bob");
     assert_eq!(server.players[&1].name, "Bob");
     assert_eq!(held(&server, ore), (64, 0), "what Bob gained since the last save that counted is gone");
@@ -107,30 +129,38 @@ fn a_store_open_as_one_leaves_is_not_theirs_when_they_join_again() {
     act(&mut server, "base:open_store", ActionTarget::Block { block: chest, face: Face::NegX });
     fail_saves(&server, &dir, 1);
     server.leave(1);
+    server.save_leavers();
     let _bob = join(&mut server, 1, "Bob");
     act(&mut server, "core:quick_move", ActionTarget::Slot(STORE as u8));
     assert_eq!(held(&server, ore), (0, 64), "ore came out of a chest nobody has open");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// Many leaving together share saves: one at once and one for the rest.
+/// Many leaving at once share a save, and one joining and leaving over and over brings a few
+/// and then one a second; whoever is not saved at once is by the next.
 #[test]
 fn many_leaving_together_share_a_save() {
     let (mut server, dir, _) = saved_world("together");
     let clients: Vec<_> = (1..=6).map(|id| join(&mut server, id, &format!("guest{id}"))).collect();
     let before = server.generation;
-    for id in 1..=6 {
-        server.leave(id);
-    }
-    assert_eq!(server.generation - before, 1, "each of six leaving together saved the world");
-    server.tick += crate::SAVE_AFTER_LEAVING;
+    (1..=6).for_each(|id| server.leave(id));
     server.save_leavers();
-    assert_eq!(server.generation - before, 2);
-    server.save_leavers();
-    assert_eq!(server.generation - before, 2, "saved again with nobody left to save");
+    assert_eq!(server.generation - before, 1, "six leaving at once");
     for id in 1..=6 {
         assert!(dir.join(format!("players/guest{id}.ron")).is_file(), "guest{id} was never saved");
     }
+    for _ in 0..20 {
+        let _client = join(&mut server, 1, "flapping");
+        server.leave(1);
+        server.save_leavers();
+    }
+    assert_eq!(server.generation - before, crate::LEAVING_SAVES, "one leaving over and over in a moment");
+    assert!(server.save_wanted && server.leavers.contains_key("flapping"));
+    server.tick += crate::LEAVING_SAVE_EVERY;
+    server.save_leavers();
+    assert_eq!(server.generation - before, crate::LEAVING_SAVES + 1);
+    server.save_leavers();
+    assert!(server.leavers.is_empty() && server.generation - before == crate::LEAVING_SAVES + 1, "saved again with nobody left to save");
     drop(clients);
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -147,6 +177,7 @@ fn what_a_full_pack_has_no_room_for_is_not_lost_by_leaving() {
     inventory.cursor = Some(ItemStack::new(ore, 20));
     inventory.craft[4] = Some(ItemStack::new(sand, 7));
     server.leave(1);
+    server.save_leavers();
     let _bob = join(&mut server, 1, "Bob");
     let blocks = server.content.blocks.clone();
     let lying: Vec<_> = server.items.saved(|item| blocks.def(item).name.clone()).into_iter().filter(|i| i.owner.is_some()).map(|i| (i.item, i.count)).collect();
