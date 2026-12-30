@@ -81,6 +81,7 @@ fn silent_runs_drain_and_play_nothing() {
         .init_resource::<CreatureSounds>()
         .init_resource::<Heard>()
         .add_message::<SoundCue>()
+        .add_message::<crate::sfx::events::Event>()
         .add_systems(Update, play);
     let sound = CreatureSound { kind: Kind::Hurt, id: 1, species: rabbit, position: Vec3::ZERO, speed: 0.0, scale: 1.0, young: false, answering: false, chatter: None };
     app.world_mut().resource_mut::<CreatureSounds>().push(sound);

@@ -146,9 +146,9 @@
         // whole weight of it, and steel left ringing. A counter: a clash on the blow. The killing
         // blow: everything giving at once, and a last breath.
         "beat": (gain: 0.39, takes: ["sounds/combat/beat_1.ogg", "sounds/combat/beat_2.ogg", "sounds/combat/beat_3.ogg"]),
-        "flourish": (gain: 1.14, takes: ["sounds/combat/flourish_1.ogg", "sounds/combat/flourish_2.ogg", "sounds/combat/flourish_3.ogg", "sounds/combat/flourish_4.ogg"]),
+        "flourish": (gain: 0.95, takes: ["sounds/combat/flourish_1.ogg", "sounds/combat/flourish_2.ogg", "sounds/combat/flourish_3.ogg", "sounds/combat/flourish_4.ogg"]),
         "counter": (gain: 0.81, takes: ["sounds/combat/counter_1.ogg", "sounds/combat/counter_2.ogg", "sounds/combat/counter_3.ogg", "sounds/combat/counter_4.ogg"]),
-        "kill": (gain: 1.14, takes: ["sounds/combat/kill_1.ogg", "sounds/combat/kill_2.ogg", "sounds/combat/kill_3.ogg", "sounds/combat/kill_4.ogg", "sounds/combat/kill_5.ogg"]),
+        "kill": (gain: 1.0, takes: ["sounds/combat/kill_1.ogg", "sounds/combat/kill_2.ogg", "sounds/combat/kill_3.ogg", "sounds/combat/kill_4.ogg", "sounds/combat/kill_5.ogg"]),
         "bleed": (gain: 0.39, takes: ["sounds/combat/bleed_1.ogg", "sounds/combat/bleed_2.ogg", "sounds/combat/bleed_3.ogg"]),
         // The player hurt, in their own bones; a guard raised, a blow it took on wood and leather,
         // and one turned at the perfect moment, ringing; a dodge.

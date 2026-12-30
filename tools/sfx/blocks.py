@@ -16,7 +16,7 @@ def foot(source, i, dice, speed=1.0, apart=0.22, length=0.45):
     """One footfall as it was walked: what comes just before it kept, its roll let die away on
     its own, and its grain left alone (taking the hiss out of gravel takes the gravel)."""
     cut = hit(source[i % len(source)] if isinstance(source, list) else fs(source), i // (len(source) if isinstance(source, list) else 1), length + 0.2, apart=apart, clean=0)
-    top = int(envelope(cut, 0.012).argmax())
+    top = int(envelope(cut, 0.02).argmax())
     cut = pitched(cut[max(top - seconds(0.05), 0) :], speed * dice.uniform(0.97, 1.03))[: seconds(length)]
     t = np.arange(len(cut)) / RATE
     return fade(cut * 10 ** (-0.6 * np.clip((t - 0.15) / (length - 0.15), 0, 1) ** 1.5), 0.004, 0.06)
@@ -224,7 +224,7 @@ family(
 )
 family(
     "mud",
-    step=lambda i, d: foot(548384, i, d, length=0.48),
+    step=lambda i, d: struck(foot(548384, i, d, length=0.48), 0.45, 0.05),
     tap=lambda i, d: some(560953, i, 0.3, d),
     fall=lambda i, d: layers((some(516643, i, 0.5, d), 0), (some(560953, i + 4, 0.35, d), -3, 0.05), (lowpass(some(384361, i, 0.3, d), 1500), -5)),
     put=lambda i, d: layers((some([445109, 445117], i, 0.3, d, 0.9), 0), (some(548384, i + 8, 0.25, d), -4), (thump(55, 120, 0.09), -7)),
@@ -254,7 +254,7 @@ family(
 
 @clip(B + "water_step", 6, like=(-20, -7, -4, -5.5, -10))
 def _(i, dice):
-    return foot(861369, i * 2, dice, length=0.55)
+    return struck(foot(861369, i * 2, dice, length=0.55), 0.5, 0.05)
 
 
 @clip(B + "water_run", 6, like=(-16, -6, -4, -6, -10))

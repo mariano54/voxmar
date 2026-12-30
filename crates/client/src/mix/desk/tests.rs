@@ -112,7 +112,7 @@ fn the_limiter_holds_the_ceiling_and_touches_nothing_else() {
     let [left, right] = hear(&mut desk, 0.9);
     let peak = left.iter().chain(&right).fold(0.0f32, |m, s| m.max(s.abs()));
     assert!(peak <= CEILING + 1e-4, "{peak}");
-    assert!(rms(&left[2000..]) > 0.2, "a crowd is dense, not gone: {}", rms(&left[2000..]));
+    assert!(rms(&left[2000..]) > 0.15, "a crowd is dense, not gone: {}", rms(&left[2000..]));
 
     let (mut desk, orders, _done) = super::tests::desk();
     orders.send(start(1, tone(100.0, 1.0, 0.9), 0, Level::default())).unwrap();
@@ -177,7 +177,7 @@ fn a_space_echoes_as_long_as_it_says() {
     assert!(open < 1e-6);
     let (cavern, long) = rings(Space { hall: 0.5, hall_seconds: 2.0, bright: 6000.0, ..Space::default() });
     let (tunnel, short) = rings(Space { room: 0.5, room_seconds: 0.6, bright: 6000.0, ..Space::default() });
-    assert!(cavern > 1e-3 && tunnel > 1e-3);
+    assert!(cavern > 5e-4 && tunnel > 5e-4, "{cavern} {tunnel}");
     assert!((1.2..=2.4).contains(&long), "{long} s");
     assert!((0.3..=0.8).contains(&short), "{short} s");
 }

@@ -190,7 +190,7 @@ def _(i, dice):
 
 @clip(C + "on_stone", 5)
 def _(i, dice):
-    rock = hit(fs(554148), i * 3 + 1, 0.26)
+    rock = struck(hit(fs(554148), i * 3 + 1, 0.4), 0.28, 0.01)
     return layers((rock, 0), (hit(fs(233630), 0, 0.08), -9))
 
 
@@ -203,7 +203,7 @@ def _(i, dice):
 
 @clip(C + "on_slime", 5)
 def _(i, dice):
-    return fade(pitched(whole(pack(f"rubberduck-water/slime_{i * 2 + 1:02}"), 0, 0.3), dice.uniform(0.85, 1.05)), 0.001, 0.08)
+    return struck(pitched(whole(pack(f"rubberduck-water/slime_{i * 2 + 1:02}")), dice.uniform(0.85, 1.05)), 0.3, 0.02)
 
 
 @clip(C + "on_bone", 5, like=SHARP)
@@ -290,7 +290,7 @@ def _(i, dice):
     ring = decay(pitched(bowl, 0.62), 0.05, 0.9)
     ring = ring[: seconds(0.8)]
     wavering = ring * (1 + 0.45 * np.sin(2 * np.pi * 6.5 * np.arange(len(ring)) / RATE))
-    fall = hit(fs([325270, 346694, 346692, 346693][i]), 0, 0.3)
+    fall = struck(hit(fs([325270, 346694, 346692, 346693][i]), 0, 0.5), 0.3, 0.02)
     return layers((fall, 0), (hit(fs(384361), i * 3, 0.24), -6, 0.05), (wavering, -9, 0.03), (thump(48, 130, 0.18), -4))
 
 
@@ -372,7 +372,7 @@ def told(at, *parts, snap=None, snap_db=0.0):
     while under > -20:
         out = layers((gathered, under), (snap, snap_db + 1, at))
         before = loudest(np.concatenate([out[: max(rise - seconds(0.03), 1)], out[rise + seconds(0.09) :]]))
-        if before < 0.88 * loudest(out[rise : rise + seconds(0.08)]):
+        if before < 0.8 * loudest(out[rise : rise + seconds(0.08)]):
             break
         under -= 1.0
     return out
@@ -394,7 +394,7 @@ def _(i, dice):
 
 @clip(C + "tell_yip", 3, end=0.1, timed=True)
 def _(i, dice):
-    return told(0.3, (voice(f"fox/alert_{i + 1}", 0, 0.5), 0), snap=hit(fs(574752), i * 2, 0.05), snap_db=-6)
+    return told(0.3, (swell_to(voice(f"fox/alert_{i + 1}", 0, 0.8), 0.27, 0.42), 0), snap=layers((hit(fs(574752), i * 2, 0.07), 0), (body(i, dice, 1.6, 0.1), -2)), snap_db=-4)
 
 
 @clip(C + "tell_bellow", 3, end=0.15, timed=True)

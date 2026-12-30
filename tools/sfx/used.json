@@ -5204,14 +5204,17 @@
 "fs:59999"
 ],
 "core/sounds/combat/tell_yip_1.ogg": [
+"fs:348241",
 "fs:574752",
 "ours:base/sounds/creatures/fox/alert_1.ogg"
 ],
 "core/sounds/combat/tell_yip_2.ogg": [
+"fs:348244",
 "fs:574752",
 "ours:base/sounds/creatures/fox/alert_2.ogg"
 ],
 "core/sounds/combat/tell_yip_3.ogg": [
+"fs:348243",
 "fs:574752",
 "ours:base/sounds/creatures/fox/alert_3.ogg"
 ],

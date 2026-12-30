@@ -76,7 +76,7 @@ def bed(name, *layers_, rms=0.13, segments=3, like=None, quality=3):
         out = highpass(out, 30)
         # What still sticks out is held down, not the whole held back by it.
         out *= rms / np.sqrt((out**2).mean())
-        out = np.tanh(out / 0.85) * 0.85
+        out = np.tanh(out / 0.62) * 0.62
         n = seconds(OVERLAP)
         ease = np.sin(np.pi / 2 * np.arange(n) / n)
         out[:n] *= ease[:, None]

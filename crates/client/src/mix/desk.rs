@@ -138,7 +138,7 @@ impl Strip {
             ear: 0,
         };
         // Its first frame is the one it starts on.
-        for _ in 0..2 {
+        for _ in 0..3 {
             strip.read();
         }
         strip
@@ -289,8 +289,8 @@ struct Echo {
     smear: [(Vec<f32>, usize); 2],
     /// What rumbles is kept out of the echo.
     low: f32,
-    /// The loudest it still holds, to rest when all is quiet.
-    alive: f32,
+    /// Frames since anything came or went, to rest once all it holds has come round quiet.
+    quiet: usize,
 }
 
 impl Echo {
@@ -301,14 +301,15 @@ impl Echo {
             dark: [0.0; 8],
             smear: [(vec![0.0; lengths[0] / 3], 0), (vec![0.0; lengths[1] / 7], 0)],
             low: 0.0,
-            alive: 0.0,
+            quiet: usize::MAX,
         }
     }
 
     /// Adds a block of the echo of `sent` to `out`.
     fn add(&mut self, sent: &[f32; BLOCK], out: &mut [[f32; 2]; BLOCK], wet: f32, seconds: f32, bright: f32) {
         let arriving = sent.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-        if arriving < 1e-6 && self.alive < 1e-5 || seconds <= 0.0 {
+        let longest = 2 * self.lines[7].len();
+        if arriving < 1e-6 && self.quiet > longest || seconds <= 0.0 {
             return;
         }
         let keep: [f32; 8] = std::array::from_fn(|i| 10f32.powf(-3.0 * self.lines[i].len() as f32 / (seconds * SR)));
@@ -336,13 +337,13 @@ impl Echo {
                 self.lines[j][self.at[j]] = back[j] - shared + if j % 2 == 0 { x } else { -x };
                 self.at[j] = (self.at[j] + 1) % self.lines[j].len();
             }
-            let wide = [back[0] + back[2] + back[4] + back[6], back[1] + back[3] + back[5] + back[7]].map(|y| y * 0.35);
+            let wide = [back[0] + back[2] + back[4] + back[6], back[1] + back[3] + back[5] + back[7]].map(|y| y * 0.7);
             loudest = loudest.max(wide[0].abs()).max(wide[1].abs());
             out[i][0] += wide[0] * wet;
             out[i][1] += wide[1] * wet;
         }
-        self.alive = loudest.max(arriving);
-        if self.alive < 1e-5 {
+        self.quiet = if loudest.max(arriving) > 1e-5 { 0 } else { self.quiet.saturating_add(BLOCK) };
+        if self.quiet > longest {
             // Not left to ring down among numbers too small to be worth adding.
             self.lines.iter_mut().for_each(|line| line.fill(0.0));
             self.dark = [0.0; 8];

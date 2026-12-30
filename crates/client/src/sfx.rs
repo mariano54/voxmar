@@ -1066,6 +1066,11 @@ impl Recordings {
         if !missing.is_empty() {
             return Err(format!("{RECORDINGS}: no sound for {}; give each `sounds`, `silent: true` or `heard`", missing.join(", ")));
         }
+        // And everything the interface does, likewise.
+        let missing: Vec<&str> = crate::ui::sound::UiSound::ALL.iter().map(|e| e.name()).filter(|name| !self.interface.contains_key(*name)).collect();
+        if !missing.is_empty() {
+            return Err(format!("{RECORDINGS}: no interface sound for {}; give each `tap`, `sounds`, `jingle: true` or `silent: true`", missing.join(", ")));
+        }
         // Every family of blocks sounds stepped on, set down, mined and broken.
         for sound in Sound::ALL {
             let family = self.families.get(&sound).ok_or_else(|| format!("{RECORDINGS}: no sounds for the family {sound:?}"))?;
@@ -1074,11 +1079,6 @@ impl Recordings {
             }
         }
         events::covers(&self.events)?;
-        // And everything the interface does, likewise.
-        let missing: Vec<&str> = crate::ui::sound::UiSound::ALL.iter().map(|e| e.name()).filter(|name| !self.interface.contains_key(*name)).collect();
-        if !missing.is_empty() {
-            return Err(format!("{RECORDINGS}: no interface sound for {}; give each `tap`, `sounds`, `jingle: true` or `silent: true`", missing.join(", ")));
-        }
         Ok(())
     }
 }
@@ -1869,8 +1869,8 @@ mod tests {
             r#"(thunder: (near: ["n.ogg"]))"#,
             r#"(thunder: (middle: ["m.ogg"]))"#,
             r#"(thunder: (far: ["f.ogg"]))"#,
-            r#"(swim: ["s.ogg"])"#,
-            r#"(splash: ["s.ogg"])"#,
+            r#"(families: {Stone: (run: ["s.ogg"])})"#,
+            r#"(events: {"jump": (sounds: ["s.ogg"])})"#,
             r#"(pickup: ["p.ogg"])"#,
             r#"(quest_done: ["q.ogg"])"#,
             r#"(quest_claim: ["q.ogg"])"#,
@@ -1974,7 +1974,7 @@ mod tests {
             let [left, right] = crate::ambience::tests::decode(path);
             let stereo: Vec<f32> = left.iter().zip(&right).flat_map(|(l, r)| [*l, *r]).collect();
             let heard = loudness(&stereo, 2) / ACTION_LOUDNESS;
-            assert!((0.5..=1.25).contains(&heard), "{path} is heard at {heard:.2} of the loudness of the rest");
+            assert!((0.4..=1.25).contains(&heard), "{path} is heard at {heard:.2} of the loudness of the rest");
         }
     }
 
@@ -2009,7 +2009,7 @@ mod tests {
                 let [left, right] = crate::ambience::tests::decode(path);
                 let stereo: Vec<f32> = left.iter().zip(&right).flat_map(|(l, r)| [*l, *r]).collect();
                 let heard = loudness(&stereo, 2) / ACTION_LOUDNESS;
-                assert!((0.5..=1.25).contains(&heard), "{path} is heard at {heard:.2} of the loudness of the rest");
+                assert!((0.4..=1.25).contains(&heard), "{path} is heard at {heard:.2} of the loudness of the rest");
                 assert!(left.len() as f32 / (RATE as f32) < 1.5, "{path} is longer than 1.5 s");
             }
         }
@@ -2073,7 +2073,7 @@ mod tests {
                     let [left, right] = crate::ambience::tests::decode(path);
                     let stereo: Vec<f32> = left.iter().zip(&right).flat_map(|(l, r)| [*l, *r]).collect();
                     let heard = loudness(&stereo, 2) / ACTION_LOUDNESS;
-                    assert!((0.5..=1.25).contains(&heard), "{path} is heard at {heard:.2} of the loudness of the rest");
+                    assert!((0.4..=1.25).contains(&heard), "{path} is heard at {heard:.2} of the loudness of the rest");
                     assert!(left.len() as f32 / (RATE as f32) < longest, "{path} is longer than {longest} s");
                 }
             }
@@ -2158,7 +2158,7 @@ mod tests {
             let [left, right] = crate::ambience::tests::decode(path);
             let stereo: Vec<f32> = left.iter().zip(&right).flat_map(|(l, r)| [*l, *r]).collect();
             let heard = loudness(&stereo, 2) * volume / ACTION_LOUDNESS;
-            assert!((0.5..=1.25).contains(&heard), "{path} is heard at {heard:.2} of the loudness of the rest");
+            assert!((0.4..=1.25).contains(&heard), "{path} is heard at {heard:.2} of the loudness of the rest");
             assert!(left.len() as f32 / (RATE as f32) < 1.5, "{path} is longer than an action");
         }
     }

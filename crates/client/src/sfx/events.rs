@@ -23,9 +23,9 @@ use voxmar_engine::combat::FIST_CLASS;
 use voxmar_engine::inventory::{WORN, WORN_SLOTS};
 
 /// Every event the game itself asks for: each must be listed, or the game does not start.
-/// (`equip` and `armour` also by class and weight, as [`resolve`] finds them.)
-pub const EVENTS: [&str; 14] = [
-    "equip", "stow", "armour", "swim", "water_out", "jump", "land_hard", "heartbeat", "died", "fall.small", "fall.medium", "fall.large", "tread.heavy", "tread.huge",
+/// (`equip` also by what is taken in hand, as [`resolve`] finds it.)
+pub const EVENTS: [&str; 15] = [
+    "equip", "stow", "armour.hide", "armour.metal", "swim", "water_out", "jump", "land_hard", "heartbeat", "died", "fall.small", "fall.medium", "fall.large", "tread.heavy", "tread.huge",
 ];
 
 /// How one event sounds.

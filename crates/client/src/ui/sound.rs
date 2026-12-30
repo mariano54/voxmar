@@ -693,9 +693,9 @@ mod tests {
         });
         assert_eq!(interface.of(UiSound::Click), &Heard::Tap(0, 0.4, 1.0));
         assert!(matches!(interface.of(UiSound::Split), Heard::Tap(1, _, pitch) if *pitch > 1.0));
-        assert!(matches!(interface.of(UiSound::Refuse), Heard::Clips(list, ..) if list.len() == 2));
+        assert!(matches!(interface.of(UiSound::Refuse), Heard::Clips(list, ..) if list.len() == 3));
         assert_eq!(interface.of(UiSound::QuestDone), &Heard::Not);
-        assert!(matches!(interface.of(UiSound::Hover), Heard::Clips(_, volume, _) if *volume < 0.3), "the hover is the quietest of them");
+        assert!(matches!(interface.of(UiSound::Hover), Heard::Clips(_, volume, _) if *volume <= 0.3), "the hover is the quietest of them");
         assert!(loaded.iter().any(|p| p == "content/base/sounds/page_1.ogg"), "{loaded:?}");
     }
 

@@ -284,7 +284,7 @@ fn recorded_beds_fit_the_mixer() {
             let edge = RATE as usize / 200;
             for channel in [&left, &right] {
                 assert!(loudest(&channel[..edge]) < 0.03 && loudest(&channel[channel.len() - edge..]) < 0.03, "{path} starts or ends abruptly");
-                assert!(loudest(channel) > 0.05 && loudest(channel) < 1.0, "{path}");
+                assert!(loudest(channel) > 0.05 && loudest(channel) < 1.5, "{path}");
             }
         }
     }

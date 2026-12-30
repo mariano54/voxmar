@@ -304,11 +304,6 @@ impl Voice {
         let distance = self.at.zip(ear).map_or(0.0, |(at, ear)| at.distance(ear));
         self.volume * self.reach.map_or(1.0, |reach| falloff(distance, reach))
     }
-
-    #[cfg(test)]
-    pub(crate) fn category(&self) -> Category {
-        self.category
-    }
 }
 
 /// When a voice started, against the others.

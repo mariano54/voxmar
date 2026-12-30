@@ -377,7 +377,7 @@
         // The latch, then a slow creak on the hinges; quieter than the rest at its loudest, so
         // played louder.
         "base:open": (
-            sounds: ["sounds/door_1.ogg", "sounds/door_2.ogg", "sounds/door_3.ogg"], volume: 1.3,
+            sounds: ["sounds/door_1.ogg", "sounds/door_2.ogg", "sounds/door_3.ogg"], volume: 1.1,
             // By what is swung, the block worked.
             ways: [
                 // A field gate: the latch bar's clack, a dry creak, a knock on the post.
@@ -611,13 +611,13 @@
         // player is may be something of several.
         spaces: {
             // Under the leaves: a dark, short scatter off the trunks.
-            Wood: (wet: 0.07, seconds: 0.7, bright: 2200, wide: true),
+            Wood: (wet: 0.12, seconds: 0.7, bright: 2200, wide: true),
             // A room: close and soft.
-            Indoors: (wet: 0.16, seconds: 0.35, bright: 3600),
+            Indoors: (wet: 0.14, seconds: 0.35, bright: 3600),
             // A tunnel: hard rock at the elbows.
-            Tunnel: (wet: 0.3, seconds: 0.75, bright: 5200),
+            Tunnel: (wet: 0.22, seconds: 0.75, bright: 5200),
             // A cavern, or a great hall.
-            Cavern: (wet: 0.42, seconds: 2.4, bright: 4200, wide: true),
+            Cavern: (wet: 0.45, seconds: 2.4, bright: 4200, wide: true),
         },
     ),
 )

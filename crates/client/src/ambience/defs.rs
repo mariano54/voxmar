@@ -1093,7 +1093,8 @@ mod tests {
     fn mistakes_are_reported() {
         let error = |source: &str| Ambience::load(&file(source)).unwrap_err();
         assert!(error(r#"(beds: [(name: "x", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 1, when: {"altitude": (min: 1)})])"#).contains("no axis altitude"));
-        assert!(error(r#"(beds: [(name: "x", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 1)])"#).contains("not a bed"));
+        assert!(error(r#"(beds: [(name: "x", recording: ["1.ogg", "2.ogg"], volume: 1)])"#).contains("3 segments"));
+        assert!(error(r#"(sounds: [(name: "x", takes: [], volume: 1, at: Listener, per_minute: 1)])"#).contains("no takes"));
         assert!(error(r#"(sounds: [(name: "x", takes: ["t.ogg"], volume: 1, at: Block("trees"), per_minute: 1)])"#).contains("no group trees"));
         assert!(error(r#"(sounds: [(name: "x", takes: ["t.ogg"], volume: 1, at: OpenBlock("trees"), per_minute: 1)])"#).contains("no group trees"));
         assert!(error(r#"(beds: [(name: "x", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 1, duck: {"thunder": 1})])"#).contains("thunder"));
