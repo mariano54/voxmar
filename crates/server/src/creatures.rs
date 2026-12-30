@@ -6223,7 +6223,7 @@ mod fight_tests {
     /// smallest creatures: a quail has no room in the 0.3125 beside the post, nor a hedgehog
     /// in the corner of two panels, and every piece in a body's way that is not walked up
     /// (one with no floor across its cell, as stairs and roofs have) meets a body as a
-    /// whole block. Before: a body met only a piece's own boxes, so a kept quail walked
+    /// whole block, but for a bed, which is lain on. Before: a body met only a piece's own boxes, so a kept quail walked
     /// out of a pen beside a post.
     #[test]
     fn small_creatures_find_no_gap_beside_a_post_or_in_a_panel_corner() {
@@ -6245,7 +6245,8 @@ mod fight_tests {
         let (in_way, whole) = (server.creatures.in_way_blocks(blocks), server.creatures.whole_blocks(blocks));
         for b in blocks.ids() {
             let walked_up = blocks.collision(b).iter().any(|a| a.min.y <= 1e-3 && a.min.x <= 1e-3 && a.min.z <= 1e-3 && a.max.x >= 1.0 - 1e-3 && a.max.z >= 1.0 - 1e-3);
-            assert_eq!(whole[b.0 as usize], in_way[b.0 as usize] && !walked_up, "{}", blocks.def(b).name);
+            let lain_on = blocks.def(b).has_tag("bed");
+            assert_eq!(whole[b.0 as usize], in_way[b.0 as usize] && !walked_up && !lain_on, "{}", blocks.def(b).name);
         }
         assert!(!whole[blocks.expect("base:oak_stairs_east").0 as usize], "stairs are walked up, not a wall");
     }
