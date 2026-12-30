@@ -404,7 +404,13 @@ fn hides(by: &str, part: &str) -> bool {
 /// The body someone has: the wardrobe's skeleton fitted to their build, the mesh of what they
 /// wear and shows, and for each of its vertices which of their dyes it is drawn in.
 pub fn tailor(wardrobe: &Rig, look: &PersonLook) -> (Rig, Vec<u8>) {
-    let hidden: Vec<&str> = look.wear.iter().filter_map(|(p, _)| wardrobe.pieces.get(p)).flatten().map(String::as_str).collect();
+    let covers = |piece: &str| wardrobe.pieces.get(piece).into_iter().flatten().map(String::as_str);
+    // What is wholly covered (a tunic under a mail shirt) hides nothing itself.
+    let shows = |piece: &str| {
+        let over: Vec<&str> = look.wear.iter().filter(|(p, _)| p != piece).flat_map(|(p, _)| covers(p)).collect();
+        wardrobe.mesh.parts.iter().any(|(part, _)| part.split_once('/').is_some_and(|(p, _)| p == piece) && !over.iter().any(|by| hides(by, part)))
+    };
+    let hidden: Vec<&str> = look.wear.iter().filter(|(p, _)| shows(p)).flat_map(|(p, _)| covers(p)).collect();
     let mut mesh = RigMesh { min: Vec3::MAX, max: Vec3::MIN, ..Default::default() };
     let mut rows = Vec::new();
     let from = &wardrobe.mesh;

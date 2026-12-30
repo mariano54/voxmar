@@ -15,7 +15,7 @@ const SLOTS: u32 = 32u;
 const ROWS: u32 = 8u;
 
 struct Colours {
-    of: array<vec4<f32>, 256>,
+    rows: array<vec4<f32>, 256>,
 };
 
 @group(#{MATERIAL_BIND_GROUP}) @binding(100) var slots: texture_2d<f32>;
@@ -34,7 +34,7 @@ fn texel(at: vec2<i32>, row: u32) -> vec4<f32> {
     let t = textureLoad(slots, at, 0);
     let slot = u32(t.r * 255.0 + 0.5);
     let shade = t.g * 255.0 / 128.0;
-    let base = colours.of[min(row, ROWS - 1u) * SLOTS + min(slot, SLOTS - 1u)];
+    let base = colours.rows[min(row, ROWS - 1u) * SLOTS + min(slot, SLOTS - 1u)];
     let dark = clamp(1.0 - shade, 0.0, 1.0);
     let light = clamp(shade - 1.0, 0.0, 1.0);
     let mixed = (base.rgb * shade + light * 0.10) * (1.0 + dark * vec3(-0.10, -0.03, 0.14) + light * vec3(0.06, 0.0, -0.12));
@@ -58,8 +58,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let four = (texel(vec2<i32>(floor(at + dx + dy)), row) + texel(vec2<i32>(floor(at + dx - dy)), row) + texel(vec2<i32>(floor(at - dx + dy)), row) + texel(vec2<i32>(floor(at - dx - dy)), row)) * 0.25;
         skin = mix(skin, four, far);
     }
-    // The face's own normal (y grows downward on the screen, so this way round).
-    let normal = normalize(cross(dpdy(in.world_position.xyz), dpdx(in.world_position.xyz)));
+    // The face's own normal: the mesh is flat, each face with corners of its own. (Worked out
+    // from how the position changes over the screen it is too coarse a number a thousand
+    // blocks from the origin, and speckles.)
+    let normal = normalize(in.world_normal);
     var color = skin.rgb;
     if skin.a > 0.0 && skin.a <= 1.0 {
         // Metal: each face takes what it is turned to, the sky or the dark ground, so plates

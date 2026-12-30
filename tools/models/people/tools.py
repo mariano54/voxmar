@@ -4,7 +4,7 @@ running forward through the fist as the arm hangs, its edge down."""
 import numpy as np
 
 from kit.skin import TEXELS
-from kit.xf import V
+from kit.xf import V, ry, rz
 
 from .clothes import cloth, dark
 from .frame import GRIP
@@ -176,7 +176,50 @@ def sword(m):
     m.stuff("blade", steel)
 
 
-EVERY = (hammer, broom, hoe, fork, axe, rod, staff, crook, spear, rolling_pin, mug, bread, basket, sword)
+def club(m):
+    m.begin("club")
+    ring = lambda z, r: np.array([_at(r * np.cos(a), r * np.sin(a), z) for a in np.arange(7) * 2 * np.pi / 7])
+    m.ring_loft("wood", [ring(-0.10, 0.016), ring(0.10, 0.018), ring(0.30, 0.036), ring(0.46, 0.046), ring(0.52, 0.030)], [R] * 5)
+    for z, a in ((0.36, 0.4), (0.44, 2.3), (0.40, 4.2)):
+        d = V(np.cos(a), np.sin(a), 0)
+        m.tuft(m.name("stud"), [_at(*(d * 0.036 + V(0.012, 0, 0))[:2], z - 0.012), _at(*(d * 0.036 - V(0.012, 0, 0))[:2], z - 0.012), _at(*(d * 0.036)[:2], z + 0.014)], _at(*(d * 0.074)[:2], z), R)
+    m.stuff("", wood)
+    m.stuff("stud", steel)
+
+
+def bow(m):
+    """Held across, its string toward the body."""
+    m.begin("bow")
+    def limb(way):
+        pts = [(0.0, 0.0), (0.16, -0.010), (0.34, 0.040), (0.50, 0.110), (0.58, 0.100)]
+        rings = [np.array([_at(a * r, y + c * r, way * z) for a, c in ((1, 1), (-1, 1), (-1, -1), (1, -1))]) for (z, y), r in zip(pts, (0.017, 0.016, 0.013, 0.009, 0.006))]
+        m.ring_loft("stave", rings, [R] * 5)
+    limb(1)
+    limb(-1)
+    ring = lambda z: np.array([_at(a * 0.003, 0.105 + c * 0.003, z) for a, c in ((1, 1), (-1, 1), (-1, -1), (1, -1))])
+    m.ring_loft("string", [ring(-0.55), ring(0.55)], [R] * 2)
+    m.stuff("stave", wood)
+    m.stuff("string", lambda b, k: b.put(k, "white", 0.8))
+
+
+def lute(m):
+    """Against the ribs, its neck up past the left shoulder."""
+    m.begin("lute")
+    c = {"chest": 1.0}
+    r = rz(34) @ ry(-8)
+    o = V(-0.045, 1.060, -0.235)
+    ring = lambda y, w, d: np.array([o + r @ V(x * w, y, z * d) for x, z in ((0.5, -0.35), (1, -0.3), (1, 0.1), (0.6, 0.9), (-0.6, 0.9), (-1, 0.1), (-1, -0.3), (-0.5, -0.35))])
+    m.ring_loft("body", [ring(-0.185, 0.050, 0.050), ring(-0.140, 0.115, 0.095), ring(-0.040, 0.135, 0.110), ring(0.070, 0.080, 0.070), ring(0.125, 0.026, 0.034)], [c] * 5)
+    box = lambda y0, y1, w, d, z0=0.0: m.ring_loft("neck", [np.array([o + r @ V(x * w, y, z * d - 0.012 + z0 * (y - y0)) for x, z in ((-1, -1), (1, -1), (1, 1), (-1, 1))]) for y in (y0, y1)], [c] * 2)
+    box(0.115, 0.440, 0.018, 0.013)
+    box(0.440, 0.530, 0.026, 0.014, 0.6)
+    m.stuff("", wood)
+    m.stuff("body", lambda b, k: b.light(k & (b.n[:, 2] < -0.6), 0.22))
+    m.stuff("body", lambda b, k: b.put(k & (np.hypot(b.x - o[0], b.y - o[1] - 0.005) < 0.034) & (b.n[:, 2] < -0.5), "dark", 1.0))
+    m.stuff("neck", lambda b, k: b.light(k, -0.30))
+
+
+EVERY = (club, bow, lute, hammer, broom, hoe, fork, axe, rod, staff, crook, spear, rolling_pin, mug, bread, basket, sword)
 
 
 def make(m):

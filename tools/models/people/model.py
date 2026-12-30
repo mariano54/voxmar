@@ -38,10 +38,14 @@ def parts(model):
 
 def shown(model, pieces):
     """The parts seen on someone wearing `pieces`: theirs, but what another hides."""
-    hides = [h for p in pieces for h in model.mesh.hides.get(p, [])]
     for p in pieces:
         assert p in model.mesh.hides, f"no piece {p}"
-    return {n for n in parts(model) if n.partition("/")[0] in pieces and not any(hidden(n, h) for h in hides)}
+    every = parts(model)
+    hides = lambda worn: [h for p in worn for h in model.mesh.hides[p]]
+    # What is wholly covered (a tunic under a mail shirt) hides nothing itself.
+    seen = [p for p in pieces if any(n.startswith(p + "/") and not any(hidden(n, h) for h in hides(q for q in pieces if q != p)) for n in every)]
+    hides = hides(seen)
+    return {n for n in every if n.partition("/")[0] in pieces and not any(hidden(n, h) for h in hides)}
 
 
 def hidden(part, by):

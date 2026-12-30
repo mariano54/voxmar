@@ -49,7 +49,7 @@ pub struct PersonSkin {
 /// A colour (sRGB) for each slot of the palette in each set of dyes worn, and how it shines.
 #[derive(Clone, Debug, ShaderType)]
 pub struct Colours {
-    pub of: [Vec4; COLOURS],
+    pub rows: [Vec4; COLOURS],
 }
 
 impl MaterialExtension for PersonSkin {
@@ -132,7 +132,7 @@ impl Wardrobe {
 
     /// The colours `look` is drawn in.
     pub fn colours(&self, look: &PersonLook) -> Colours {
-        let mut of = [Vec4::ONE; COLOURS];
+        let mut rows = [Vec4::ONE; COLOURS];
         for (row, dyes) in look.dyes.iter().take(ROWS).enumerate() {
             for (slot, colour) in self.rig.palette.iter().enumerate() {
                 let rgb = match (colour.rgb, colour.of) {
@@ -140,10 +140,10 @@ impl Wardrobe {
                     (None, Some(dye)) => Vec3::from(dyes[(dye as usize).min(dyes.len() - 1)].map(|c| f32::from(c) / 255.0)) * Vec3::from(colour.tint),
                     (None, None) => Vec3::splat(0.5),
                 };
-                of[row * SLOTS + slot] = rgb.min(Vec3::ONE).extend(colour.shine);
+                rows[row * SLOTS + slot] = rgb.min(Vec3::ONE).extend(colour.shine);
             }
         }
-        Colours { of }
+        Colours { rows }
     }
 
     pub fn material(&mut self, look: &PersonLook, images: &mut Assets<Image>, atmosphere: &Buffer) -> PersonMaterial {

@@ -305,5 +305,5 @@ class Solver:
         local(arm.fingers, rz(-s * f("fist") * 95))
         local(arm.grip, np.eye(3))
         if arm.shield:
-            upright = turn(f("tip"), s * -(90 - f("face"))) @ np.eye(3)
+            upright = turn(0, s * (90 - f("face"))) @ rz(-s * f("tip"))
             put(arm.shield, slerp(world[arm.lower], upright, f("guard")) if f("guard") > 0 else world[arm.lower])

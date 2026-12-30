@@ -126,7 +126,7 @@ class Brush:
         """Mail: rows of rings, each a light texel over a dark, staggered row by row."""
         a = (self.u + self.v) % 2
         r = self.rnd(110 + seed)
-        self.put(m, "mail", np.where(a == 0, 1.08, 0.70) + np.where(r > 0.9, 0.14, 0) + 0.04 * clumps(self.p, 6, 8))
+        self.put(m, "mail", np.where(a == 0, 1.05, 0.78) + np.where(r > 0.9, 0.14, 0) + 0.04 * clumps(self.p, 6, 8))
         self.put(m & (a == 1) & (r < 0.16), "gap", 1.15)
 
     def scales(self, m, seed=0):

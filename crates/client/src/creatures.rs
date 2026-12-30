@@ -1305,7 +1305,7 @@ fn show(
                     Pose::Resting => Some(Sound::Rest),
                     Pose::Attacking => Some(Sound::Attack),
                     Pose::Warning => Some(Sound::Warn),
-                    Pose::Idle | Pose::Crouched => None,
+                    Pose::Idle | Pose::Crouched | Pose::Working | Pose::Talking => None,
                 };
                 if let Some(kind) = kind {
                     sounds.push(sound(kind, view.id, &view, shown.position, 0.0));
@@ -1682,7 +1682,7 @@ fn show(
             Pose::Resting => (0.35, 0.18),
             Pose::Crouched => (0.1, 0.25),
             Pose::Attacking => (0.3, 0.05),
-            Pose::Idle => (0.0, 0.0),
+            Pose::Idle | Pose::Working | Pose::Talking => (0.0, 0.0),
             // Warning a player off: its kind's stance (`creature::Warn`), rearing included.
             Pose::Warning => registry.get(shown.view.species).def.warn.map_or((0.0, 0.0), |w| (w.stance.nod, w.stance.crouch)),
         };

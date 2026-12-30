@@ -78,8 +78,8 @@ def shambler():
     # Its blow: both arms flung up behind its head, a shudder there, and its whole weight
     # comes down after them; it hangs over what it has hit before it gathers itself.
     up = P(HUNCH, y=-0.01, z=0.09, chest__pitch=20, chest__roll=-4, chest__yaw=-14, head__pitch=24, head__roll=-16, mouth__size=0.0, ar__pitch=166, ar__out=22, ar__elbow=46, ar__fist=0.5, al__pitch=142, al__out=26, al__elbow=66, al__fist=0.5, hl__heel=-8)
-    down = P(HUNCH, y=-0.17, z=-0.16, chest__pitch=-58, chest__yaw=12, chest__roll=6, neck__pitch=20, head__pitch=-4, head__roll=10, ar__pitch=68, ar__out=-2, ar__elbow=6, ar__fist=0.9, al__pitch=62, al__out=2, al__elbow=12, al__fist=0.9, hl__z=-0.26, hr__heel=-30)
-    hang = P(down, y=-0.21, chest__pitch=-68, ar__pitch=44, al__pitch=38, head__pitch=-22, head__roll=30)
+    down = P(HUNCH, y=-0.17, z=-0.16, chest__pitch=-58, chest__yaw=12, chest__roll=6, neck__pitch=20, head__pitch=-4, head__roll=10, ar__pitch=118, ar__out=-2, ar__elbow=6, ar__fist=0.9, al__pitch=110, al__out=2, al__elbow=12, al__fist=0.9, hl__z=-0.26, hr__heel=-30)
+    hang = P(down, y=-0.21, chest__pitch=-68, ar__pitch=78, al__pitch=70, head__pitch=-16, head__roll=30)
     shudder = lambda t: {"head.roll": 7 * np.sin(2 * np.pi * 14 * t) * float(0.28 < t < 0.48), "ar.elbow": 5 * np.sin(2 * np.pi * 14 * t) * float(0.28 < t < 0.48)}
     out.append(over("shambler.punch", 1.35, False, [(0.30, up), (0.47, P(up, chest__pitch=25, z=0.11)), (0.56, down), (0.66, hang), (0.88, P(hang, y=-0.19))], HUNCH, fn=shudder, strike=0.50, recover=0.90))
     return out
@@ -120,8 +120,8 @@ def warden():
     # whole frame shaking, and down into the ground before it.
     lift = P(GRIM, y=-0.02, z=0.10, chest__pitch=14, head__pitch=12, **arms_(pitch=110, out=8, elbow=70, twist=20, fist=1.0))
     top = P(GRIM, y=0.012, z=0.13, chest__pitch=24, head__pitch=20, hl__heel=-10, hr__heel=-8, **arms_(pitch=172, out=2, elbow=44, twist=20, fist=1.0))
-    smash = P(GRIM, y=-0.22, z=-0.20, hl__z=-0.30, hr__z=0.10, hr__heel=-24, chest__pitch=-52, pelvis__pitch=-12, head__pitch=-10, **arms_(pitch=74, out=-6, elbow=4, twist=20, fist=1.0))
-    sunk = P(smash, y=-0.27, chest__pitch=-62, **arms_(pitch=50, out=-6, elbow=6, twist=20, fist=1.0))
+    smash = P(GRIM, y=-0.22, z=-0.20, hl__z=-0.30, hr__z=0.10, hr__heel=-24, chest__pitch=-52, pelvis__pitch=-12, head__pitch=-10, **arms_(pitch=118, out=-6, elbow=4, twist=20, fist=1.0))
+    sunk = P(smash, y=-0.27, chest__pitch=-62, **arms_(pitch=92, out=-6, elbow=6, twist=20, fist=1.0))
     strain = lambda t: {"chest.roll": 1.6 * np.sin(2 * np.pi * 11 * t) * float(0.55 < t < 0.98), "head.roll": 2.0 * np.sin(2 * np.pi * 11 * t + 1) * float(0.55 < t < 0.98)}
     out.append(over("warden.overhead", 2.5, False, [(0.40, lift), (0.72, top), (0.97, P(top, chest__pitch=27, z=0.15)), (1.07, smash), (1.16, sunk), (1.75, P(sunk, y=-0.25)), (2.10, P(GRIM, y=-0.12, chest__pitch=-26))], GRIM, fn=strain, strike=1.0, recover=1.30))
     # Backhand: the right fist drawn across to the left hip and flung out.

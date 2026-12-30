@@ -757,7 +757,7 @@ mod tests {
     fn a_foot_down_in_a_gait_goes_back_with_the_ground() {
         for (name, rig) in shipped() {
             let mut gaits = 0;
-            for clip in &rig.clips {
+            for clip in rig.clips.iter() {
                 let Some(stride) = clip.meta.stride else { continue };
                 gaits += 1;
                 for (leg, &(fall, duty)) in rig.legs.iter().zip(&clip.falls) {

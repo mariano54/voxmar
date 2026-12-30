@@ -126,6 +126,37 @@
             ],
             holds: "spear",
         ),
+        // Those who come by on the road (creatures_wandering.ron).
+        "mage": (
+            wear: [[(piece: "robe")], [(piece: "shoes")], [(piece: "belt")], [(piece: "cloak", share: 0.6), (piece: "")], [(piece: "hat_pointed")]],
+            hair: {"man": [(piece: "hair_long"), (piece: "hair_ring"), (piece: "hair_parted")]},
+            beard: [(piece: "beard_long", share: 2.0), (piece: "beard_full"), (piece: "", share: 0.6)],
+            holds: "staff",
+        ),
+        "pilgrim": (wear: [[(piece: "robe")], [(piece: "shoes")], [(piece: "cord")], [(piece: "hat_straw", share: 2.0), (piece: "hood")], [(piece: "pouch"), (piece: "pack", share: 0.8)]], holds: "staff"),
+        "pedlar": (wear: [[(piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "belt")], [(piece: "pouch")], [(piece: "pack")], [(piece: "hat_trader"), (piece: "hat_fisher"), (piece: "cap_flat")]], holds: "staff"),
+        "bard": (wear: [[(piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "belt")], [(piece: "cloak"), (piece: "vest")], [(piece: "hat_trader")]], beard: [(piece: "moustache"), (piece: "")], works: [(clip: "strum")], holds: "lute"),
+        "stranger": (wear: [[(piece: "robe")], [(piece: "boots")], [(piece: "belt")], [(piece: "cloak")], [(piece: "hood")], [(piece: "mask"), (piece: "")]], beard: [(piece: "")], dyes: {Trim: (40, 40, 46)}),
+        "scarecrow": (build: (limbs: 0.9, belly: 0.94, arms: 1.05), wear: [[(piece: "scarecrow")], [(piece: "tunic")], [(piece: "trousers")], [(piece: "cord")], [(piece: "hat_straw")]], hair: {"man": [(piece: "")], "woman": [(piece: "")]}, beard: [(piece: "")]),
+        "raider": (
+            wear: [[(piece: "shirt"), (piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "vest"), (piece: "hide_body", dyes: {Leather: (92, 70, 52)})], [(piece: "belt")], [(piece: "mask", share: 2.0), (piece: "headband")], [(piece: "hood", share: 0.8), (piece: ""), (piece: "cap_knit", share: 0.6)]],
+            holds: "club",
+        ),
+        "hunter": (wear: [[(piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "belt")], [(piece: "hide_hands", dyes: {Leather: (120, 84, 56)})], [(piece: "cloak"), (piece: "vest")], [(piece: "hat_trader", share: 0.8), (piece: "hood")]], holds: "bow"),
+        "poacher": (wear: [[(piece: "shirt")], [(piece: "trousers")], [(piece: "boots")], [(piece: "belt")], [(piece: "vest")], [(piece: "pouch")], [(piece: "hat_fisher"), (piece: "cap_knit")]], holds: "bow"),
+        "jailer": (
+            build: (shoulders: 1.10, chest: 1.10, belly: 1.16, limbs: 1.12),
+            wear: [[(piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "tabard")], [(piece: "belt")], [(piece: "gloves")], [(piece: "kettle", dyes: {Metal: (112, 112, 118)})]],
+            holds: "club",
+        ),
+        "captive": (wear: [[(piece: "tunic")], [(piece: "cord")], [(piece: "", share: 1.0)]], beard: [(piece: "beard_full"), (piece: "beard_short"), (piece: "")]),
+        "thief": (build: (shoulders: 0.95, limbs: 0.90, chest: 0.94), wear: [[(piece: "tunic")], [(piece: "trousers")], [(piece: "shoes")], [(piece: "belt")], [(piece: "pouch")], [(piece: "hood")], [(piece: "mask")]], beard: [(piece: "")]),
+        "constable": (
+            build: (shoulders: 1.06, chest: 1.06, limbs: 1.06),
+            wear: [[(piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "belt")], [(piece: "cloak")], [(piece: "chain_hands", dyes: {Metal: (150, 154, 164)})], [(piece: "kettle", dyes: {Metal: (150, 152, 160)})]],
+            holds: "club",
+        ),
+        "traveller": (wear: [[(piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "cord")], [(piece: "bandage")], [(piece: "cloak"), (piece: "")]]),
         // Monsters in a person's shape: a body of their own, no clothes. Colours: moss, bark,
         // rags; the light in their eyes is `Iris`.
         "shambler": (manner: "shambler", bare: true, build: (legs: 1.0, arms: 1.06), wear: [[(piece: "shambler")]], dyes: {Iris: (196, 240, 110)}),
@@ -164,7 +195,7 @@
     // Each player is given one of each by their name: skin, shirt, trousers and hair. Shirts
     // are bolder than villagers' homespun, so a player stands out among the folk of a village.
     player: (
-        skins: [(240, 210, 184), (226, 186, 150), (204, 160, 118), (170, 118, 82), (126, 84, 58), (90, 60, 42)],
+        skins: [(240, 210, 184), (226, 186, 150), (204, 160, 118), (170, 118, 82), (146, 98, 68), (116, 78, 56)],
         shirts: [(64, 92, 160), (150, 52, 46), (52, 120, 72), (176, 132, 40), (110, 64, 140), (40, 120, 128), (196, 196, 188)],
         trousers: [(62, 68, 84), (72, 66, 60), (92, 74, 56), (48, 48, 52), (84, 88, 70)],
         hair: [(38, 30, 26), (84, 60, 42), (114, 74, 46), (198, 162, 100), (148, 68, 40), (150, 146, 140)],

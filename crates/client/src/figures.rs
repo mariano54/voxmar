@@ -12,7 +12,7 @@ use bevy::prelude::*;
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
 use voxmar_engine::block::{BlockId, BlockRegistry};
-use voxmar_engine::combat::Combat;
+use voxmar_engine::combat::CombatRegistry;
 use voxmar_engine::content::ContentFile;
 use voxmar_engine::creature::people::PersonLook;
 use voxmar_engine::creature::pose::Local;
@@ -266,7 +266,6 @@ pub struct Figures {
 #[derive(Clone, Copy, Debug)]
 pub struct FigureRead {
     pub position: Vec3,
-    pub yaw: f32,
     pub bones: usize,
     /// How far its right arm (from the shoulder to the hand) and its left thigh are swung
     /// from hanging, radians, forward positive; and its left arm.
@@ -304,24 +303,17 @@ impl Figures {
         let turn = Quat::from_rotation_y(f.yaw + f.drift);
         Some(FigureRead {
             position: f.position,
-            yaw: f.yaw,
             bones: f.bones.len(),
             arm: swung("arm_r", "hand_r"),
             leg: swung("thigh_l", "shin_l"),
             left: swung("arm_l", "hand_l"),
             head: face.y.clamp(-1.0, 1.0).asin(),
-            hand: f.position + turn * at("grip_r").place * f.made_size(),
+            hand: f.position + turn * at("grip_r").place * f.made.size,
             held_at: f.held_at,
             guarding: f.fight.guarding,
             drawing: f.fight.drawing,
             striking: f.fight.striking.is_some(),
         })
-    }
-}
-
-impl Figure {
-    fn made_size(&self) -> f32 {
-        self.made.size
     }
 }
 
@@ -396,7 +388,7 @@ pub fn look_of(wardrobe: &Wardrobe, blocks: &BlockRegistry, name: &str, worn: &[
 }
 
 /// The class `held` is wielded as, by its name.
-fn class_of(combat: &Combat, held: Option<BlockId>) -> &str {
+fn class_of(combat: &CombatRegistry, held: Option<BlockId>) -> &str {
     combat.wielded(held, |_| u8::MAX).class.and_then(|class| combat.classes().get(class)).map_or("fist", |class| class.name.as_str())
 }
 
@@ -439,6 +431,7 @@ pub(crate) fn show(
         }
         here
     });
+    let clips = &*figures.clips.get_or_insert_with(|| Clips::of(&wardrobe));
     let mut dress = |name: &str, worn: &[Option<BlockId>], made: &mut Made| {
         let look = look_of(&wardrobe, blocks, name, worn);
         let dressed = wardrobe.dress(&look, &mut made.meshes, &mut made.binds);
@@ -501,7 +494,6 @@ pub(crate) fn show(
             }
             (figure.made, figure.material) = (dressed, material);
         }
-        let clips = figures.clips.get_or_insert_with(|| Clips::of(&wardrobe));
         advance(figure, view, &look, clips, &world, combat, dt);
         let turn = Quat::from_rotation_y(figure.yaw + figure.drift);
         let root = Transform { translation: figure.position, rotation: turn, scale: Vec3::splat(figure.made.size) };
@@ -569,7 +561,7 @@ fn grip(figure: &Figure, name: &str) -> Option<Local> {
 }
 
 /// Moves a figure on by `dt` toward what the server says of it: where it is, and what it does.
-fn advance(figure: &mut Figure, view: &PlayerView, look: &PlayerLook, clips: &Clips, world: &ClientWorld, combat: &Combat, dt: f32) {
+fn advance(figure: &mut Figure, view: &PlayerView, look: &PlayerLook, clips: &Clips, world: &ClientWorld, combat: &CombatRegistry, dt: f32) {
     let moved;
     (figure.position, moved) = follow(figure.position, view.position, look.follow, dt);
     let before = figure.yaw;
@@ -761,7 +753,8 @@ mod tests {
             let after = run(&mut fight, &clips, class, false, &mut view, 45);
             assert_eq!(after, Show { stance: clips.ready.map(|c| (c, None)), ..Default::default() }, "{class}: after its blow");
         }
-        let rest = run(&mut fight, &clips, "sword", false, &mut FightView { struck: fight.struck, ..Default::default() }, 60 * 5);
+        let mut view = FightView { struck: fight.struck, ..Default::default() };
+        let rest = run(&mut fight, &clips, "sword", false, &mut view, 60 * 5);
         assert_eq!(rest, Show::default(), "the fight long over");
     }
 

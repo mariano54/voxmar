@@ -399,7 +399,7 @@ impl Animator {
                 Doing::Alert => moves.alert,
                 Doing::Warning => moves.warn.or(moves.alert),
                 Doing::Crouched => moves.stalk,
-                Doing::Idle | Doing::Attacking => None,
+                Doing::Idle | Doing::Attacking | Doing::Working | Doing::Talking => None,
             };
             if matches!(now.doing, Doing::Resting | Doing::Grazing) {
                 (fade, head_free) = (INTO_REST, false);

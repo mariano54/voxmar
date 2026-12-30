@@ -571,7 +571,102 @@ def headband(m):
     m.stuff("", cloth("trim", 52))
 
 
-EVERY = (tunic, shirt, robe, dress, vest, shawl, apron_bib, apron_waist, cloak, hood, tabard, trousers, boots, shoes, belt, cord, pouch, gloves, hat_straw, cap_baker, cap_flat, cap_knit, kerchief, hat_trader, hat_fisher, headband)
+def hat_pointed(m):
+    """A mage's: a broad soft brim, a tall point that has flopped over."""
+    m.begin("hat_pointed", ["*/top"])
+    _hat(m, "brim", [_round(0.262, 0.182, 0.190, 12), _round(0.246, 0.318, 0.318, 12, wave=0.026), _round(0.258, 0.324, 0.324, 12, wave=0.026), _round(0.290, 0.186, 0.194, 12)], (True, False))
+    _hat(m, "cone", [_round(0.270, 0.186, 0.194, 12), _round(0.360, 0.150, 0.156, 12, z=0.012), _round(0.470, 0.104, 0.106, 12, z=0.036, x=0.012), _round(0.560, 0.066, 0.066, 12, z=0.085, x=0.034), _round(0.600, 0.034, 0.034, 12, z=0.150, x=0.066), _round(0.580, 0.008, 0.008, 12, z=0.205, x=0.090)])
+    m.stuff("", cloth("hat", 60))
+    m.stuff("brim", lambda b, k: b.light(k & (b.n[:, 1] < -0.3), -0.28))
+    m.stuff("cone", lambda b, k: b.put(k & (b.y < SKULL[1] + 0.318), "trim"))
+    m.stuff("cone", lambda b, k: b.put(k & (b.y > SKULL[1] + 0.34) & (b.rnd(61) > 0.965), "stitch", 1.2))
+    m.stuff("cone", lambda b, k: b.light(k & (np.floor(b.y * TEXELS) % 6 == 0), -0.12))
+
+
+def pack(m):
+    """A frame pack with a bedroll on it and a pan hung from it."""
+    m.begin("pack", ["hair_long/low_fall", "hair_braid/low_braid"])
+    box(m, "bag", V(0, 1.155, 0.250), V(0.165, 0.190, 0.105), CHEST, taper=0.88)
+    box(m, "flap", V(0, 1.300, 0.246), V(0.170, 0.058, 0.116), CHEST, taper=0.9)
+    for s in (-1, 1):
+        box(m, "pocket", V(s * 0.185, 1.080, 0.250), V(0.030, 0.075, 0.065), CHEST)
+    ring = lambda x, r: np.array([V(x, 1.425 + r * np.cos(a), 0.245 + r * np.sin(a)) for a in np.arange(8) * np.pi / 4])
+    m.ring_loft("roll", [ring(-0.230, 0.050), ring(-0.225, 0.064), ring(0.225, 0.064), ring(0.230, 0.050)], [CHEST] * 4)
+    m.both(lambda: sheet(m, "strap_r", [[p + V(0.020, 0, 0), p - V(0.020, 0, 0)] for p in (V(0.110, 1.330, 0.160), V(0.115, 1.415, 0.060), V(0.118, 1.410, -0.050), V(0.120, 1.300, -0.150), V(0.150, 1.150, -0.135), V(0.185, 1.050, -0.02), V(0.150, 1.000, 0.150))], lambda p: CHEST, 0.010))
+    box(m, "pan", V(-0.225, 1.180, 0.300), V(0.012, 0.075, 0.075), CHEST)
+    m.stuff("", leather("leather", 62))
+    m.stuff("bag", cloth("apron", 63))
+    m.stuff("pocket", cloth("apron", 64))
+    m.stuff("roll", cloth("trim", 65))
+    m.stuff("roll", lambda b, k: b.put(k & (np.abs(np.abs(b.x) - 0.12) < 0.018), "leather", 0.9))
+    m.stuff("pan", lambda b, k: b.plate(k, "metal", 66))
+
+
+def bandage(m):
+    """Linen round the brow, a stain come through it."""
+    m.begin("bandage")
+    whole = [0.268, 0.262, 0.226, 0.205, 0.200, 0.215]
+    whole = [*whole, *whole[-2:0:-1]]
+    ring = lambda dy, o: np.array([head_ring(y + dy, o)[i] for i, y in enumerate(whole)])
+    m.ring_loft("band", [ring(-0.032, 0.018), ring(-0.026, 0.030), ring(0.026, 0.028), ring(0.032, 0.014)], [HEAD] * 4, (False, False))
+    m.stuff("", lambda b, k: b.put(k, "white", np.where(np.floor(b.y * TEXELS + b.u * 0.3) % 2 == 0, 0.86, 0.98)))
+    m.stuff("", lambda b, k: b.put(k & (np.abs(b.x - 0.075) < 0.036) & (b.z < 0) & (b.rnd(67) > 0.35), "mouth", 1.25))
+
+
+def mask(m):
+    """A cloth over the nose and mouth, knotted behind."""
+    m.begin("mask", ["beard_", "moustache/"])
+    ring = lambda y, o: head_ring(y, o)
+    m.ring_loft("cloth", [ring(-0.034, 0.012), ring(0.020, 0.022), ring(0.075, 0.024), ring(0.112, 0.016)], [HEAD] * 4, (False, False))
+    at = lambda x, y, z: SKULL + V(x, y, z)
+    m.tuft(m.name("cloth_point"), [at(-0.085, -0.02, -0.140), at(0.085, -0.02, -0.140), at(0.060, -0.02, -0.06), at(-0.060, -0.02, -0.06)], at(0.0, -0.125, -0.130), {"head": 0.7, "chest": 0.3})
+    # Over the nose.
+    m.tuft(m.name("cloth_nose"), [at(-0.050, 0.090, -0.155), at(0.050, 0.090, -0.155), at(0.040, 0.030, -0.158), at(-0.040, 0.030, -0.158)], at(0, 0.085, -0.212), HEAD)
+    m.stuff("", cloth("trim", 68))
+    m.stuff("", lambda b, k: b.light(k & (np.floor(b.y * TEXELS + b.x * 6) % 4 == 0), -0.14))
+
+
+def scarecrow(m):
+    """A sack for a head, stitched into a face, straw out of every end of it."""
+    m.begin("scarecrow", ["body/", "hair_", "beard_", "moustache/"])
+    rings = []
+    for y, k in ((-0.045, 0.62), (0.010, 0.92), (0.100, 1.10), (0.200, 1.12), (0.280, 1.02), (0.330, 0.62)):
+        r = head_ring(min(max(y, 0.0), 0.262), 0.0) - SKULL
+        r[:, 0] *= k
+        r[:, 2] = r[:, 2] * k
+        r[:, 1] = y
+        rings.append(r + SKULL)
+    m.ring_loft("sack", rings, [HEAD] * 6)
+    at = lambda x, y, z: SKULL + V(x, y, z)
+    for i in range(9):
+        a = 2 * np.pi * i / 9
+        c, s_ = np.cos(a), np.sin(a)
+        m.tuft(m.name("straw"), [at(0.07 * c - 0.02, -0.03, 0.07 * s_ - 0.02), at(0.07 * c + 0.02, -0.03, 0.07 * s_ - 0.02), at(0.07 * c, -0.03, 0.07 * s_ + 0.03)], at(0.20 * c, -0.115 - 0.02 * (i % 2), 0.17 * s_), {"head": 0.5, "chest": 0.5})
+    def ends():
+        leg(m, "pole_r", [0.9, 1.2, 1.95], -0.022)
+        arm(m, "pole_arm_r", [1.0, 1.4, 1.98], -0.016)
+        for i in range(6):
+            a = 2 * np.pi * i / 6
+            for base, reach, w in ((V(0.297, 0.850, 0.0), -0.150, {"hand_r": 0.5, "fingers_r": 0.5}), (V(0.110, 0.125, 0.015), -0.105, {"foot_r": 1})):
+                o = V(np.cos(a), 0, np.sin(a))
+                m.tuft(m.name("straw_end_r"), [base + o * 0.036 + V(-0.018, 0, 0), base + o * 0.036 + V(0.018, 0, 0), base + V(0, 0, 0.012)], base + o * 0.085 + V(0, reach + 0.03 * (i % 2), 0), w)
+    m.both(ends)
+    m.stuff("", lambda b, k: b.put(k, "hat", np.where((b.u + np.floor(b.v / 3)) % 2 == 0, 0.86, 1.14)))
+    m.stuff("pole", lambda b, k: b.put(k, "rope", np.where(b.u % 2 == 0, 0.62, 0.78)))
+    m.stuff("sack", cloth("shirt", 69))
+    def face(b, k):
+        q = b.p - SKULL
+        x, y = np.floor(np.abs(q[:, 0]) * TEXELS), np.floor((q[:, 1] - 0.15) * TEXELS)
+        front = k & (b.n[:, 2] < -0.35)
+        b.put(front & ((x == 2) | (x == 3)) & ((y == 0) | (y == 1)), "dark", 1.0)
+        b.put(front & (x == 1) & (y == 2) | front & (x == 4) & (y == -1), "stitch", 0.7)
+        grin = np.where(x < 2, -4, np.where(x < 4, -3, -2))
+        b.put(front & (x < 5) & (y == grin), "dark", 1.0)
+        b.put(front & (x % 2 == 1) & (x < 5) & (np.abs(y - grin) == 1), "dark", 1.3)
+    m.stuff("sack", face)
+
+
+EVERY = (hat_pointed, pack, bandage, mask, scarecrow, tunic, shirt, robe, dress, vest, shawl, apron_bib, apron_waist, cloak, hood, tabard, trousers, boots, shoes, belt, cord, pouch, gloves, hat_straw, cap_baker, cap_flat, cap_knit, kerchief, hat_trader, hat_fisher, headband)
 
 
 def make(m):

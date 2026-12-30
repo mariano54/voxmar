@@ -212,6 +212,13 @@ def _elder():
     return [stand, stepping("elder.walk", g, body)]
 
 
+def _strum():
+    """The left hand up the neck, the right across the strings, a foot keeping time."""
+    b = P(STAND, chest__pitch=2, chest__roll=3, al__pitch=52, al__elbow=112, al__out=32, al__twist=10, al__fist=0.6, ar__pitch=16, ar__elbow=92, ar__out=14, ar__twist=58, ar__fist=0.35, head__roll=6, head__pitch=-6, head__yaw=10)
+    beat = lambda t: {"ar.elbow": 9 * np.sin(2 * np.pi * t * 2.5), "ar.bend": 12 * np.sin(2 * np.pi * t * 2.5), "x": 0.016 * np.sin(2 * np.pi * t * 0.625), "chest.roll": 3 * np.sin(2 * np.pi * t * 0.625), "head.roll": 5 * np.sin(2 * np.pi * t * 0.625 + 0.4), "hr.toe": 0, "hr.y": 0.022 * abs(np.sin(np.pi * t * 1.25)), "hr.heel": 9 * abs(np.sin(np.pi * t * 1.25)), "al.wrist": 5 * np.sin(2 * np.pi * t * 1.25)}
+    return over("strum", 6.4, True, [(0.0, P(b)), (3.0, P(b, head__yaw=-4, head__pitch=4)), (5.0, P(b, head__yaw=14, al__elbow=104))], b, fn=beat, hold="lute")
+
+
 def _child():
     b = P(STAND, al__out=8, ar__out=8, head__pitch=6)
     hop = lambda t: {"y": 0.02 * abs(np.sin(2 * np.pi * t / 1.2)), "chest.yaw": 9 * np.sin(2 * np.pi * t / 2.4), "al.pitch": 12 * np.sin(2 * np.pi * t / 2.4), "ar.pitch": -12 * np.sin(2 * np.pi * t / 2.4), "head.roll": 5 * np.sin(2 * np.pi * t / 2.4)}
@@ -219,9 +226,9 @@ def _child():
 
 
 def clips():
-    out = [*rests(), *social(), _hammer(), _sweep(), _hoe(), _fish(), _knead(), _chop(), _tend(), _scrape(), _wipe(), _pray(), _dig(), _carry(), _hand_to_mouth("eat", "bread", 2.0, 3), _hand_to_mouth("drink", "mug", 1.8, 2), _lean(), _guard(), *_elder(), _child()]
+    out = [*rests(), *social(), _hammer(), _sweep(), _hoe(), _fish(), _knead(), _chop(), _tend(), _scrape(), _wipe(), _pray(), _dig(), _carry(), _hand_to_mouth("eat", "bread", 2.0, 3), _hand_to_mouth("drink", "mug", 1.8, 2), _lean(), _strum(), _guard(), *_elder(), _child()]
     for clip in out:
         # Both hands taken up: what they go about with is set down.
-        if clip.name in ("sit", "sit_ground", "sleep", "cower", "cheer", "hammer", "sweep", "hoe", "fish", "knead", "chop", "tend", "scrape", "wipe", "pray", "pitch", "carry"):
+        if clip.name in ("sit", "sit_ground", "sleep", "cower", "cheer", "hammer", "sweep", "hoe", "fish", "knead", "chop", "tend", "scrape", "wipe", "pray", "pitch", "carry", "strum"):
             clip.meta["busy"] = True
     return out
