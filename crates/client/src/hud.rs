@@ -9,6 +9,7 @@ pub mod creative;
 pub mod death;
 pub mod effects;
 pub mod guide;
+pub mod hand_in;
 pub mod home;
 pub mod inventory;
 pub mod journal;
@@ -48,7 +49,7 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((console::ConsolePlugin, inventory::InventoryPlugin, skills::SkillHudPlugin, screens::ScreensPlugin, character::CharacterPlugin, target::TargetPlugin, recipes::RecipesPlugin, death::DeathPlugin, effects::EffectsPlugin, creative::CreativePlugin))
-            .add_plugins((tips::TipsPlugin, journal::JournalPlugin, levels::LevelsPlugin, quests::QuestsPlugin, combat::CombatHudPlugin, prayers::PrayersPlugin, home::HomePlugin, celebrate::CelebratePlugin, makeable::MakeablePlugin))
+            .add_plugins((tips::TipsPlugin, journal::JournalPlugin, levels::LevelsPlugin, quests::QuestsPlugin, combat::CombatHudPlugin, prayers::PrayersPlugin, home::HomePlugin, celebrate::CelebratePlugin, hand_in::HandInPlugin, makeable::MakeablePlugin))
             .add_systems(PostStartup, spawn_hud)
             .add_systems(
                 Update,
