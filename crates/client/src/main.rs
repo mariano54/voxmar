@@ -812,11 +812,14 @@ fn setup(
         layers[layer].animation = Some(render::Animation { first, frames, ticks: animation.ticks });
     }
     // Other drawings of a texture its pack gives (`variants.ron`) go after those, each a
-    // layer of its own, which the terrain shader picks among by each block's position.
+    // layer of its own, which the terrain shader picks among by each block's position. They
+    // are drawn to run on into each other, lit from one side, so such a texture is neither
+    // turned nor mirrored.
     for (layer, alternates) in source.block_variants(registry.textures(), size).into_iter().enumerate() {
         if alternates.is_empty() || layers[layer].animation.is_some() {
             continue;
         }
+        layers[layer].variety = default();
         let first = block_textures.len() as u16;
         let count = alternates.len().min(255) as u8;
         for mut alternate in alternates.into_iter().take(255) {
