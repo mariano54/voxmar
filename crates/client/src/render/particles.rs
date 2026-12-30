@@ -762,6 +762,7 @@ fn blended_pass(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::textures::Rgba;
 
     #[test]
     fn particles_pack_like_the_shader_reads_them() {
