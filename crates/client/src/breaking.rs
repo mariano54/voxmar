@@ -359,8 +359,13 @@ fn ground_below(world: &ClientWorld, position: Vec3) -> f32 {
 /// Sky and block light at a cell, as the terrain around it is lit: pieces breaking from a
 /// block in a cave by a torch are lit by that torch, in a dark cave dark, and at night by
 /// the moon.
+///
+/// Its sky light is followed as far as it spreads, not only from next door (`sky_light`):
+/// under a wide crown the light comes in from the edge, and chips lit only by what falls
+/// through the leaves were near black beside the bark they came off. A few hundred cells at
+/// most, once a face or a burst.
 pub(crate) fn light_at(world: &ClientWorld, cell: IVec3) -> [u8; 2] {
-    [sky_light(world, cell), crate::drops::block_light(world, cell)]
+    [sky_light_within(world, cell, 14), crate::drops::block_light(world, cell)]
 }
 
 /// Sky light at a cell, 0..=15, judged from the columns around it as the engine lights
@@ -369,6 +374,11 @@ pub(crate) fn light_at(world: &ClientWorld, cell: IVec3) -> [u8; 2] {
 /// column behind a wall gives none, so a cave a block or two inside a cliff stays dark.
 /// Close enough to light a few particles and cracks like the terrain around them.
 pub(crate) fn sky_light(world: &ClientWorld, cell: IVec3) -> u8 {
+    sky_light_within(world, cell, SKY_SPREAD)
+}
+
+/// [`sky_light`], from columns as far as `spread` steps away.
+fn sky_light_within(world: &ClientWorld, cell: IVec3, spread: u8) -> u8 {
     let column = |x: i32, z: i32| {
         let mut level = 15u8;
         for dy in 0..SKY_SCAN {
@@ -384,10 +394,10 @@ pub(crate) fn sky_light(world: &ClientWorld, cell: IVec3) -> u8 {
     };
     // Outwards from the cell over the cells at its height that light passes, nearest first.
     let passes = |at: IVec3| world.block(at).is_none_or(|block| world.registry.info(block).attenuation < 15);
-    let mut reached = vec![IVec3::ZERO];
+    let mut reached = rustc_hash::FxHashSet::from_iter([IVec3::ZERO]);
     let mut ring = vec![IVec3::ZERO];
     let mut best = column(cell.x, cell.z);
-    for reach in 1..=SKY_SPREAD {
+    for reach in 1..=spread {
         // Columns further away give at most one level less.
         if best >= 15 - reach {
             break;
@@ -396,10 +406,9 @@ pub(crate) fn sky_light(world: &ClientWorld, cell: IVec3) -> u8 {
         for from in ring {
             for step in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
                 let at = from + step;
-                if reached.contains(&at) || !passes(cell + at) {
+                if !passes(cell + at) || !reached.insert(at) {
                     continue;
                 }
-                reached.push(at);
                 next.push(at);
                 best = best.max(column(cell.x + at.x, cell.z + at.z).saturating_sub(reach));
             }
@@ -439,5 +448,7 @@ mod tests {
         // blocks, out of reach.
         world.set_block(IVec3::new(4, 100, 5), stone);
         assert_eq!(sky_light(&world, cell), 0);
+        // What comes off a block there is lit by it all the same, as the block is.
+        assert_eq!(light_at(&world, cell)[0], 11);
     }
 }

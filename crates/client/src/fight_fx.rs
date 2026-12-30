@@ -36,9 +36,7 @@ use rustc_hash::FxHashMap;
 use voxmar_engine::combat::{Blow, Defended, Style};
 use voxmar_engine::creature::Role;
 
-use crate::breaking::sky_light;
 use crate::creatures::{Creatures, ShowCreatures};
-use crate::drops::block_light;
 use crate::fight::Fighting;
 use crate::menu::Screen;
 use crate::player::LocalPlayer;
@@ -748,10 +746,7 @@ fn react(
     (seen.dashing, seen.guarding) = (dashing, guarding);
 
     let amount = particles.amount;
-    let light_at = |at: Vec3| {
-        let cell = at.floor().as_ivec3();
-        [sky_light(&world, cell), block_light(&world, cell)]
-    };
+    let light_at = |at: Vec3| crate::breaking::light_at(&world, at.floor().as_ivec3());
     let eye = player.eye();
     let shake = settings.screen_shake;
     // The player's blows the server answered.
