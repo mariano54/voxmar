@@ -2520,10 +2520,10 @@ fn quests_finish_from_what_was_done_and_reward_it() {
     }
     client.propose("core:craft", ActionTarget::Slot(0));
     client.chat.clear();
-    // Finished, it waits to be claimed: the chat line points to the quest screen, and its
-    // Engineering is not given with it.
+    // Finished, it waits to be claimed, and its Engineering is not given with it. (The player's
+    // screen says so from the quest's state; the chat does not say it too.)
     let paid = quest_xp(&client, "base:crafting_table");
-    client.pump_until(|c| done(c, "base:crafting_table") && c.chat.iter().any(|(_, t)| t.contains("Quest done: Crafting Table. Its reward is waiting")));
+    client.pump_until(|c| done(c, "base:crafting_table"));
     client.settle();
     assert!(!client.earned.contains(&paid), "finishing paid before it was claimed: {:?}", client.earned);
     assert!(!client.claimed("base:crafting_table"));
@@ -2841,7 +2841,7 @@ fn looking_an_item_up_finishes_the_look_it_up_quest() {
     client.chat.clear();
     client.earned.clear();
     client.connection.send(ClientMessage::LookedUp { item: pickaxe });
-    client.pump_until(|c| done(c) && c.chat.iter().any(|(_, t)| t.contains("Quest done: Look It Up")));
+    client.pump_until(|c| done(c));
     client.claim("base:look_it_up");
     let paid = quest_xp(&client, "base:look_it_up");
     client.pump_until(|c| c.earned.contains(&paid));
@@ -2850,7 +2850,6 @@ fn looking_an_item_up_finishes_the_look_it_up_quest() {
     }
     client.wait_server(2);
     assert_eq!(client.earned.iter().filter(|&&xp| xp == paid).count(), 1, "repeated look-ups rewarded XP again");
-    assert_eq!(client.chat.iter().filter(|(_, text)| text.contains("Quest done: Look It Up")).count(), 1, "the quest completed again");
 }
 
 /// A content directory with one more package, `zz_test`, holding `files`: what a mod adds.
@@ -2904,7 +2903,6 @@ fn a_quest_is_done_at_the_next_check_once_its_goal_holds_and_rewards_once() {
     client.chat.clear();
     client.ok("/give stick 1");
     client.pump_until(|c| done(c, "zz_test:sticks"));
-    assert!(client.chat.iter().any(|(_, line)| line.contains("Three Sticks")), "{:?}", client.chat);
     // Done, the torches wait to be claimed, and come once.
     client.after_server_ticks(TICKS_PER_SECOND as u64);
     assert_eq!(carried(&client, torch), 0);
@@ -3056,17 +3054,14 @@ fn a_claimed_reward_finishes_the_quests_it_holds_at_once() {
     std::fs::remove_dir_all(&assets).unwrap();
 }
 
-/// A quest that pays nothing has nothing to claim: it is claimed as it finishes, and the
-/// chat does not send the player to the quest screen.
+/// A quest that pays nothing has nothing to claim: it is claimed as it finishes.
 #[test]
 fn a_quest_that_pays_nothing_is_claimed_as_it_finishes() {
     let (assets, content) = with_mod("quests-free", &[("quests.ron", TEST_QUESTS)]);
     let mut client = join_content(content);
     client.pump_until(|c| !c.quests.is_empty());
-    client.chat.clear();
     client.ok("/skill mining 3");
     client.pump_until(|c| c.claimed("zz_test:walk"));
-    assert!(client.chat.iter().any(|(_, t)| t.contains("Quest done: Free Walk") && !t.contains("Claim")), "{:?}", client.chat);
     drop(client);
     std::fs::remove_dir_all(&assets).unwrap();
 }
