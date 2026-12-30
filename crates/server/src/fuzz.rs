@@ -670,3 +670,72 @@ fn what_a_player_is_told_is_what_is_so() {
     }
     assert!(checked > 0, "nobody had any land at the end");
 }
+
+/// Long walks over real land, as a player who holds forward and jumps at what stops them:
+/// where the server puts them back, and where they stand trapped (`cargo test --profile iter
+/// -p voxmar_server --lib long_walks -- --ignored --nocapture`; `VOXMAR_FUZZ` for more).
+#[test]
+#[ignore = "a measurement: minutes of world generation"]
+fn long_walks_over_the_land() {
+    use voxmar_engine::movement::{Body, Controls, advance};
+    let mut server = crate::test_server();
+    let (client, connection) = voxmar_protocol::local_pair();
+    let limits = server.config.limits.clone();
+    server.players.insert(1, crate::player::Player::new(1, connection, server.spawn, 3, server.tick, server.survival.max_health, &limits));
+    let content = server.content.fingerprint();
+    server.hello(1, "walker".into(), voxmar_protocol::PROTOCOL_VERSION, content, None);
+    let tuning = server.content.movement.clone();
+    let mut at = Instant::now();
+    let name = |server: &Server, p: IVec3| server.block(p).map_or("-".into(), |b| server.content.blocks.def(b).name.clone());
+    for walk in 0..times(6) {
+        let mut dice = Dice(mix(0x3a1c, walk), 0);
+        let angle = walk as f32 * 1.05;
+        let mut heading = Vec3::new(angle.cos(), 0.0, angle.sin());
+        let start = server.spawn;
+        let player = server.players.get_mut(&1).unwrap();
+        player.allow_flight = false;
+        player.teleport(start);
+        let mut body = Body { position: start, ..Body::default() };
+        let (mut back, mut longest, mut since, mut mark) = (0, (0, Vec3::ZERO), 0, start);
+        for tick in 0..12_000 {
+            server.receive_generated();
+            while server.generating.len() > 20 || server.land_missing_around(body.position) && !server.generating.is_empty() {
+                std::thread::sleep(Duration::from_millis(1));
+                server.receive_generated();
+            }
+            // Turned a little now and then, and well round after a while of no headway.
+            if dice.below(80) == 0 || tick - since > 100 && dice.below(20) == 0 {
+                let turn = (dice.below(200) as f32 / 100.0 - 1.0) * if tick - since > 100 { 2.6 } else { 0.5 };
+                heading = voxmar_engine::glam::Quat::from_rotation_y(turn) * heading;
+            }
+            let controls = Controls { wish: heading, forward: true, sprint: dice.below(3) > 0, jump: body.against_wall || body.in_water, descend: false };
+            let frames = 1 + dice.below(5);
+            let before = body.position;
+            for _ in 0..frames {
+                advance(&mut body, &Land(&server), &tuning, controls, 0.05 / frames as f32);
+            }
+            at += Duration::from_millis(50);
+            let teleports = server.players[&1].teleports;
+            server.handle_message(1, ClientMessage::Input(PlayerInput { position: body.position, yaw: 0.0, pitch: 0.0, flying: false, selected_slot: 0, teleport: teleports }), at);
+            server.tick();
+            let player = server.players.get_mut(&1).unwrap();
+            player.health.heal(u8::MAX);
+            if player.teleports != teleports {
+                back += 1;
+                println!("walk {walk} tick {tick}: put back from {} (was {before}) to {}, at {}", body.position, server.players[&1].position, name(&server, before.floor().as_ivec3()));
+                body = Body { position: server.players[&1].position, ..Body::default() };
+            }
+            if body.position.distance(mark) > 6.0 {
+                (mark, since) = (body.position, tick);
+            } else if tick - since > longest.0 {
+                longest = (tick - since, body.position);
+            }
+            while let Ok(Some(_)) = client.try_recv() {}
+        }
+        let feet = longest.1.floor().as_ivec3();
+        println!(
+            "walk {walk}: {:.0} blocks off after ten minutes, put back {back} times, longest within six blocks {} s at {} ({} on {})",
+            body.position.distance(start), longest.0 / 20, longest.1, name(&server, feet), name(&server, feet - IVec3::Y)
+        );
+    }
+}
