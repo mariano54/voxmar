@@ -5,6 +5,7 @@
 
 #import bevy_pbr::mesh_view_bindings::{view, globals}
 #import voxmar::lighting::{shade_normal, apply_fog}
+#import voxmar::view_model::view_clip
 
 struct Item {
     // centre before bobbing, and seconds into its turning and bobbing at time 0; for the
@@ -40,9 +41,6 @@ const FLAG_HELD: u32 = 1u << 10u;
 // An item held still in the world, turned by the rotation vector in its offset (see
 // `ItemModel::posed` in items.rs): one in another player's hand.
 const FLAG_POSED: u32 = 1u << 11u;
-// Where its depth is held: just inside the near plane (reverse depth, 1 at the near plane),
-// so no wall or block the eye stands against can hide or cut it.
-const HELD_DEPTH: f32 = 0.9;
 // Turn per second, in radians (Minecraft's one radian a second), and the bob: a tenth of
 // a block up and down at two radians a second.
 const SPIN: f32 = 1.0;
@@ -170,7 +168,8 @@ fn vertex(@builtin(vertex_index) vertex_index: u32, @builtin(instance_index) ins
     out.world_position = pose.center + (pose.rotation * model) * item.size;
     out.clip_position = view.clip_from_world * vec4(out.world_position, 1.0);
     if (item.flags & FLAG_HELD) != 0u {
-        out.clip_position.z = out.clip_position.w * HELD_DEPTH;
+        // As the hand that holds it is (`view_model.wgsl`).
+        out.clip_position = view_clip((view.view_from_world * vec4(out.world_position, 1.0)).xyz);
     }
     out.local = local;
     out.instance = instance_index;
@@ -198,6 +197,36 @@ fn ambient_shade(n: vec3<f32>) -> f32 {
 
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
+}
+
+// An icon is ringed in near black to read on a slot; given thickness and held, that ring is a
+// heavy border. So a dark texel at the outline takes a deep shade of what it borders instead.
+fn unringed(texel: vec4<f32>, at: vec2<i32>, layer: i32, n: i32) -> vec3<f32> {
+    let brightest = max(texel.r, max(texel.g, texel.b));
+    if brightest > 0.09 {
+        return texel.rgb;
+    }
+    let step = max(n / 16, 1);
+    var beside = vec4(0.0);
+    var open = false;
+    for (var k = 0; k < 8; k++) {
+        let way = array<vec2<i32>, 8>(vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1), vec2(1, 1), vec2(-1, 1), vec2(1, -1), vec2(-1, -1))[k];
+        let p = at + way * step;
+        if any(p < vec2(0)) || any(p >= vec2(n)) {
+            open = open || k < 4;
+            continue;
+        }
+        let near = textureLoad(block_textures, p, layer, 0);
+        if near.a < 0.5 {
+            open = open || k < 4;
+        } else if max(near.r, max(near.g, near.b)) > 0.09 {
+            beside += vec4(near.rgb, 1.0);
+        }
+    }
+    if !open || beside.w == 0.0 {
+        return texel.rgb;
+    }
+    return beside.rgb / beside.w * 0.42;
 }
 
 struct Hit {
@@ -295,6 +324,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             discard;
         }
         texel = textureLoad(block_textures, hit.texel, layer, 0);
+        texel = vec4(unringed(texel, hit.texel, layer, n), texel.a);
         normal = hit.normal;
         tinted = (item.flags & (1u << 4u)) != 0u;
         overlay_uv = (vec2<f32>(hit.texel) + 0.5) / f32(n);
@@ -317,6 +347,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let block = f32((item.flags >> 24u) & 15u) / 15.0;
     // Sprites (plants) are lit as thin and translucent, as the plants they came from are.
     // Hard-edged shadows: an item is too small to show a penumbra.
-    let lit = shade_normal(albedo, in.world_position, world_normal, ambient_shade(world_normal), sky, block, 1.0, sprite, false);
+    var lit = shade_normal(albedo, in.world_position, world_normal, ambient_shade(world_normal), sky, block, 1.0, sprite, false);
+    if (item.flags & FLAG_HELD) != 0u {
+        // Never a black shape in the darkest cave (as `models.wgsl`'s).
+        lit += albedo * 0.028;
+    }
     return vec4(apply_fog(lit, in.world_position), 1.0);
 }

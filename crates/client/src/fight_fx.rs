@@ -43,6 +43,7 @@ use crate::fight::Fighting;
 use crate::menu::Screen;
 use crate::player::LocalPlayer;
 use crate::render::particles::{Look, Motion, Particle, Particles};
+use crate::render::marks::{Cut, Mark, Marks};
 use crate::session::Launch;
 use crate::settings::Settings;
 use crate::mix::{Category, Voice};
@@ -265,7 +266,12 @@ impl HitStop {
 #[derive(Resource, Default, Debug, Clone)]
 pub struct HandKick {
     kicks: Vec<(f32, f32, f32)>,
+    /// When what is held last flashed (a perfect block).
+    flashed: Option<f32>,
 }
+
+/// Seconds what is held takes to fade from a perfect block's flash.
+const FLASH: f32 = 0.22;
 
 impl HandKick {
     /// Where the hand is knocked to now, in the hand's own blocks (right, up, forward): back
@@ -274,6 +280,11 @@ impl HandKick {
         // Knocked back at once, the frame the blow lands, and easing back.
         let back: f32 = self.kicks.iter().map(|&(at, by, seconds)| if (0.0..seconds).contains(&(now - at)) { by * (1.0 - (now - at) / seconds).powi(2) } else { 0.0 }).sum();
         Vec3::new(0.0, -back * 0.3, -back)
+    }
+
+    /// How brightly what is held is lit up by itself now, 0 to 1.
+    pub fn flash(&self, now: f32) -> f32 {
+        self.flashed.map_or(0.0, |at| (1.0 - (now - at) / FLASH).clamp(0.0, 1.0).powi(2))
     }
 
     fn add(&mut self, now: f32, by: f32, seconds: f32) {
@@ -296,6 +307,8 @@ enum Kick {
     Dip { at: f32, degrees: f32, seconds: f32 },
     /// The view tips (rolls) by degrees, positive to the right.
     Tip { at: f32, degrees: f32, seconds: f32 },
+    /// The view is carried along with a blow: yaw, pitch and roll in degrees.
+    Push { at: f32, degrees: Vec3, seconds: f32 },
     /// The view shakes by degrees.
     Shake { at: f32, degrees: f32, seconds: f32 },
 }
@@ -308,6 +321,7 @@ impl CameraKick {
             match *kick {
                 Kick::Dip { at, degrees, seconds } => turn.y -= degrees.to_radians() * flinch_weight(now - at, seconds),
                 Kick::Tip { at, degrees, seconds } => turn.z -= degrees.to_radians() * flinch_weight(now - at, seconds),
+                Kick::Push { at, degrees, seconds } => turn += degrees * (std::f32::consts::PI / 180.0) * flinch_weight(now - at, seconds),
                 Kick::Shake { at, degrees, seconds } => {
                     let t = now - at;
                     if (0.0..seconds).contains(&t) {
@@ -323,10 +337,10 @@ impl CameraKick {
 
     fn add(&mut self, kick: Kick) {
         let now = match kick {
-            Kick::Dip { at, .. } | Kick::Tip { at, .. } | Kick::Shake { at, .. } => at,
+            Kick::Dip { at, .. } | Kick::Tip { at, .. } | Kick::Push { at, .. } | Kick::Shake { at, .. } => at,
         };
         self.kicks.retain(|k| match *k {
-            Kick::Dip { at, seconds, .. } | Kick::Tip { at, seconds, .. } | Kick::Shake { at, seconds, .. } => now - at < seconds,
+            Kick::Dip { at, seconds, .. } | Kick::Tip { at, seconds, .. } | Kick::Push { at, seconds, .. } | Kick::Shake { at, seconds, .. } => now - at < seconds,
         });
         self.kicks.push(kick);
     }
@@ -684,10 +698,11 @@ fn react(
     mut creatures: ResMut<Creatures>,
     mut particles: ResMut<Particles>,
     (mut seen, mut stop, mut hand, mut kick, mut heard, mut queued): (ResMut<Seen>, ResMut<HitStop>, ResMut<HandKick>, ResMut<CameraKick>, ResMut<Heard>, ResMut<Queued>),
-    mut shots: ResMut<shot::Shots>,
+    (mut shots, mut marks, held_motion, camera): (ResMut<shot::Shots>, ResMut<Marks>, Res<crate::held::Motion>, Query<&Transform, With<Camera3d>>),
 ) {
     let Some(look) = look else { return };
     let now = time.elapsed_secs();
+    let axes = camera.single().map_or(player.rotation(), |camera| camera.rotation);
     let mut say = |name: &str, gain: f32, pitch: f32, heard: &mut Heard| {
         if let Some(name) = resolve(&look, name) {
             *heard.asked.entry(name.to_owned()).or_default() += 1;
@@ -790,14 +805,38 @@ fn react(
             kick.add(Kick::Dip { at: now, degrees: punch, seconds: look.camera.punch_seconds });
             heard.kicks += 1;
         }
-        // Sparks where it was struck, on the side toward the eye, and tufts of its coat.
+        // The view goes along with the blow, a little, and in with one straight ahead.
+        let way = if weapon.style.is_melee() { held_motion.way() } else { Vec2::ZERO };
+        if shake && weapon.style.is_melee() {
+            let by = look.camera.push * kind.stop.max(1.0) * if killed { 1.4 } else { 1.0 };
+            let degrees = if way == Vec2::ZERO { Vec3::new(0.0, by * 0.6, 0.0) } else { Vec3::new(-way.x, way.y, -way.x * 0.7) * by };
+            kick.add(Kick::Push { at: now, degrees, seconds: look.camera.punch_seconds });
+        }
+        // Sparks where it was struck, on the side toward the eye, thrown the way the blow
+        // went, and tufts of its coat.
         let Some(((_, feet, _), def)) = body.zip(def) else { continue };
         let middle = feet + Vec3::Y * height * 0.55;
         let toward = (eye - middle).normalize_or(Vec3::Y);
         let at = middle + toward * (def.body.size.0 * 0.5).min(height * 0.6);
         let coat = def.body.colours.first().copied().unwrap_or([180, 160, 140]);
         let seed = (id as u64) << 20 ^ (now * 1000.0) as u64;
-        burst(&mut particles, &look.hit.sparks, kind.sparks * amount, at, toward, coat, light_at(at), true, seed);
+        let across = axes * way.extend(0.0);
+        let mark = look.hit.mark;
+        let big = matches!(blow, Blow::Flourish | Blow::Counter) || killed;
+        marks.0.push(Mark {
+            at: at + toward * 0.12,
+            angle: if way == Vec2::ZERO { 0.35 + (id as f32 * 1.7 + now * 9.0).sin() * 0.3 } else { way.y.atan2(way.x) },
+            size: (height * mark.size).clamp(mark.least, mark.most) * if big { mark.big } else { 1.0 },
+            cut: match weapon.style {
+                Style::Slash => Cut::Slash,
+                Style::Crush => Cut::Ring,
+                _ => Cut::Star,
+            },
+            colour: Vec3::from(if big { mark.strong } else { mark.colour }),
+            born: now,
+            life: mark.life * if big { 1.35 } else { 1.0 },
+        });
+        burst(&mut particles, &look.hit.sparks, kind.sparks * amount, at, (toward + across * 1.6).normalize_or(toward), coat, light_at(at), true, seed);
         let chips = if shell { def.body.colours.get(1).copied().unwrap_or(coat) } else { coat };
         burst(&mut particles, &look.hit.tufts, kind.sparks.min(1.5) * amount, at, toward, chips, light_at(at), false, seed ^ 0x5bd1);
         heard.bursts += 1;
@@ -830,6 +869,7 @@ fn react(
                     heard.kicks += 1;
                 }
                 if defended == Defended::Perfect {
+                    hand.flashed = Some(now);
                     let look_dir = player.look_direction().normalize_or(Vec3::NEG_Z);
                     let at = eye + look_dir * 0.7 + Vec3::Y * -0.1;
                     burst(&mut particles, &camera.perfect_sparks, amount, at, look_dir, [255, 236, 170], light_at(at), true, now.to_bits() as u64);

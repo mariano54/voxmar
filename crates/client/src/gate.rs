@@ -14309,12 +14309,8 @@ fn judge_swing(world: &mut World, gate: &mut Gate, answered: bool) {
         let level = |skill| launch.content.skills.level(player.skills.xp(skill));
         (combat.timing(&combat.wielded(held, level)).windup, held)
     };
-    // The hand is drawn as one model holding something, and as the empty hand's pieces
-    // holding nothing.
-    let models = match held {
-        Some(_) => 1,
-        None => world.resource::<crate::held::Handled>().0.as_ref().and_then(|h| h.bare.as_ref()).map_or(0, |bare| bare.pieces.len()),
-    };
+    // A hand and its arm holding something, and both hands and arms holding nothing.
+    let models = if held.is_some() { 3 } else { 4 };
     let peak = watch.frames.iter().copied().max_by(|a, b| a.2.total_cmp(&b.2));
     let result = match peak {
         _ if watch.stage == 0 => Err(format!("{quarry} was never in reach and aimed at for the watched swing")),
@@ -17862,7 +17858,10 @@ fn others(world: &mut World, gate: &mut Gate) {
             let shoulder = look.parts().iter().find(|p| p.role == voxmar_engine::creature::Role::Arm && p.pivot.x > 0.0).map(|p| p.pivot).unwrap_or_default();
             let shoulder = read.position + Quat::from_rotation_y(read.yaw) * shoulder;
             let reach = Vec3::new(look.hand.at.0, look.hand.at.1, look.hand.at.2).length() + 0.05;
-            let drawn = world.resource::<crate::render::items::ItemModels>().0.iter().any(|m| m.posed.is_some() && read.held_at.is_some_and(|h| m.center.distance(h) < 1e-3));
+            // As its icon, or as its own model.
+            let near = |at: Vec3| read.held_at.is_some_and(|h| at.distance(h) < 1e-3);
+            let drawn = world.resource::<crate::render::items::ItemModels>().0.iter().any(|m| m.posed.is_some() && near(m.center))
+                || world.resource::<crate::render::models::ModelInstances>().0.iter().any(|m| matches!(m.place, crate::render::models::Place::World(at) if near(at.translation.into())));
             let carried = look.carry.to_radians();
             // Where the head's joint as drawn faces (its front is -z), to tilt the way told.
             let face = world.resource::<Figures>().head_joint(OTHER).and_then(|joint| world.get::<Transform>(joint)).map(|t| t.rotation * Vec3::NEG_Z);

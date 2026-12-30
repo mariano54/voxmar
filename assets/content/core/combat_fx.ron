@@ -14,7 +14,7 @@
     // `squash` (its own position never moves: there is no knockback). Sparks burst where it
     // was struck, and tufts of its own coat fly. A shelled creature's chips are its shell's.
     hit: (
-        stop: 0.045, stop_per_share: 0.12, stop_most: 0.11, shake: 0.035,
+        stop: 0.05, stop_per_share: 0.12, stop_most: 0.12, shake: 0.035,
         white: 0.08, red: 0.26,
         flinch: 0.22, recoil: 0.2, tilt: 16.0, squash: 0.14,
         // Sized by the creature and the blow (`Weigh`): a wolf or a boar (half a cubic
@@ -23,6 +23,11 @@
         weigh: (mass: 0.5, light: 1.8, heavy: 0.4, glancing: 0.7, telling: 1.5),
         sparks: (count: 5, speed: 4.5, life: 0.22, size: 0.07, color: Some((255, 244, 214))),
         tufts: (count: 5, speed: 2.6, life: 0.55, size: 0.07),
+        // The mark left in the air for `life` seconds: a slash's cut along the way the blade
+        // went, a stab's star, a blunt blow's ring, `size` of the creature's height to its
+        // end (from `least` to `most` blocks). Colours are light, past 1 glowing; a flourish,
+        // counter or killing blow has its own (`strong`) and is `big` times as large.
+        mark: (life: 0.13, size: 0.62, least: 0.42, most: 1.1, colour: (1.6, 1.5, 1.3), strong: (3.0, 1.9, 0.6), big: 1.35),
     ),
     // Each kind of blow scales the hit: its freeze, its sparks, and how far the camera
     // dips with it (`punch`, degrees). On the beat a blow is crisper; a flourish and a
@@ -95,6 +100,8 @@
         vignette: (176, 18, 12), vignette_alpha: 0.42, vignette_seconds: 0.55,
         block_shake: 0.7, block_jolt: 0.07, recoil: 0.05,
         punch_seconds: 0.22,
+        // Degrees the view is carried along with a melee blow that lands.
+        push: 0.55,
         perfect_sparks: (count: 12, speed: 3.2, life: 0.28, size: 0.035, color: Some((255, 236, 170))),
         // The view leans into a dodge, the way the player goes (degrees, seconds).
         dodge_lean: 3.0, dodge_seconds: 0.3,

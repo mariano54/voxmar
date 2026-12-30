@@ -101,6 +101,11 @@ impl Shots {
         self.drawn.push((when, class.to_owned(), at, reach, swing));
     }
 
+    /// When the shot being drawn lets go (app seconds), while one is.
+    pub fn letting_go(&self) -> Option<f32> {
+        self.drawn.last().map(|drawn| drawn.0)
+    }
+
     /// The shots drawn that let go by `now`, the player having cancelled `cancels` swings
     /// ever: a swing cancelled since (even as it lets go) takes its shot back first.
     fn due(&mut self, now: f32, cancels: u32) -> Vec<(f32, String, Option<u32>, f32, u64)> {

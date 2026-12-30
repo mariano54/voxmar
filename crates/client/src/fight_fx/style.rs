@@ -51,6 +51,22 @@ pub struct HitLook {
     pub weigh: Weigh,
     pub sparks: Burst,
     pub tufts: Burst,
+    pub mark: MarkStyle,
+}
+
+/// The mark a blow leaves where it lands (`render::marks`): how long it shows, how big
+/// beside its creature's height (and at the least and most, blocks), its colour (linear,
+/// past 1 glowing), and a flourish's, counter's or killing blow's own, so many times bigger.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarkStyle {
+    pub life: f32,
+    pub size: f32,
+    pub least: f32,
+    pub most: f32,
+    pub colour: (f32, f32, f32),
+    pub strong: (f32, f32, f32),
+    pub big: f32,
 }
 
 /// How a flinch is sized: a creature `mass` cubic blocks big (its width squared by its
@@ -242,6 +258,8 @@ pub struct CameraLook {
     pub block_jolt: f32,
     pub recoil: f32,
     pub punch_seconds: f32,
+    /// Degrees the view is carried along with a blow that lands.
+    pub push: f32,
     pub perfect_sparks: Burst,
     /// Degrees the view leans into a dodge, and the seconds it takes.
     pub dodge_lean: f32,
@@ -440,6 +458,7 @@ impl FightLook {
             ("camera.block_jolt", camera.block_jolt),
             ("camera.recoil", camera.recoil),
             ("camera.punch_seconds", camera.punch_seconds),
+            ("camera.push", camera.push),
             ("camera.dodge_lean", camera.dodge_lean),
             ("camera.dodge_seconds", camera.dodge_seconds),
         ];
@@ -462,6 +481,10 @@ impl FightLook {
                 "{FILE}: hit.weigh has a mass above 0, heavy 0.1 to 1, light 1 to 4, glancing 0.1 to 1 and telling 1 to 3 (mass {}, heavy {}, light {}, glancing {}, telling {})",
                 weigh.mass, weigh.heavy, weigh.light, weigh.glancing, weigh.telling
             ));
+        }
+        let mark = hit.mark;
+        if !(0.02..=1.0).contains(&mark.life) || !(0.0..=4.0).contains(&mark.size) || !(0.05..=mark.most).contains(&mark.least) || mark.most > 6.0 || !(0.5..=3.0).contains(&mark.big) {
+            return Err(format!("{FILE}: hit.mark shows 0.02 to 1 s, 0 to 4 of a creature's height, 0.05 to 6 blocks at least and most, and is 0.5 to 3 times as big for a strong blow"));
         }
         if hit.stop_most > 0.25 || death.stop > 0.25 {
             return Err(format!("{FILE}: a freeze longer than 0.25 s reads as a stall (hit.stop_most {}, death.stop {})", hit.stop_most, death.stop));

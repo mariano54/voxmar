@@ -42,6 +42,8 @@ pub mod gpu_clock;
 pub mod in_flight;
 pub mod items;
 pub mod lod;
+pub mod marks;
+pub mod models;
 pub mod night;
 pub mod night_light;
 pub mod pack;
@@ -53,6 +55,7 @@ mod shader_check;
 pub mod precipitation;
 pub mod resolve;
 pub mod terrain;
+pub mod trails;
 pub mod volumetric;
 pub mod warm;
 pub mod water;
@@ -72,6 +75,7 @@ impl Plugin for RenderPlugin {
     fn build(&self, app: &mut App) {
         load_shader_library!(app, "lighting.wgsl");
         load_shader_library!(app, "wind.wgsl");
+        load_shader_library!(app, "view_model.wgsl");
         embedded_asset!(app, "voxel.wgsl");
         embedded_asset!(app, "lod.wgsl");
         embedded_asset!(app, "grass.wgsl");
@@ -95,7 +99,7 @@ impl Plugin for RenderPlugin {
             cloud_map::CloudMapPlugin,
             bolts::BoltPlugin,
         ))
-            .add_plugins((warm::WarmPlugin, resolve::ResolvePlugin, frame_timing::FrameTimingPlugin, gpu_clock::GpuClockPlugin, exposure::ExposurePlugin))
+            .add_plugins((models::ModelPlugin, trails::TrailPlugin, marks::MarkPlugin, warm::WarmPlugin, resolve::ResolvePlugin, frame_timing::FrameTimingPlugin, gpu_clock::GpuClockPlugin, exposure::ExposurePlugin))
             .insert_resource(DirectionalLightShadowMap { size: ShadowQuality::default().map_size() })
             .init_resource::<DayCycle>()
             .init_resource::<SceneLight>()
