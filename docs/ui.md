@@ -53,9 +53,11 @@ A pack redraws a piece by its texture's name; it keeps the size and slicing in `
 - Type has two sizes: `BODY` for reading and `LARGE` for a title or the one number that
   matters. Headings are told apart by colour, not by more sizes.
 - An item is 16 texels in a slot of 20; small icons beside words are 8 or 9.
-- The interface is laid out for a view of 1280×720 and always drawn at a scale that puts a
-  whole number of the screen's pixels in each texel (`ui::sharp_scale`): between those, some
-  stems and edges would come out a pixel fatter than others.
+- Every screen fits a view of 1280×720 whole. Left on Auto, the interface grows with the window
+  so the HUD takes about the same share of any screen (`ui::auto_scale`), and at any setting it
+  is drawn at a scale that puts a whole number of the screen's pixels in each texel
+  (`ui::sharp_scale`): between those, some stems and edges would come out a pixel fatter than
+  others.
 
 ## Colours, by what they mean
 
@@ -85,6 +87,7 @@ not laid out moved).
 
 - A screen rises 16 pixels into place in 0.16 s and falls away in 0.09 s; one screen in place
   of another swaps under the same scrim. The bar of keys drops from its edge.
+- A tooltip stands against its slot on the side that covers least of the windows.
 - An icon swells when its stack grows; a tooltip pops; a note slides in from its side.
 - A level gained is the one grand moment: rays, a nameplate, motes and a jingle
   (`celebrations.ron`).
@@ -93,8 +96,8 @@ not laid out moved).
 
 ## The HUD
 
-Calm: health and the hotbar at the foot, the crosshair, the quests followed at the right with
-no box round them. Loud when it matters: experience and what came into the pack slide in and
+Calm: health and the hotbar at the foot, the crosshair, the quests followed at the right, the
+first in full and the rest a line each, receding while nothing in them changes. Loud when it matters: experience and what came into the pack slide in and
 fade; a blow shows an arc toward who struck it and reddens the edges of the view; under a
 third of health the heart beats and the edges pulse with it. Buffs are icons only; tips are
 rare.
@@ -111,6 +114,7 @@ while a screen shows it.
 
 `cargo test -p voxmar_client` covers the scale, the motion, opening and closing, the feed and
 the portraits. The gate opens every screen in every language and fails on a text that does not
-fit. To look at one screen: `--capture OUT.png` with `--inventory`, `--character`, `--journal
+fit. To see how a screen moves, `--clip SECONDS --clip-open SCREEN`. To look at one screen:
+`--capture OUT.png` with `--inventory`, `--character`, `--journal
 PAGE/ENTRY`, `--quests NAME`, `--recipes ITEM`, `--menu --tab NAME`, or `--screen
 title|worlds|create|join|settings`.

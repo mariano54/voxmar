@@ -21,7 +21,7 @@
 //! predicted here at once. Closing the screen puts a held stack back.
 
 use bevy::prelude::*;
-use bevy::ui::RelativeCursorPosition;
+use bevy::ui::{RelativeCursorPosition, UiGlobalTransform};
 use bevy::window::PrimaryWindow;
 use voxmar_engine::action::ActionTarget;
 use voxmar_engine::block::{BlockDef, Rarity};
@@ -1484,35 +1484,29 @@ fn tooltip(
     locale: Res<Locale>,
     (keys, scale, catalogue): (Res<ButtonInput<KeyCode>>, Res<UiScale>, Res<super::creative::Catalogue>),
     mut japanese: Local<Option<Locale>>,
-    (viewer, forced, places, viewer_items, (texts, parents, cameras)): (
+    (viewer, forced, places, viewer_items, cells, (cards, cameras)): (
         Res<super::recipes::RecipeViewer>,
         Option<Res<HoverSlot>>,
-        Query<(&InventorySlot, &ComputedNode, &bevy::ui::UiGlobalTransform)>,
+        Query<(&InventorySlot, &ComputedNode, &UiGlobalTransform)>,
         Query<(&super::recipes::ViewerItem, &RelativeCursorPosition, &InheritedVisibility)>,
-        (
-            Query<(Entity, &ComputedNode, &bevy::ui::UiGlobalTransform, &InheritedVisibility), (With<Text>, Without<Tooltip>)>,
-            Query<&ChildOf>,
-            Query<&Camera, With<Camera3d>>,
-        ),
+        Query<(&RelativeCursorPosition, &InheritedVisibility, &ComputedNode, &UiGlobalTransform), Or<(With<InventorySlot>, With<super::recipes::ViewerItem>, With<super::creative::Cell>)>>,
+        (Query<(&InheritedVisibility, &ComputedNode, &UiGlobalTransform), With<InventoryCard>>, Query<&Camera, With<Camera3d>>),
     ),
 ) {
     let Ok((entity, mut node, mut visibility, computed, mut rim)) = tip.single_mut() else { return };
-    // Where a tip would rather not go: over the words of the screen under it (its own
-    // aside), on the view the interface is laid out on.
-    let pinned = forced.as_ref().map(|f| f.0);
-    let words: Vec<Rect> = if ui.inventory_open || ui.recipes_open || ui.quests_open || pinned.is_some() {
-        texts
-            .iter()
-            .filter(|(text, node, _, visible)| visible.get() && node.size().min_element() > 0.0 && parents.get(*text).ok().is_none_or(|p| p.parent() != entity))
-            .map(|(_, node, transform, _)| {
-                let scale = node.inverse_scale_factor();
-                Rect::from_center_size(transform.translation * scale, node.size() * scale)
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    // What it is about: the cell under the pointer (or the one a screenshot names), else the
+    // pointer itself; and the windows it would rather not lie over.
+    let at = |node: &ComputedNode, place: &UiGlobalTransform| Rect::from_center_size(place.translation * node.inverse_scale_factor(), node.size() * node.inverse_scale_factor());
+    let pointer = window.single().ok().and_then(Window::cursor_position).map(|p| Rect::from_corners(p / scale.0, p / scale.0 + 10.0 * PX));
+    let named = forced.as_ref().and_then(|f| places.iter().find(|(slot, ..)| slot.0 == f.0)).map(|(_, node, place)| at(node, place));
+    let about = cells.iter().find(|(cursor, visible, ..)| visible.get() && cursor.cursor_over()).map(|(_, _, node, place)| at(node, place)).or(named).or(pointer);
+    let windows: Vec<Rect> = cards.iter().filter(|(visible, ..)| visible.get()).map(|(_, node, place)| at(node, place)).collect();
     let view = crate::ui::view_size(&window, &cameras).map(|view| view / scale.0);
+    let place = |node: &mut Node, computed: &ComputedNode| {
+        let (Some(about), Some(view)) = (about, view) else { return };
+        let spot = beside(about, computed.size() * computed.inverse_scale_factor(), &windows, view);
+        (node.left, node.top) = (Val::Px(spot.x), Val::Px(spot.y));
+    };
     let browsing = ui.recipes_open || ui.quests_open;
     let pointed = hovered(&slots).or(forced.as_ref().map(|f| f.0)).filter(|_| !browsing && ui.inventory_open && player.inventory.cursor.is_none() && gesture.drag.is_none());
     // An empty worn slot says what goes in it.
@@ -1536,7 +1530,7 @@ fn tooltip(
             lines.spawn((text(&font.0, locale.get("item.slot.empty").to_owned(), BODY, MUTED), tip_line()));
         });
         visibility.set_if_neq(Visibility::Inherited);
-        place_tip(&mut node, computed, window.single().ok(), scale.0, pinned, &places, &words, view);
+        place(&mut node, computed);
         return;
     };
     // Shift shows how the name reads: in Japanese, the kana over the name; in another
@@ -1608,90 +1602,29 @@ fn tooltip(
         commands.entity(entity).insert(Arrive::pop());
     }
     visibility.set_if_neq(Visibility::Inherited);
-    place_tip(&mut node, computed, window.single().ok(), scale.0, pinned, &places, &words, view);
+    place(&mut node, computed);
 }
 
-/// Puts the tooltip up and to the right of the pointer, kept on screen, or as near there as
-/// it covers none of `words` (the screen's texts under it, the catalogue's search line by
-/// the hotbar) within a tip's size; without a pointer, beside the slot a screenshot names,
-/// at the nearest place that covers none of them within the `view`. The pointer is in the window's
-/// points, the interface laid out at its own scale.
-#[allow(clippy::too_many_arguments)]
-fn place_tip(
-    node: &mut Node,
-    computed: &ComputedNode,
-    window: Option<&Window>,
-    scale: f32,
-    forced: Option<usize>,
-    places: &Query<(&InventorySlot, &ComputedNode, &bevy::ui::UiGlobalTransform)>,
-    words: &[Rect],
-    view: Option<Vec2>,
-) {
-    let size = computed.size() * computed.inverse_scale_factor();
-    if let Some(window) = window
-        && let Some(at) = window.cursor_position()
-    {
-        let (at, width) = (at / scale, window.width() / scale);
-        // The slot under the pointer, if it is one: what the tip names, kept in sight.
-        let hovered = places.iter().map(|(_, cell, place)| Rect::from_center_size(place.translation * cell.inverse_scale_factor(), cell.size() * cell.inverse_scale_factor())).find(|r| r.contains(at));
-        let spot = pointer_spot(at, size, width, view, words, hovered);
-        node.left = Val::Px(spot.x);
-        node.top = Val::Px(spot.y);
-    } else if let Some(slot) = forced
-        && let Some((_, cell, place)) = places.iter().find(|(s, ..)| s.0 == slot)
-    {
-        let at = (place.translation + cell.size() / 2.0) * cell.inverse_scale_factor();
-        let first = Vec2::new(at.x + 2.0 * PX, (at.y - size.y - cell.size().y * cell.inverse_scale_factor()).max(2.0 * PX));
-        let spot = view.and_then(|view| clear_spot(first, size, view, words, None)).unwrap_or(first);
-        node.left = Val::Px(spot.x);
-        node.top = Val::Px(spot.y);
-    }
-}
-
-/// Where a tip of `size` goes for the pointer at `at` in a window `width` across: up and to
-/// the right of it, or the nearest place within a tip's size of that which covers none of
-/// `words`, the pointer or the `hovered` slot; else where it first would. Near the pointer
-/// or not at all: a tip far from what it names is worse than one over a word.
-fn pointer_spot(at: Vec2, size: Vec2, width: f32, view: Option<Vec2>, words: &[Rect], hovered: Option<Rect>) -> Vec2 {
-    let first = Vec2::new((at.x + 6.0 * PX).min(width - size.x - 2.0 * PX), (at.y - size.y - 2.0 * PX).max(2.0 * PX));
-    // The pointer's arrow reaches down and to the right of its point.
-    let pointer = Rect::from_corners(at - 2.0 * PX, at + 10.0 * PX);
-    let avoid: Vec<Rect> = words.iter().copied().chain([pointer]).chain(hovered).collect();
-    view.and_then(|view| clear_spot(first, size, view, &avoid, Some(size.max_element()))).unwrap_or(first)
-}
-
-/// The top left nearest `first` where a tip of `size` lies wholly within the `view` and
-/// over none of `words`, on a grid of `TIP_STEP`, and no further from `first` than
-/// `within` if given (only that far is looked over); none where nowhere is clear.
-fn clear_spot(first: Vec2, size: Vec2, view: Vec2, words: &[Rect], within: Option<f32>) -> Option<Vec2> {
-    let (mut low, mut high) = (Vec2::splat(2.0 * PX), view - size - 2.0 * PX);
-    if high.cmplt(low).any() {
-        return None;
-    }
-    let near = |at: Vec2| within.is_none_or(|r| at.distance(first) <= r);
-    if let Some(r) = within {
-        (low, high) = ((first - r).max(low), (first + r).min(high));
-        if high.cmplt(low).any() {
-            return Some(first.clamp(Vec2::splat(2.0 * PX), view - size - 2.0 * PX)).filter(|&at| near(at) && words.iter().all(|w| Rect::from_corners(at, at + size).intersect(*w).is_empty()));
-        }
-    }
-    let clear = |at: Vec2| {
-        let tip = Rect::from_corners(at, at + size);
-        words.iter().all(|word| {
-            let both = tip.intersect(*word);
-            both.width() <= 0.0 || both.height() <= 0.0
-        })
+/// Where a tip of `size` goes to tell of what stands at `about`: against one of its sides,
+/// whole within the `view`, and over as little of the `windows` as it can, so what the
+/// player compares it with stays in sight. With no room beside it, wherever it fits.
+fn beside(about: Rect, size: Vec2, windows: &[Rect], view: Vec2) -> Vec2 {
+    let (margin, gap) = (2.0 * PX, 3.0 * PX);
+    let most = (view - size - margin).max(Vec2::splat(margin));
+    let level = about.min.clamp(Vec2::splat(margin), most);
+    let sides = [
+        Vec2::new(about.max.x + gap, level.y),
+        Vec2::new(about.min.x - gap - size.x, level.y),
+        Vec2::new(level.x, about.max.y + gap),
+        Vec2::new(level.x, about.min.y - gap - size.y),
+    ];
+    let covered = |spot: &Vec2| -> f32 {
+        let tip = Rect::from_corners(*spot, *spot + size);
+        windows.iter().map(|window| tip.intersect(*window)).map(|both| both.width().max(0.0) * both.height().max(0.0)).sum()
     };
-    let steps = ((high - low) / TIP_STEP).floor().as_uvec2();
-    (0..=steps.x)
-        .flat_map(|i| (0..=steps.y).map(move |j| low + Vec2::new(i as f32, j as f32) * TIP_STEP))
-        .chain(std::iter::once(first.clamp(low, high)))
-        .filter(|&at| near(at) && clear(at))
-        .min_by(|a, b| a.distance_squared(first).total_cmp(&b.distance_squared(first)))
+    let fits = |spot: &Vec2| spot.cmpge(Vec2::splat(margin)).all() && spot.cmple(most).all();
+    sides.into_iter().filter(fits).min_by(|a, b| covered(a).total_cmp(&covered(b))).unwrap_or(level)
 }
-
-/// How finely a pinned tip looks for a clear place, in interface pixels.
-const TIP_STEP: f32 = 4.0 * PX;
 
 #[cfg(test)]
 mod tests {
@@ -1699,49 +1632,26 @@ mod tests {
 
     use super::*;
 
-    /// A pinned tip goes where it first would when nothing is under it; over words, to the
-    /// nearest place that covers none (a tool's tip by the catalogue ran into its search
-    /// line, then, flipped, into the pack's counts and the Craft label); within the view;
-    /// nowhere where every place covers some.
+    /// A tip lies against what it tells of, over as little of the windows as it can: under a
+    /// slot on the window's last row, left of one down its left side, never off the view.
     #[test]
-    fn a_pinned_tip_lies_over_no_words() {
-        let (view, size) = (Vec2::new(1706.0, 960.0), Vec2::new(360.0, 300.0));
-        let first = Vec2::new(1017.0, 300.0);
-        assert_eq!(clear_spot(first, size, view, &[], None), Some(first));
-        let words = [Rect::new(1300.0, 40.0, 1600.0, 60.0), Rect::new(600.0, 200.0, 1000.0, 700.0), Rect::new(1100.0, 400.0, 1200.0, 420.0)];
-        let spot = clear_spot(first, size, view, &words, None).expect("somewhere clear");
-        let tip = Rect::from_corners(spot, spot + size);
-        assert!(words.iter().all(|w| tip.intersect(*w).is_empty()), "{tip:?} covers a word");
-        assert!(tip.min.cmpge(Vec2::splat(2.0 * PX)).all() && tip.max.cmple(view - 2.0 * PX).all(), "{tip:?} off the view");
-        assert!(spot.distance(first) < 200.0, "{spot} is not near {first}");
-        assert_eq!(clear_spot(first, size, view, &[Rect::new(0.0, 0.0, 1706.0, 960.0)], None), None);
-        assert_eq!(clear_spot(first, Vec2::new(2000.0, 10.0), view, &[], None), None, "wider than the view");
-    }
-
-    /// The pointer's tip sits up and to the right of it when nothing is there; over a slot's
-    /// corner or a word (the catalogue's search line), at the nearest place within a tip's size that
-    /// covers no word, nor the pointer, nor the slot it is over; with nowhere that near
-    /// clear, where it first would be. Only that near is looked over.
-    #[test]
-    fn the_pointers_tip_moves_off_words_but_stays_near() {
-        let (view, size, width) = (Vec2::new(1706.0, 960.0), Vec2::new(300.0, 120.0), 1706.0);
-        let at = Vec2::new(800.0, 700.0);
-        let first = Vec2::new(at.x + 6.0 * PX, at.y - size.y - 2.0 * PX);
-        let hovered = Rect::from_center_size(at, Vec2::splat(36.0));
-        assert_eq!(pointer_spot(at, size, width, Some(view), &[], None), first);
-        // Up and to the right still covers the slot's corner: it moves off it, near.
-        let spot = pointer_spot(at, size, width, Some(view), &[], Some(hovered));
-        assert!(Rect::from_corners(spot, spot + size).intersect(hovered).is_empty() && spot.distance(first) <= size.max_element(), "{spot}");
-        let search = Rect::new(780.0, 560.0, 1400.0, 590.0);
-        let spot = pointer_spot(at, size, width, Some(view), &[search], Some(hovered));
-        let tip = Rect::from_corners(spot, spot + size);
-        assert!(tip.intersect(search).is_empty() && tip.intersect(hovered).is_empty() && !tip.contains(at), "{tip:?} over the search line, the slot or the pointer");
-        assert!(spot.distance(first) <= size.max_element(), "{spot} too far from {first}");
-        // Words all round: it stays where it first would.
-        assert_eq!(pointer_spot(at, size, width, Some(view), &[Rect::new(0.0, 0.0, 1706.0, 960.0)], Some(hovered)), first);
-        // Only near the pointer is looked over: a clear place far off is not taken.
-        let far = [Rect::new(400.0, 300.0, 1400.0, 960.0)];
-        assert_eq!(pointer_spot(at, size, width, Some(view), &far, None), first);
+    fn a_tip_stands_beside_its_slot_and_off_the_windows() {
+        let view = Vec2::new(1600.0, 1000.0);
+        let windows = [Rect::new(176.0, 246.0, 860.0, 672.0), Rect::new(876.0, 246.0, 1424.0, 672.0)];
+        let size = Vec2::new(390.0, 300.0);
+        let tip = |slot: Rect, size: Vec2| Rect::from_corners(beside(slot, size, &windows, view), beside(slot, size, &windows, view) + size);
+        let hotbar = Rect::from_center_size(Vec2::new(648.0, 628.0), Vec2::splat(40.0));
+        assert!(tip(hotbar, size).min.y > hotbar.max.y, "under the last row, off the window");
+        let narrow = Vec2::new(150.0, 300.0);
+        let worn = Rect::from_center_size(Vec2::new(227.0, 300.0), Vec2::splat(40.0));
+        assert!(tip(worn, narrow).max.x < worn.min.x, "left of the worn slots, where there is room");
+        for slot in [hotbar, worn, Rect::from_center_size(Vec2::new(1390.0, 640.0), Vec2::splat(40.0))] {
+            for size in [size, narrow, Vec2::new(390.0, 480.0)] {
+                let tip = tip(slot, size);
+                assert!(tip.intersect(slot).is_empty(), "{tip:?} hides {slot:?}");
+                assert!(tip.min.cmpge(Vec2::ZERO).all() && tip.max.cmple(view).all(), "{tip:?} is off the view");
+            }
+        }
     }
 
     #[test]

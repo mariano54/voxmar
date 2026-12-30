@@ -77,7 +77,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, assets: Res<AssetServer>) {
         }
         // A wash of night blue over the reel, deepest where the words are, keeps them readable.
         let night = |alpha: f32| Color::srgba(0.03, 0.05, 0.12, alpha);
-        let wash = RadialGradient::new(UiPosition::CENTER, RadialGradientShape::FarthestCorner, vec![ColorStop::percent(night(0.62), 0.0), ColorStop::percent(night(0.30), 60.0), ColorStop::percent(night(0.55), 100.0)]);
+        let wash = LinearGradient::to_bottom(vec![ColorStop::percent(night(0.25), 0.0), ColorStop::percent(night(0.60), 50.0), ColorStop::percent(night(0.45), 100.0)]);
         cover.spawn((full(), BackgroundGradient::from(wash)));
         let logo = Piece::Logo.size();
         cover.spawn((Node { width: Val::Px(logo.x), height: Val::Px(logo.y), margin: UiRect::bottom(Val::Px(space::OUTER)), ..default() }, Piece::Logo.image()));

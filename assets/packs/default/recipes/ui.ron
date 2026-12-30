@@ -408,10 +408,10 @@
                 ".kkkk.",
             ]),
         ]),
-        // A tooltip: near-black glass in a pale rim, which the game tints (by an item's rarity).
+        // A tooltip: near black in a pale rim, which the game tints (by an item's rarity).
         // Sliced at 4.
         "ui/tooltip": (size: (12, 12), layers: [
-            Grid(legend: {'w': "#ffffff", 's': "#8d94a6", 'N': "#0b0e18f2"}, rows: [
+            Grid(legend: {'w': "#ffffff", 's': "#8d94a6", 'N': "#0b0e18"}, rows: [
                 ".kkkkkkkkkk.",
                 "kwwwwwwwwwsk",
                 "kwkkkkkkkksk",

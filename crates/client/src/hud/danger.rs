@@ -26,6 +26,8 @@ const SHOCK_SECONDS: f64 = 0.45;
 const ARCS: usize = 4;
 /// How far from the crosshair an arc lies, in screen pixels.
 const RADIUS: f32 = 62.0 * PX;
+/// How far out from the middle the edges stay clear, as a share of the way to a corner.
+const CLEAR: f32 = 0.5;
 const RED: Color = Color::srgb(0.86, 0.10, 0.14);
 
 pub struct DangerPlugin;
@@ -47,9 +49,24 @@ struct Arc(usize);
 #[derive(Component)]
 struct Edges;
 
-fn spawn(mut commands: Commands) {
+/// White, clear in the middle and full in the corners, to be tinted and stretched over the
+/// view, which gives it the view's own shape.
+fn vignette() -> Image {
+    const SIDE: u32 = 64;
+    let along = |i: u32| (i as f32 + 0.5) / SIDE as f32 * 2.0 - 1.0;
+    let pixels = (0..SIDE * SIDE).flat_map(|i| {
+        let far = Vec2::new(along(i % SIDE), along(i / SIDE)).length() / std::f32::consts::SQRT_2;
+        let share = ((far - CLEAR) / (1.0 - CLEAR)).clamp(0.0, 1.0);
+        [255, 255, 255, (share * share * (3.0 - 2.0 * share) * 255.0) as u8]
+    });
+    let mut image = crate::portraits::image(pixels.collect(), (SIDE, SIDE));
+    image.sampler = bevy::image::ImageSampler::linear();
+    image
+}
+
+fn spawn(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let whole = || Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() };
-    commands.spawn((Edges, whole(), BackgroundGradient::default(), Visibility::Hidden, GlobalZIndex(-1)));
+    commands.spawn((Edges, whole(), ImageNode::new(images.add(vignette())).with_mode(NodeImageMode::Stretch), Visibility::Hidden, GlobalZIndex(-1)));
     let middle = Node { justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..whole() };
     commands.spawn(middle).with_children(|middle| {
         for i in 0..ARCS {
@@ -118,12 +135,12 @@ fn edges(
     settings: Res<Settings>,
     player: Res<LocalPlayer>,
     fighting: Res<Fighting>,
-    mut edges: Query<(&mut BackgroundGradient, &mut Visibility), With<Edges>>,
+    mut edges: Query<(&mut ImageNode, &mut Visibility), With<Edges>>,
     mut heart: Query<&mut UiTransform, With<HealthHeart>>,
     mut beat: Local<f32>,
     mut idle: Local<bool>,
 ) {
-    let (Ok((mut gradient, mut visibility)), Ok(mut heart)) = (edges.single_mut(), heart.single_mut()) else { return };
+    let (Ok((mut image, mut visibility)), Ok(mut heart)) = (edges.single_mut(), heart.single_mut()) else { return };
     let share = player.health as f32 / player.max_health.max(1) as f32;
     let low = player.health > 0 && !player.dead && share <= LOW && player.joined;
     let now = time.elapsed_secs_f64();
@@ -143,14 +160,9 @@ fn edges(
     if !settings.reduce_motion {
         *heart = UiTransform::from_scale(Vec2::splat(1.0 + 0.3 * pulse));
     }
-    let glow = if low { 0.22 + 0.2 * need + 0.16 * pulse } else { 0.0 };
-    let strength = glow.max(0.42 * shock);
-    // Stretched to the view's own shape, clear in the middle where the fight is.
-    *gradient = BackgroundGradient::from(RadialGradient::new(
-        UiPosition::CENTER,
-        RadialGradientShape::FarthestCorner,
-        vec![ColorStop::percent(RED.with_alpha(0.0), 58.0), ColorStop::percent(RED.with_alpha(strength), 100.0)],
-    ));
+    let glow = if low { 0.30 + 0.25 * need + 0.2 * pulse } else { 0.0 };
+    let strength = glow.max(0.6 * shock);
+    image.color = RED.with_alpha(strength);
     visibility.set_if_neq(Visibility::Inherited);
 }
 

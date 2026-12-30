@@ -438,7 +438,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
             let name = Node { min_height: Val::Px(19.0 * PX), min_width: Val::Px(90.0 * PX), justify_content: JustifyContent::Center, align_items: AlignItems::Center, padding: UiRect::axes(Val::Px(18.0 * PX), Val::Px(3.0 * PX)), ..default() };
             plate.spawn((name, Piece::Plate.image(), BannerName)).with_children(|name| line(name, BannerText::Title, LARGE, GOLD));
             line(plate, BannerText::Detail, BODY, TEXT);
-            line(plate, BannerText::Opens, BODY, ACCENT);
+            line(plate, BannerText::Opens, BODY, TEXT);
         });
     });
 }
@@ -526,7 +526,7 @@ fn draw(
         *shade = BackgroundGradient::from(RadialGradient::new(
             UiPosition::CENTER,
             RadialGradientShape::ClosestSide,
-            vec![ColorStop::percent(dusk.with_alpha(0.55 * alpha), 0.0), ColorStop::percent(dusk.with_alpha(0.38 * alpha), 55.0), ColorStop::percent(dusk.with_alpha(0.0), 100.0)],
+            vec![ColorStop::percent(dusk.with_alpha(0.80 * alpha), 0.0), ColorStop::percent(dusk.with_alpha(0.62 * alpha), 60.0), ColorStop::percent(dusk.with_alpha(0.0), 100.0)],
         ));
         transform.scale = Vec2::splat(if settings.reduce_motion { 1.0 } else { scale });
     }
@@ -553,11 +553,11 @@ fn draw(
             text.0.clone_from(words);
         }
         let base = match line {
-            BannerText::Heading | BannerText::Opens => ACCENT,
+            BannerText::Heading => ACCENT,
             // A milestone's title glimmers: gold brightening toward white and back.
             BannerText::Title if banner.shine => Color::from(Srgba::from(GOLD).mix(&Srgba::from(TEXT), 0.5 + 0.5 * (since * 5.0).sin())),
             BannerText::Title => GOLD,
-            BannerText::Detail => TEXT,
+            BannerText::Detail | BannerText::Opens => TEXT,
         };
         color.set_if_neq(TextColor(base.with_alpha(alpha)));
         shadow.color = SHADOW.with_alpha(SHADOW.alpha() * alpha);

@@ -1,5 +1,5 @@
 //! The boss fought, across the top of the screen: its name over a long bar of its health,
-//! from the first blow struck at it until it falls or is left behind. Every other creature
+//! from the first blow either way until it falls or is left behind. Every other creature
 //! shows its health only while it is pointed at (`levels`).
 
 use bevy::prelude::*;
@@ -13,7 +13,7 @@ use crate::ui::motion::Arrive;
 use crate::ui::skin::{PX, Piece};
 use crate::ui::widgets::{LARGE, Meter, TEXT, UiFont, set_meter, shadowed, space, spawn_meter};
 
-/// Seconds after the last blow at it that the bar stays, and how far off the boss may
+/// Seconds after the last blow either way that the bar stays, and how far off the boss may
 /// be: long enough to circle it, short enough that running away ends it.
 const LINGERS: f32 = 12.0;
 const WITHIN: f32 = 40.0;
@@ -56,7 +56,8 @@ fn show(
     player: Res<LocalPlayer>,
     launch: Res<Launch>,
     locale: Res<Locale>,
-    creatures: Res<Creatures>,
+    (creatures, fighting): (Res<Creatures>, Res<crate::fight::Fighting>),
+    mut struck_by: Local<Option<(u32, f64)>>,
     mut bar: Query<(Entity, &mut Visibility), With<BossBar>>,
     mut name: Query<&mut Text, With<BossName>>,
     meter: Query<&Meter, With<BossHealth>>,
@@ -66,7 +67,12 @@ fn show(
 ) {
     let Ok((entity, mut visibility)) = bar.single_mut() else { return };
     let covered = ui.menu_open || ui.inventory_open || ui.character_open || ui.journal_open || ui.quests_open || ui.recipes_open || player.dead;
-    let boss = creatures.fighting(time.elapsed_secs(), LINGERS).filter(|_| !covered).and_then(|id| {
+    // The last creature struck, or else the last to strike.
+    if let Some(&(creature, .., at)) = fighting.hurt.last() {
+        *struck_by = Some((creature, at));
+    }
+    let struck = creatures.fighting(time.elapsed_secs(), LINGERS);
+    let boss = struck.or(struck_by.filter(|(_, at)| time.elapsed_secs_f64() - at < LINGERS as f64).map(|(id, _)| id)).filter(|_| !covered).and_then(|id| {
         let (species, position, _) = creatures.body(id)?;
         let def = &launch.content.creatures.get(species).def;
         (def.boss && position.distance(player.position) < WITHIN).then_some((def, creatures.sighting(id)?.health))

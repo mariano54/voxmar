@@ -16,7 +16,8 @@
 //! quest's page says first why it is worth doing (the reason and the reward), then what
 //! comes first if anything, its routes (any one finishes it) with each goal's progress,
 //! and its rewards, and pins it while it is open. The quests pinned (`core/quests.ron`'s
-//! tracker says how many) stand at the right of the screen with their live progress, and
+//! tracker says how many) stand at the right of the screen with their live progress, the first
+//! under way in full and the rest a line each, recede while nothing in them changes, and
 //! drop off a moment after they are done. The quests and their progress are the server's
 //! (`voxmar_engine::quest`, docs/quests.md).
 
@@ -69,7 +70,7 @@ impl Plugin for QuestsPlugin {
                 }
             })
             .add_systems(Update, open_start.in_set(super::screens::ScreenSystems).run_if(in_state(Screen::InGame)))
-            .add_systems(Update, ((choose_on_open, pick, show_card, go_to_path, claim, turn_ways, keep_web_in_range, drag_web, zoom_web, go_to_current, draw).chain().after(crate::ui::presence::PresenceSystems), (fit_lines.after(crate::ui::widgets::scroll_lists), run_light, swell, breathe, lay_ground).chain().after(draw).run_if(book_shown), (seed_pins, retire, track, measure_room, squeeze).chain(), hear_quests).run_if(in_state(Screen::InGame)));
+            .add_systems(Update, ((choose_on_open, pick, show_card, go_to_path, claim, turn_ways, keep_web_in_range, drag_web, zoom_web, go_to_current, draw).chain().after(crate::ui::presence::PresenceSystems), (fit_lines.after(crate::ui::widgets::scroll_lists), run_light, swell, breathe, lay_ground).chain().after(draw).run_if(book_shown), (seed_pins, retire, track, recede, measure_room, squeeze).chain(), hear_quests).run_if(in_state(Screen::InGame)));
     }
 }
 
@@ -2077,11 +2078,31 @@ fn track(
     let font = &font.0;
     let look = content.quests.tracker();
     let backing = Color::srgba(0.03, 0.045, 0.10, look.backing_alpha);
+    // The first quest under way is told in full; the rest are a line each, their name and how
+    // far they have come, so the tracker takes a corner of the view and not its side. One
+    // just done says so in full, whichever it is, before it goes.
+    let is_done = |name: &String| self::state(&player, name).is_some_and(|s| s.done);
+    let told = settings.pinned_quests.iter().find(|name| content.quests.get(name).is_some() && !is_done(name));
     commands.entity(tracker).despawn_children().with_children(|tracker| {
         for (n, name) in settings.pinned_quests.iter().enumerate() {
             let Some(quest) = content.quests.get(name) else { continue };
             let state = state(&player, name);
             let done = state.is_some_and(|s| s.done);
+            if !done && Some(name) != told {
+                let line = Node { align_items: AlignItems::Center, justify_content: JustifyContent::FlexEnd, column_gap: Val::Px(space::INNER), padding: UiRect::right(Val::Px(space::INNER)), flex_shrink: 0.0, ..default() };
+                let mut row = tracker.spawn(line);
+                if !before.contains(name) {
+                    row.insert(Arrive::slide(Vec2::new(60.0, 0.0)));
+                }
+                row.with_children(|row| {
+                    row.spawn((shadowed(font, title(&locale, quest), BODY, SOFT), TightLine));
+                    // The first thing still to do, where it is counted.
+                    if let Some((_, (have, of))) = best_task(quest, state).into_iter().find(|(_, (have, of))| have < of && *of > 1) {
+                        row.spawn((shadowed(font, format!("{have}/{of}"), BODY, GOLD), TightLine));
+                    }
+                });
+                continue;
+            }
             let card = Node { column_gap: Val::Px(space::INNER), padding: UiRect::axes(Val::Px(space::GAP), Val::Px(space::INNER)), border: UiRect::right(Val::Px(PX)), flex_shrink: 0.0, ..default() };
             // The key that opens the book here, under the top quest, done or not: a quest
             // done is claimed there.
@@ -2089,7 +2110,7 @@ fn track(
             // A shade that fades out to the left, edged in the colour of how it stands: no box.
             let shade = BackgroundGradient::from(LinearGradient::to_right(vec![
                 ColorStop::percent(backing.with_alpha(0.0), 0.0),
-                ColorStop::percent(backing, 55.0),
+                ColorStop::percent(backing, 14.0),
                 ColorStop::percent(backing, 100.0),
             ]));
             let mut row = tracker.spawn((card, shade, BorderColor::all(if done { GOLD } else { ACCENT.with_alpha(0.75) })));
@@ -2334,6 +2355,83 @@ pub(crate) struct TrackerRoom(pub UVec2, pub f32);
 fn measure_room(tracker: Query<&bevy::ui::ComputedUiRenderTargetInfo, With<Tracker>>, scale: Res<UiScale>, mut room: ResMut<TrackerRoom>) {
     let Ok(target) = tracker.single() else { return };
     room.set_if_neq(TrackerRoom(target.physical_size(), scale.0));
+}
+
+/// Seconds after the tracker last changed, or was last out of sight, that it starts to
+/// fade; seconds it takes; and how much of it stays.
+const QUIET_AFTER: f32 = 10.0;
+const QUIET_FADE: f32 = 1.5;
+const QUIET: f32 = 0.3;
+
+/// Lets the tracker recede while nothing in it changes: its words and pictures fade to a
+/// share of themselves and the shade behind them goes. Any progress, a new pin, or coming
+/// back from a screen brings it up again.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn recede(
+    time: Res<Time>,
+    tracker: Query<(Entity, &Visibility, Ref<Children>), With<Tracker>>,
+    children: Query<&Children>,
+    mut parts: Query<(Option<&mut TextColor>, Option<&mut TextShadow>, Option<&mut ImageNode>, Option<&mut BorderColor>, Option<&mut BackgroundGradient>, Option<&mut BackgroundColor>)>,
+    mut woken: Local<f32>,
+    mut shown_at: Local<f32>,
+    mut full: Local<bevy::platform::collections::HashMap<Entity, [f32; 5]>>,
+    mut gradients: Local<bevy::platform::collections::HashMap<Entity, BackgroundGradient>>,
+) {
+    let Ok((tracker, visibility, cards)) = tracker.single() else { return };
+    let now = time.elapsed_secs();
+    // Drawn again, every part is new and at its full strength.
+    if cards.is_changed() {
+        full.clear();
+        gradients.clear();
+        (*woken, *shown_at) = (now, 1.0);
+    }
+    if *visibility == Visibility::Hidden {
+        *woken = now;
+    }
+    let left = 1.0 - ((now - *woken - QUIET_AFTER) / QUIET_FADE).clamp(0.0, 1.0);
+    let wanted = QUIET + (1.0 - QUIET) * left;
+    if *shown_at == wanted {
+        return;
+    }
+    *shown_at = wanted;
+    for part in children.iter_descendants(tracker) {
+        let Ok((words, shadow, image, border, gradient, background)) = parts.get_mut(part) else { continue };
+        // Each part's own strength, kept from before it first faded.
+        let alphas = *full.entry(part).or_insert_with(|| {
+            [
+                words.as_ref().map_or(0.0, |c| c.0.alpha()),
+                shadow.as_ref().map_or(0.0, |s| s.color.alpha()),
+                image.as_ref().map_or(0.0, |i| i.color.alpha()),
+                border.as_ref().map_or(0.0, |b| b.right.alpha()),
+                background.as_ref().map_or(0.0, |b| b.0.alpha()),
+            ]
+        });
+        if let Some(mut words) = words {
+            words.0.set_alpha(alphas[0] * wanted);
+        }
+        if let Some(mut shadow) = shadow {
+            shadow.color.set_alpha(alphas[1] * wanted);
+        }
+        if let Some(mut image) = image {
+            image.color.set_alpha(alphas[2] * wanted);
+        }
+        if let Some(mut border) = border {
+            border.right.set_alpha(alphas[3] * left);
+        }
+        if let Some(mut background) = background {
+            background.0.set_alpha(alphas[4] * wanted);
+        }
+        if let Some(mut gradient) = gradient {
+            let whole = gradients.entry(part).or_insert_with(|| gradient.clone());
+            let mut faded = whole.clone();
+            for one in &mut faded.0 {
+                if let Gradient::Linear(linear) = one {
+                    linear.stops.iter_mut().for_each(|stop| stop.color.set_alpha(stop.color.alpha() * left));
+                }
+            }
+            *gradient = faded;
+        }
+    }
 }
 
 /// Folds goal lines away while the pinned cards run past the bottom of the tracker, which
@@ -3063,7 +3161,7 @@ pub(crate) mod tests {
         for age in chapters(&content) {
             assert!(ja.find(&format!("quest.age.{age}")).is_some(), "no Japanese name for the {age} chapter");
         }
-        assert_eq!(content.quests.tracker(), voxmar_engine::quest::Tracker { pins: 3, done_stays: 5.0, backing_alpha: 0.72, follow_on: true, ways: 1, book_key: true });
+        assert_eq!(content.quests.tracker(), voxmar_engine::quest::Tracker { pins: 3, done_stays: 5.0, backing_alpha: 0.88, follow_on: true, ways: 1, book_key: true });
     }
 
     /// What a quest gives to do meanwhile is named in its words in every language, as the
