@@ -394,7 +394,7 @@ impl ClientWorld {
         (-1..=1).all(|dz| (-1..=1).all(|dx| self.voxels.contains(pos.offset(dx, dz))))
     }
 
-    fn neighborhood(&self, pos: ColumnPos) -> Option<Neighborhood> {
+    pub(crate) fn neighborhood(&self, pos: ColumnPos) -> Option<Neighborhood> {
         let mut columns = Vec::with_capacity(9);
         for dz in -1..=1 {
             for dx in -1..=1 {
@@ -507,6 +507,11 @@ fn dispatch_jobs(
     }
     world.stats.jobs_in_flight = world.in_flight.len();
     world.stats.pending_columns = meshable - dispatched;
+}
+
+/// Runs `work` on the threads near edits are meshed on (`EDITS`).
+pub(crate) fn mesh_soon(work: impl FnOnce() + Send + 'static) {
+    EDITS.spawn(work);
 }
 
 /// Relights and remeshes `pos` from `columns` (it and its neighbours) on `pool`, or on the

@@ -975,6 +975,36 @@ pub struct CreatureDef {
     /// The kind that now and then comes at the head of a group of it (`Leader`).
     #[serde(default)]
     pub leader: Option<Leader>,
+    /// A boss that roams is about where a player who seeks it walks (`Quarry`).
+    #[serde(default)]
+    pub quarry: Option<Quarry>,
+    /// What comes of a boss's fall, for those who brought it down (`Fallen`).
+    #[serde(default)]
+    pub fallen: Option<Fallen>,
+}
+
+/// A roaming boss a quest sends players after: while one with the quest open walks its
+/// biomes in its hours, it is there to be found, and they come on its signs (the words
+/// `boss.NAMESPACE.NAME.signs`, with which way).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Quarry {
+    pub quest: String,
+    /// How far off it is when its signs are come upon, least and most, in blocks.
+    pub near: (f32, f32),
+    /// Seconds before the same player comes on it again, if they lose it or it wins.
+    pub every: f32,
+}
+
+/// The moment after a boss falls: said to those near (`boss.NAMESPACE.NAME.fallen`).
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Fallen {
+    /// An effect for so many seconds, to each player near.
+    pub effect: Option<(String, f32)>,
+    /// A plant that comes up on its lair's floor (blocks tagged `lair`) about where it fell: how
+    /// many at most, and within how many blocks.
+    pub bloom: Option<(String, u8, f32)>,
 }
 
 /// A stronger kind that now and then comes in place of the first of a wild group, with the
@@ -1417,6 +1447,13 @@ impl CreatureRegistry {
                 def.diet.eats.iter_mut().chain(&mut def.diet.favourite).for_each(qualify);
                 def.loot.iter_mut().for_each(|loot| qualify(&mut loot.item));
                 def.products.iter_mut().for_each(|p| qualify(&mut p.item));
+                if let Some(quarry) = &mut def.quarry {
+                    qualify(&mut quarry.quest);
+                }
+                if let Some(fallen) = &mut def.fallen {
+                    fallen.effect.iter_mut().for_each(|(name, _)| qualify(name));
+                    fallen.bloom.iter_mut().for_each(|(name, ..)| qualify(name));
+                }
                 if let Some(leader) = &mut def.leader {
                     qualify(&mut leader.creature);
                 }

@@ -8105,6 +8105,11 @@ fn celebrate(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
     };
     let banner = |world: &mut World| world.query::<(&BannerText, &Text)>().iter(world).map(|(line, text)| (*line, text.0.clone())).collect::<Vec<_>>();
     let shown = |world: &mut World| world.resource::<Stage>().showing_level();
+    // A level short of the milestone that opens something: one that opens nothing has no banner.
+    let opens = {
+        let (locale, every) = (world.resource::<Locale>(), world.resource::<Celebrations>().milestone_every.max(1));
+        (2..every).find(|&level| !crate::hud::celebrate::opened_at(locale, &launch, skill, level).is_empty()).unwrap_or(every * 2)
+    };
     match gate.phase {
         0 => {
             *world.resource_mut::<Stage>() = Stage::default();
@@ -8140,7 +8145,7 @@ fn celebrate(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             let quest = launch.content.quests.iter().next().map(|q| q.name.clone()).unwrap_or_default();
             *world.resource_mut::<Stage>() = Stage::default();
             world.resource_mut::<Stage>().ask_quest(quest);
-            world.resource_mut::<crate::hud::skills::SkillToasts>().level_up(skill, 3);
+            world.resource_mut::<crate::hud::skills::SkillToasts>().level_up(skill, opens);
             gate.advance(now);
         }
         2 if in_phase > 0.3 => {
@@ -8158,7 +8163,7 @@ fn celebrate(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             if level.is_none() && in_phase < hold + 1.0 {
                 return;
             }
-            gate.check("celebrate: in turn", match level { Some(3) => Ok(format!("the quest showed first, the level after its turn ({hold} s)")), other => Err(format!("after the quest came {other:?}, not level 3")) });
+            gate.check("celebrate: in turn", if level == Some(opens) { Ok(format!("the quest showed first, the level after its turn ({hold} s)")) } else { Err(format!("after the quest came {level:?}, not level {opens}")) });
             gate.advance(now);
         }
         // Each moment asked for its own tune as it showed, from the clips `sounds.ron` lists

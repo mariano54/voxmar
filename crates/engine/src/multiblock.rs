@@ -72,7 +72,35 @@ pub struct SmoulderDef {
     /// `burning` between. Each is taken by the core's key too.
     #[serde(default)]
     pub stages: Vec<(f32, String)>,
+    /// Flames that break out of it for whoever stays by it to clap down (`Flares`).
+    #[serde(default)]
+    pub flares: Option<FlaresDef>,
 }
+
+/// Flames breaking out of a smoulder's core, from one share of the burn to another: its core
+/// shows `shows` then, and a player who claps something tagged `with` over it (one used up)
+/// saves `keeps` of what the wood gives, had when it is done. Left alone they die down and
+/// nothing is lost.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlaresDef {
+    pub at: Vec<(f32, f32)>,
+    pub shows: String,
+    pub with: String,
+    pub keeps: u8,
+}
+
+/// Flares with their block resolved.
+#[derive(Clone, Debug)]
+pub struct Flares {
+    pub at: Vec<(f32, f32)>,
+    pub shows: BlockId,
+    pub with: String,
+    pub keeps: u8,
+}
+
+/// Flares in a burn at most: a bit each of what is saved (`Smouldering::clapped`).
+pub const MOST_FLARES: usize = 8;
 
 /// A smoulder with its blocks resolved.
 #[derive(Clone, Debug)]
@@ -88,9 +116,24 @@ pub struct Smoulder {
     /// From which share of the burn its core shows which block, in order; `burning` until
     /// the first and where none is given.
     pub stages: Vec<(f32, BlockId)>,
+    pub flares: Option<Flares>,
 }
 
 impl Smoulder {
+    /// Which of its flares is on `share` of the way through, unless it is one `clapped` down (a
+    /// bit each).
+    pub fn flare_at(&self, share: f32, clapped: u8) -> Option<usize> {
+        self.flares.as_ref()?.at.iter().position(|&(from, to)| (from..to).contains(&share)).filter(|&i| clapped & 1 << i == 0)
+    }
+
+    /// What its core shows: a flare that is on, else its stage.
+    pub fn shows_at(&self, share: f32, clapped: u8) -> BlockId {
+        match (self.flare_at(share, clapped), &self.flares) {
+            (Some(_), Some(flares)) => flares.shows,
+            _ => self.burning_at(share),
+        }
+    }
+
     /// What its core shows `share` of the way through its burn.
     pub fn burning_at(&self, share: f32) -> BlockId {
         self.stages.iter().rev().find(|&&(from, _)| share >= from).map_or(self.burning, |&(_, block)| block)
@@ -98,7 +141,7 @@ impl Smoulder {
 
     /// Whether its core holding `block` is it smouldering, at any stage.
     pub fn is_burning(&self, block: BlockId) -> bool {
-        block == self.burning || self.stages.iter().any(|&(_, b)| b == block)
+        block == self.burning || self.stages.iter().any(|&(_, b)| b == block) || self.flares.as_ref().is_some_and(|f| f.shows == block)
     }
 }
 
@@ -364,7 +407,18 @@ impl MultiblockRegistry {
                         }
                         stages.push((*from, stage));
                     }
-                    Some(Smoulder { hours: s.hours, wood, done, early, spoiled, burning, spent, stages })
+                    let flares = match &s.flares {
+                        None => None,
+                        Some(f) => {
+                            let apart = f.at.windows(2).all(|w| w[0].1 <= w[1].0) && f.at.iter().all(|&(from, to)| 0.0 < from && from < to && to < 1.0);
+                            if f.at.is_empty() || f.at.len() > MOST_FLARES || !apart || f.keeps == 0 || blocks.tagged(&f.with).next().is_none() {
+                                return Err(bad(format!("its flares are 1 to {MOST_FLARES} stretches of the burn one after another within 0 to 1, clapped down with something some block is tagged, and keep something: {f:?}")));
+                            }
+                            let shows = block(&f.shows)?;
+                            Some(Flares { at: f.at.clone(), shows, with: f.with.clone(), keeps: f.keeps })
+                        }
+                    };
+                    Some(Smoulder { hours: s.hours, wood, done, early, spoiled, burning, spent, stages, flares })
                 }
             };
             multiblocks.push(Multiblock { name: def.name, title: def.title, hint: def.hint, home: def.home, ward: def.ward, fuels, heat: def.heat, lit_by: def.lit_by, smoulder, core: core_takes, cells });

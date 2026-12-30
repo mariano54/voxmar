@@ -96,7 +96,11 @@ fn the_terrain_shader_composes_and_validates_for_every_pass() {
     let mut composer = composer();
     let source = std::fs::read_to_string(format!("{RENDER}/voxel.wgsl")).unwrap();
     // As `terrain.rs` `pass_setup`, for the main pass and the shadow (prepass) one.
-    let passes: [&[&str]; 5] = [&[], &["CUTOUT"], &["CUTOUT", "INNER"], &["TRANSLUCENT"], &["CUTOUT", "FRINGE"]];
+    let passes: [&[&str]; 9] = [
+        &[], &["CUTOUT"], &["CUTOUT", "INNER"], &["TRANSLUCENT"], &["CUTOUT", "FRINGE"],
+        // And of a felled tree (`terrain/falling.rs`).
+        &["FALLING"], &["FALLING", "CUTOUT"], &["FALLING", "CUTOUT", "INNER"], &["FALLING", "CUTOUT", "FRINGE"],
+    ];
     let mut failures = Vec::new();
     for pass in passes {
         // The camera has distance fog (`render/mod.rs`); with several samples a pixel, the

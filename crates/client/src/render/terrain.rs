@@ -53,6 +53,7 @@ use voxmar_engine::visibility::VisibleChunks;
 use voxmar_engine::world::{COLUMN_AREA, DEFAULT_COLORS};
 
 mod compact;
+pub mod falling;
 
 use compact::Compaction;
 
@@ -137,6 +138,7 @@ impl Plugin for TerrainPlugin {
                     compact::dispatch.in_set(RenderSystems::PrepareResources),
                 ),
             );
+        falling::build(app);
     }
 }
 
@@ -1917,8 +1919,11 @@ struct TerrainPipelines {
     vertex_layout: MeshVertexBufferLayout,
     /// One render entity per pass.
     items: [Entity; 5],
-    main: FxHashMap<(MeshPipelineKey, TerrainPass), CachedRenderPipelineId>,
-    shadow: FxHashMap<TerrainPass, CachedRenderPipelineId>,
+    /// The one chunk of a felled tree a draw is of, in place of `chunks_layout`.
+    falling_layout: BindGroupLayoutDescriptor,
+    /// By view, pass and whether for felled trees (`falling`).
+    main: FxHashMap<(MeshPipelineKey, TerrainPass, bool), CachedRenderPipelineId>,
+    shadow: FxHashMap<(TerrainPass, bool), CachedRenderPipelineId>,
     distant_layout: BindGroupLayoutDescriptor,
     distant_shader: Handle<Shader>,
     distant_vertex_layout: MeshVertexBufferLayout,
@@ -1955,6 +1960,10 @@ fn init_pipelines(mut commands: Commands, asset_server: Res<AssetServer>) {
     let chunks_layout = BindGroupLayoutDescriptor::new(
         "terrain_chunks_layout",
         &BindGroupLayoutEntries::single(ShaderStages::VERTEX, storage_buffer_read_only_sized(false, None)),
+    );
+    let falling_layout = BindGroupLayoutDescriptor::new(
+        "terrain_falling_layout",
+        &BindGroupLayoutEntries::single(ShaderStages::VERTEX_FRAGMENT, uniform_buffer::<falling::FallingUniform>(false)),
     );
     let attribute = ATTRIBUTE_VOXEL.at_shader_location(0);
     let vertex_layout = MeshVertexBufferLayout::new(
@@ -2005,6 +2014,7 @@ fn init_pipelines(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands.insert_resource(TerrainPipelines {
         layout,
         chunks_layout,
+        falling_layout,
         shader: asset_server.load(VOXEL_SHADER),
         vertex_layout,
         items,
@@ -2070,16 +2080,17 @@ pub(super) fn mesh_like(
 }
 
 impl TerrainPipelines {
-    /// The main pass pipeline of a terrain pass.
+    /// The main pass pipeline of a terrain pass, or of felled trees' faces of it.
     fn main(
         &mut self,
         view_key: MeshPipelineKey,
         pass: TerrainPass,
+        falling: bool,
         mesh_pipeline: &MeshPipeline,
         layouts: &mut MeshVertexBufferLayouts,
         cache: &PipelineCache,
     ) -> Option<CachedRenderPipelineId> {
-        if let Some(&id) = self.main.get(&(view_key, pass)) {
+        if let Some(&id) = self.main.get(&(view_key, pass, falling)) {
             return Some(id);
         }
         let alpha = match pass {
@@ -2088,9 +2099,9 @@ impl TerrainPipelines {
             TerrainPass::Translucent => MeshPipelineKey::BLEND_ALPHA,
         };
         let key = view_key | alpha;
-        let label = format!("terrain_{pass:?}");
+        let label = format!("terrain_{pass:?}{}", if falling { "_falling" } else { "" });
         let mut descriptor = mesh_like(mesh_pipeline, layouts, key, &self.vertex_layout, &self.layout, &self.shader, label)?;
-        descriptor.layout.push(self.chunks_layout.clone());
+        descriptor.layout.push(if falling { &self.falling_layout } else { &self.chunks_layout }.clone());
         if pass == TerrainPass::Translucent {
             // The scene so far, which the water pass binds (see `water`).
             descriptor.layout.push(water::layout(key.msaa_samples() > 1));
@@ -2103,15 +2114,16 @@ impl TerrainPipelines {
             key.msaa_samples() > 1 && matches!(pass, TerrainPass::Cutout | TerrainPass::Inner | TerrainPass::Fringe);
         descriptor.multisample.alpha_to_coverage_enabled = alpha_to_coverage;
         // The vertex stage too: what it passes on differs by pass (water's flow).
-        descriptor.vertex.shader_defs.extend(defs.iter().map(|&def| ShaderDefVal::from(def)));
+        let defs = || defs.iter().copied().chain(falling.then_some("FALLING")).map(ShaderDefVal::from);
+        descriptor.vertex.shader_defs.extend(defs());
         if let Some(fragment) = descriptor.fragment.as_mut() {
-            fragment.shader_defs.extend(defs.iter().map(|&def| ShaderDefVal::from(def)));
+            fragment.shader_defs.extend(defs());
             if alpha_to_coverage {
                 fragment.shader_defs.push("ALPHA_TO_COVERAGE".into());
             }
         }
         let id = cache.queue_render_pipeline(descriptor);
-        self.main.insert((view_key, pass), id);
+        self.main.insert((view_key, pass, falling), id);
         Some(id)
     }
 
@@ -2161,8 +2173,8 @@ impl TerrainPipelines {
     }
 
     /// The shadow pass pipeline: depth only, with the alpha test for cut-out faces.
-    fn shadow(&mut self, pass: TerrainPass, prepass: &PrepassPipeline, cache: &PipelineCache) -> CachedRenderPipelineId {
-        if let Some(&id) = self.shadow.get(&pass) {
+    fn shadow(&mut self, pass: TerrainPass, falling: bool, prepass: &PrepassPipeline, cache: &PipelineCache) -> CachedRenderPipelineId {
+        if let Some(&id) = self.shadow.get(&(pass, falling)) {
             return id;
         }
         let emulate_unclipped = !prepass.depth_clip_control_supported;
@@ -2171,7 +2183,7 @@ impl TerrainPipelines {
             defs.push("UNCLIPPED_DEPTH_ORTHO_EMULATION".into());
         }
         let (pass_defs, cull_mode) = pass_setup(pass);
-        defs.extend(pass_defs.iter().map(|&def| ShaderDefVal::from(def)));
+        defs.extend(pass_defs.iter().copied().chain(falling.then_some("FALLING")).map(ShaderDefVal::from));
         let fragment = (pass != TerrainPass::Opaque || emulate_unclipped).then(|| FragmentState {
             shader: self.shader.clone(),
             shader_defs: defs.clone(),
@@ -2179,12 +2191,12 @@ impl TerrainPipelines {
             ..default()
         });
         let descriptor = RenderPipelineDescriptor {
-            label: Some(format!("terrain_shadow_{pass:?}").into()),
+            label: Some(format!("terrain_shadow_{pass:?}{}", if falling { "_falling" } else { "" }).into()),
             layout: vec![
                 prepass.view_layout_no_motion_vectors.clone(),
                 prepass.empty_layout.clone(),
                 self.layout.clone(),
-                self.chunks_layout.clone(),
+                if falling { &self.falling_layout } else { &self.chunks_layout }.clone(),
             ],
             vertex: VertexState { shader: self.shader.clone(), shader_defs: defs, buffers: vec![self.vertex_layout.layout().clone()], ..default() },
             fragment,
@@ -2200,7 +2212,7 @@ impl TerrainPipelines {
             ..default()
         };
         let id = cache.queue_render_pipeline(descriptor);
-        self.shadow.insert(pass, id);
+        self.shadow.insert((pass, falling), id);
         id
     }
 }
@@ -2246,7 +2258,7 @@ fn queue(
         if is_light {
             let Some(phase) = phases.shadow.get_mut(retained) else { continue };
             for pass in SHADOW_PASSES {
-                let pipeline = pipelines.shadow(pass, &prepass, &cache);
+                let pipeline = pipelines.shadow(pass, false, &prepass, &cache);
                 let item = items[pass as usize];
                 phase.remove(item.1);
                 let key = ShadowBatchSetKey { pipeline, draw_function: shadow_draw, material_bind_group_index: None, slabs: default() };
@@ -2258,7 +2270,7 @@ fn queue(
         let Some(&view_key) = view_keys.get(retained) else { continue };
         let distant = pipelines.distant(view_key, &mesh_pipeline, &mut layouts, &cache);
         let blades = pipelines.blades(view_key, &mesh_pipeline, &mut layouts, &cache);
-        let mut pipeline = |pass| pipelines.main(view_key, pass, &mesh_pipeline, &mut layouts, &cache);
+        let mut pipeline = |pass| pipelines.main(view_key, pass, false, &mesh_pipeline, &mut layouts, &cache);
         if let Some(phase) = phases.opaque.get_mut(retained) {
             let opaque = (pipeline(TerrainPass::Opaque), opaque_draw, items[TerrainPass::Opaque as usize]);
             for (id, draw_function, item) in [opaque, (distant, distant_draw, distant_item), (blades, blade_draw, blade_item)] {

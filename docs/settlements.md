@@ -492,6 +492,22 @@ their bed for the night, they sigh content once a night. A guard sent after a pl
 struck a villager (or killed one, in one blow or many) knows who they are after, whatever
 stands between them.
 
+**Talked to** (Dec 30, server's townsfolk.rs; the words in `wandering.ron`'s `townsfolk` events):
+right-clicked with nothing they want in hand, each answers in their own name instead of being
+read like a creature. The first anyone is asked in a town, a stranger is fed (two bread and
+Sustained; the quest A Town at Last). After that each calling has something of its own, once to
+a player in each town (kept on their tallies): a smith whets their tools and points to the
+nearest ore sample, a farmer gives seed, an innkeeper a supper that heals, an elder the way to
+the nearest Rootmother's hollow, a child the way to a locked chest, a herder how Old Tusk is
+beaten, a trader and any villager the way to the next town. Then a greeting. Whoever is at
+their work with something to trade says what.
+
+**Sold for coins**: a baker, miller, tanner, smith, trader, innkeeper, priest, fisher, farmer,
+herder or woodcutter at their work sells one thing a day for coins held out, as often as they
+are held out (`trades` wanting `gold_coin`): bread, flour, seed, a hot meal, a lamp, a fishing
+rod, a smith's copper axe, shovel or knife. Nothing the main line or its fuel asks a player to
+have. First coins come of the camp's chest, finds, quests and leaders.
+
 One keeping a market stall trades there, and only there (`trades` on their species in
 creatures_villagers.ron, checked at load): while at work within a block of their stall,
 they want one thing a day (by the day and who they are) that the first two ages teach a

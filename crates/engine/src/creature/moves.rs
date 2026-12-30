@@ -348,7 +348,8 @@ mod tests {
         assert!(her.tell_at(grasp) != her.tell_at(lash) && her.tell_at(volley) != her.tell_at(lash), "each move reads apart");
     }
 
-    /// Old Tusk gores a player beside him and charges one who keeps away; below half his
+    /// Old Tusk gores a player beside him, and charges by turns with it or one who keeps away
+    /// (pressed right against him, there is no room to); below half his
     /// charge is the quicker frenzy. Each charge is heavy (a guard does not take it), its
     /// crouch reads apart from the gore's nod, and a spear's guard braces against it where a
     /// sword's does not. He roams rather than keeps a room, never starts a fight, and a
@@ -359,6 +360,7 @@ mod tests {
         let tusk = content.creatures.get(content.creatures.id("base:old_tusk").expect("Old Tusk"));
         let [gore, charge, frenzy] = ["gore", "charge", "frenzy"].map(|m| index(tusk, m));
         assert_eq!(tusk.choose(0, 0.5, 0, true), Some(gore));
+        assert_eq!([tusk.choose(0, 1.0, 0, true), tusk.choose(0, 1.0, gore, true), tusk.choose(0, 1.0, charge, true)], [Some(gore), Some(charge), Some(gore)]);
         assert_eq!(tusk.choose(0, 6.0, 0, true), Some(charge));
         // Down a hole under him, he never charges at them: nothing fits from afar.
         assert_eq!(tusk.choose(0, 6.0, 0, false), None);

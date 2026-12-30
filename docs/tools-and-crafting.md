@@ -87,13 +87,15 @@ the nearest that lets it lie down. It stops at the ground or a hillside, falls t
 trees' leaves, and never comes down on or through what a player or a village built: walled in,
 it stops short. What it gives is rolled at the cut and appears where each piece lies, half a
 second after it lands; a save in between drops it at once, so nothing is lost. The client
-(client/src/timber.rs) draws the logs and the outer leaves as blocks turned together, with a
-mesh only the sun sees for their shadow, strews leaves on the way, and lands it with dust, chips
+(client/src/timber.rs) meshes the tree as it stands, by the mesher and in the light that drew it
+there, and draws that mesh turned as the fall has it (render/terrain/falling.rs), with the
+terrain's own shader, bushy leaves, shadow and all: its blocks leave the world once it is ready, and
+it goes once the land without them is on screen, so the change is never seen. It strews leaves on the way, and lands it with dust, chips
 and a shake of the view by its size and nearness (off with screen shake). Sounds:
 `tree.creak.<size>` at the cut and `tree.crash.<size>` at the ground (docs/sound.md). The client does not
 show that cut early as it does others, or the tree would hang over the gap on a slow connection.
 Several fall at once;
-past 96 blocks, or half the item renderer's room, a tree is simply gone and its drops lie there.
+past 96 blocks a tree is simply gone and its drops lie there.
 
 Stone tools want hard rock. Their heads are **stone heads**, ground at a **grindstone**
 (sand over any cobble, on two sticks, in the hand's grid) from **toolstone**: granite,

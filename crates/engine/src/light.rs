@@ -162,6 +162,32 @@ impl LitRegion {
         }
     }
 
+    /// Clears every block but those at `keep` (column-relative), leaving the light as it was:
+    /// what is left is meshed on its own as it stood (a felled tree's blocks). A cell that was
+    /// solid and dark beside one kept takes the light round it, so a face it hid is not black.
+    pub fn keep_only(&mut self, keep: &rustc_hash::FxHashSet<IVec3>) {
+        let inside = |p: IVec3| (-LIGHT_PAD..W - LIGHT_PAD).contains(&p.x) && (-LIGHT_PAD..W - LIGHT_PAD).contains(&p.z) && (0..H).contains(&p.y);
+        let at = |p: IVec3| index(p.x + LIGHT_PAD, p.y, p.z + LIGHT_PAD);
+        let kept: Vec<(usize, BlockId)> = keep.iter().filter(|&&p| inside(p)).map(|&p| (at(p), self.blocks[at(p)])).collect();
+        let sides = [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z];
+        let mut lit = Vec::new();
+        for hidden in keep.iter().flat_map(|&p| sides.map(|side| p + side)).filter(|p| !keep.contains(p) && inside(*p)) {
+            if self.light[at(hidden)] == 0 {
+                let round = sides.map(|side| self.light(hidden + side));
+                let most = |shift: u32| round.iter().map(|light| (light >> shift & 15).saturating_sub(1)).max().unwrap_or(0);
+                lit.push((at(hidden), most(4) << 4 | most(0)));
+            }
+        }
+        let top = self.air_above.max(0) as usize * PLANE;
+        self.blocks[..top].fill(BlockId::AIR);
+        for (i, block) in kept {
+            self.blocks[i] = block;
+        }
+        for (i, light) in lit {
+            self.light[i] = light;
+        }
+    }
+
     /// Copies blocks into the region, fills per-cell attenuation and queues light emitters.
     fn copy_blocks(
         &mut self,

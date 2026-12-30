@@ -7,18 +7,26 @@ use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use voxmar_engine::coords::ColumnPos;
 use voxmar_engine::creature::moves::MendStoppers;
+use voxmar_engine::creature::{Active, CreatureId, Fallen};
 use voxmar_engine::glam::{IVec2, IVec3, Vec3};
 use voxmar_engine::lang::Words;
 use voxmar_engine::schedule::Tier;
-use voxmar_protocol::{ChatKind, ServerMessage, TICKS_PER_DAY, TICKS_PER_SECOND};
+use voxmar_protocol::{ChatKind, PlayerId, ServerMessage, TICKS_PER_DAY, TICKS_PER_SECOND};
 
 use crate::Server;
 use crate::process::Process;
 
 /// How far around a player lairs are looked for, in blocks: past every lair's `wakes`.
 const LOOK: i32 = 96;
-/// Blocks within which players hear a boss come to a new phase of its fight.
+/// Blocks within which players hear a boss come to a new phase of its fight, and fall.
 const HEARD: f32 = 32.0;
+/// Daylight a roaming boss that is out by day is met in.
+const BY_DAY: f32 = 0.6;
+/// How near a player one of its kind already is to be theirs to find.
+const ABOUT: f32 = 160.0;
+/// Health a boss mends before those near are told it does, and why (`boss.NAMESPACE.NAME.mends`):
+/// a fight that goes nowhere says so.
+const KNIT: u16 = 24;
 
 /// The bosses in their lairs, by the middle of each lair's floor.
 #[derive(Default)]
@@ -26,6 +34,12 @@ pub(crate) struct Lairs {
     bosses: FxHashMap<IVec3, u32>,
     /// The day clock until which a lair whose boss fell stands empty.
     resting: FxHashMap<IVec3, f64>,
+    /// When each player may next come on a roaming boss they seek (`Quarry`), by tick.
+    sought: FxHashMap<(PlayerId, CreatureId), u64>,
+    /// How much each boss has mended in its fight, until those near are told (`KNIT`).
+    knit: FxHashMap<u32, u16>,
+    /// Bosses brought down, their bodies still falling: when each is down, and what then.
+    pub(crate) falling: Vec<(u64, Fallen, String, Vec3)>,
 }
 
 /// A lair resting, as saved.
@@ -33,6 +47,12 @@ pub(crate) struct Lairs {
 pub struct SavedLair {
     pub heart: IVec3,
     pub until: f64,
+}
+
+/// The lang key of something said of the boss `name`: `boss.base.old_tusk.fallen`.
+fn boss_key(name: &str, what: &str) -> String {
+    let (ns, short) = name.split_once(':').unwrap_or(("base", name));
+    format!("boss.{ns}.{short}.{what}")
 }
 
 impl Lairs {
@@ -58,6 +78,8 @@ impl Process for Bosses {
 
     fn run(&mut self, server: &mut Server) {
         server.wake_lairs();
+        server.raise_quarry();
+        server.bosses_fallen();
         server.mend_creatures();
     }
 }
@@ -101,6 +123,97 @@ impl Server {
         }
     }
 
+    /// Puts a roaming boss about where a player whose quest seeks it walks (`Quarry`), out of
+    /// sight, and tells them its signs and which way. Not where one is already near.
+    pub(crate) fn raise_quarry(&mut self) {
+        let tick = self.tick;
+        let daylight = self.daylight();
+        let mut found = Vec::new();
+        for (species, creature) in self.content.creatures.iter() {
+            let Some(quarry) = &creature.def.quarry else { continue };
+            let Some(quest) = self.content.quests.get(&quarry.quest) else { continue };
+            if creature.def.habitat.active == Active::Day && daylight < BY_DAY {
+                continue;
+            }
+            for (&id, p) in self.players.iter().filter(|(_, p)| p.joined && p.health.alive() && !p.allow_flight) {
+                let done = |name: &str| p.quests_done.iter().any(|d| d == name);
+                let waits = self.lairs.sought.get(&(id, species)).is_some_and(|&until| tick < until);
+                if waits || done(&quest.name) || !self.content.quests.open(quest, &done) {
+                    continue;
+                }
+                let biome = |at: Vec3| {
+                    let site = self.overworld.site(at.x.floor() as i32, at.z.floor() as i32);
+                    let biome = self.overworld.biomes().get(site.biome);
+                    creature.def.habitat.biome_weight(&biome.name, &biome.tags) > 0.0
+                };
+                if !biome(p.position) || self.creatures.live.values().any(|c| c.species == species && c.body.position.distance(p.position) < ABOUT) {
+                    continue;
+                }
+                let (least, most) = quarry.near;
+                let spot = (0..16u64).find_map(|i| {
+                    let roll = |salt: u64| voxmar_engine::creature::unit_from(voxmar_engine::creature::mix(self.meta.seed ^ tick, i * 2 + salt));
+                    let (turn, far) = (roll(0) * std::f32::consts::TAU, least + roll(1) * (most - least));
+                    let at = p.position + Vec3::new(turn.cos() * far, 0.0, turn.sin() * far);
+                    let spot = self.standing_spot(at.x.floor() as i32, at.z.floor() as i32, p.position.y as i32)?;
+                    (biome(spot.as_vec3()) && self.open_sky(spot + IVec3::Y) && !self.seen_by_a_player(spot, 60.0)).then_some(spot)
+                });
+                if let Some(spot) = spot {
+                    found.push((id, species, spot, creature.def.name.clone(), quarry.every));
+                }
+            }
+        }
+        for (player, species, spot, name, every) in found {
+            let at = spot.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+            let seed = voxmar_engine::creature::mix(self.meta.seed ^ tick, player as u64);
+            let Some(id) = self.place_creature(species, at, seed, 0.0) else { continue };
+            self.start_rolls(id);
+            self.lairs.sought.insert((player, species), tick + (every * TICKS_PER_SECOND as f32) as u64);
+            if let Some(p) = self.players.get(&player) {
+                let to = at - p.position;
+                let text = Words::key(&boss_key(&name, "signs")).with("dir", crate::commands::compass(voxmar_engine::glam::Vec2::new(to.x, to.z)));
+                p.connection.send(ServerMessage::Chat { kind: ChatKind::Info, text });
+            }
+        }
+    }
+
+    /// The moment after for each boss whose body has come to the ground.
+    fn bosses_fallen(&mut self) {
+        let tick = self.tick;
+        let (down, falling): (Vec<_>, Vec<_>) = std::mem::take(&mut self.lairs.falling).into_iter().partition(|(due, ..)| *due <= tick);
+        self.lairs.falling = falling;
+        for (_, fallen, name, at) in down {
+            self.boss_fell(&fallen, &name, at);
+        }
+    }
+
+    /// The boss `name` fell at `at`: those near are told, and take heart; and its ground
+    /// answers (`Fallen`).
+    pub(crate) fn boss_fell(&mut self, fallen: &Fallen, name: &str, at: Vec3) {
+        let effect = fallen.effect.as_ref().and_then(|(effect, seconds)| Some((self.content.effects.find(effect)?, *seconds)));
+        for p in self.players.values_mut().filter(|p| p.joined && p.health.alive() && p.position.distance(at) <= HEARD) {
+            if let Some(effect) = effect {
+                p.give_effects(&[effect]);
+                p.changed(voxmar_engine::traits::VITALS);
+            }
+            p.connection.send(ServerMessage::Chat { kind: ChatKind::Info, text: Words::key(&boss_key(name, "fallen")) });
+        }
+        let Some((plant, most, reach)) = &fallen.bloom else { return };
+        let Some(plant) = self.content.blocks.id(plant) else { return };
+        let foot = at.floor().as_ivec3();
+        let r = reach.ceil() as i32;
+        let open = |cell: IVec3| self.block(cell).is_some_and(|b| b.is_air());
+        // Only on a lair's own floor: met anywhere else, the ground is not its to change.
+        let ground = |cell: IVec3| self.block(cell).is_some_and(|b| self.content.blocks.def(b).has_tag("lair")) && !self.placed.contains(&cell);
+        let mut cells: Vec<IVec3> = (-r..=r)
+            .flat_map(|x| (-r..=r).flat_map(move |z| (-2..=2).map(move |y| foot + IVec3::new(x, y, z))))
+            .filter(|&cell| (cell - foot).as_vec3().length() <= *reach && open(cell) && ground(cell - IVec3::Y))
+            .collect();
+        cells.sort_by_key(|cell| voxmar_engine::creature::mix(self.tick, (cell.x as u32 as u64) << 40 ^ (cell.z as u32 as u64) << 8 ^ cell.y as u64));
+        for cell in cells.into_iter().take(usize::from(*most)) {
+            self.set_block(cell, plant);
+        }
+    }
+
     /// A lair's boss fell: its lair rests.
     pub(crate) fn lair_boss_died(&mut self, id: u32) {
         let Some((&heart, _)) = self.lairs.bosses.iter().find(|&(_, &b)| b == id) else { return };
@@ -137,6 +250,23 @@ impl Server {
             let now = MendStoppers { fire: self.fire_within(cell, &mend.fire, mend.fire_reach), daylight, open_sky: self.open_sky(cell + IVec3::Y) };
             if mend.mends(now) {
                 mended.push((id, mend.health, species.def.health));
+            }
+        }
+        let live = &self.creatures.live;
+        self.lairs.knit.retain(|id, _| live.contains_key(id));
+        for &(id, health, _) in &mended {
+            let boss = &self.content.creatures.get(self.creatures.live[&id].species).def;
+            if !boss.boss {
+                continue;
+            }
+            let knit = self.lairs.knit.entry(id).or_default();
+            let before = *knit;
+            *knit = knit.saturating_add(health);
+            if before < KNIT && *knit >= KNIT {
+                let (key, at) = (boss_key(&boss.name, "mends"), self.creatures.live[&id].body.position);
+                for p in self.players.values().filter(|p| p.joined && p.position.distance(at) <= HEARD) {
+                    p.connection.send(ServerMessage::Chat { kind: ChatKind::Info, text: Words::key(&key) });
+                }
             }
         }
         for (id, health, most) in mended {
@@ -182,8 +312,7 @@ impl Server {
         live.tracking = None;
         live.held_until = tick + (hold * TICKS_PER_SECOND as f32).round() as u64;
         live.changed = true;
-        let (ns, short) = name.split_once(':').unwrap_or(("base", &name));
-        let key = format!("boss.{ns}.{short}.phase.{phase}");
+        let key = boss_key(&name, &format!("phase.{phase}"));
         for player in self.players.values().filter(|p| p.joined && p.position.distance(at) <= HEARD) {
             player.connection.send(ServerMessage::Chat { kind: ChatKind::Info, text: Words::key(&key) });
         }
@@ -232,6 +361,112 @@ mod tests {
         server
     }
 
+    /// Every boss leaves something behind: words in English and Japanese, an effect and a plant
+    /// there are; and one a quest sends players after has signs and a quest there is.
+    #[test]
+    fn every_boss_has_a_moment_after_and_every_quarry_signs() {
+        let content = crate::test_content();
+        let lang = |code: &str| std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../assets/content/base/lang/{code}.ron"))).unwrap();
+        let (en, ja) = (lang("en"), lang("ja"));
+        let said = |key: &str| assert!(en.contains(&format!("\"{key}\"")) && ja.contains(&format!("\"{key}\"")), "no words for {key}");
+        for (_, species) in content.creatures.iter().filter(|(_, s)| s.def.boss) {
+            let name = &species.def.name;
+            let fallen = species.def.fallen.as_ref().unwrap_or_else(|| panic!("{name} falls and nothing comes of it"));
+            said(&boss_key(name, "fallen"));
+            if species.def.mend.is_some() {
+                said(&boss_key(name, "mends"));
+            }
+            assert!(fallen.effect.as_ref().is_none_or(|(effect, _)| content.effects.find(effect).is_some()), "{name}: {fallen:?}");
+            assert!(fallen.bloom.as_ref().is_none_or(|(plant, ..)| content.blocks.id(plant).is_some()), "{name}: {fallen:?}");
+        }
+        let mut sought = 0;
+        for (_, species) in content.creatures.iter() {
+            let Some(quarry) = &species.def.quarry else { continue };
+            sought += 1;
+            assert!(content.quests.get(&quarry.quest).is_some(), "{} is sought by no quest `{}`", species.def.name, quarry.quest);
+            assert!(quarry.near.0 >= 24.0 && quarry.near.0 <= quarry.near.1, "{:?}", quarry.near);
+            said(&boss_key(&species.def.name, "signs"));
+        }
+        assert!(sought > 0);
+    }
+
+    /// The Rootmother's fall is told, heartens who is near, and lights her floor.
+    #[test]
+    fn a_boss_that_falls_leaves_a_moment_behind() {
+        let mut server = fixture(Vec3::new(20.5, 200.0, 20.5));
+        let id = server.place_creature(rootmother(&server), Vec3::new(24.5, 200.0, 20.5), 1, 0.0).unwrap();
+        server.creatures.live.get_mut(&id).unwrap().hurt_by = Some(1);
+        // Her hollow's floor about her, and bare stone past it.
+        let floor = server.content.blocks.expect("base:hollow_floor");
+        for (x, z) in (18..=31).flat_map(|x| (14..=27).map(move |z| (x, z))) {
+            server.set_block(IVec3::new(x, FLOOR, z), floor);
+        }
+        server.creature_dies(id);
+        server.bosses_fallen();
+        assert!(server.players[&1].timed_effects.is_empty(), "her body is still falling");
+        server.tick += 6 * TICKS_PER_SECOND as u64;
+        server.bosses_fallen();
+        let triumph = server.content.effects.find("base:triumph").unwrap();
+        assert!(server.players[&1].timed_effects.iter().any(|&(e, _)| e == triumph));
+        let lichen = server.content.blocks.expect("base:glow_lichen");
+        let lit = (14..=34).flat_map(|x| (10..=30).map(move |z| IVec3::new(x, 200, z))).filter(|&p| server.block(p) == Some(lichen)).count();
+        assert_eq!(lit, 24);
+        // On any other ground she leaves none.
+        let id = server.place_creature(rootmother(&server), Vec3::new(50.5, 200.0, 50.5), 1, 0.0).unwrap();
+        server.creatures.live.get_mut(&id).unwrap().hurt_by = Some(1);
+        server.creature_dies(id);
+        server.tick += 6 * TICKS_PER_SECOND as u64;
+        server.bosses_fallen();
+        let strewn = (40..=60).flat_map(|x| (40..=60).map(move |z| IVec3::new(x, 200, z))).filter(|&p| server.block(p) == Some(lichen)).count();
+        assert_eq!(strewn, 0);
+    }
+
+    /// Old Tusk is about for one who seeks him, in his woods by day: once, out of sight, and
+    /// not for one whose quest is not open yet, nor by night.
+    #[test]
+    fn old_tusk_is_there_for_whoever_seeks_him() {
+        let mut server = crate::test_server();
+        let tusk = server.content.creatures.id("base:old_tusk").unwrap();
+        let def = server.content.creatures.get(tusk).def.clone();
+        let quest = server.content.quests.get(&def.quarry.as_ref().unwrap().quest).unwrap().clone();
+        // The nearest of his woods to the spawn, its land loaded round.
+        let home = |server: &Server, at: IVec2| {
+            let biome = server.overworld.biomes().get(server.overworld.site(at.x, at.y).biome);
+            def.habitat.biome_weight(&biome.name, &biome.tags) > 0.0
+        };
+        let around = |at: IVec2| (0..12).map(move |i| at + (voxmar_engine::glam::Vec2::from_angle(i as f32 * 0.52) * 46.0).as_ivec2());
+        let spawn = server.spawn.floor().as_ivec3();
+        let wood = (0..200).flat_map(|ring| (0..16).map(move |i| IVec2::new(spawn.x, spawn.z) + (voxmar_engine::glam::Vec2::from_angle(i as f32 * 0.4) * ring as f32 * 24.0).as_ivec2())).find(|&at| home(&server, at) && around(at).all(|p| home(&server, p) && server.overworld.height(p.x, p.y) > voxmar_worldgen::SEA_LEVEL)).expect("a wood of his");
+        for (x, z) in (-3..=3).flat_map(|x| (-3..=3).map(move |z| (x, z))) {
+            let pos = ColumnPos::of_block(IVec3::new(wood.x + x * 32, 0, wood.y + z * 32));
+            let column = voxmar_worldgen::Generator::generate(&*server.overworld, pos);
+            server.world.insert(pos, Arc::new(column));
+        }
+        let at = Vec3::new(wood.x as f32 + 0.5, server.overworld.height(wood.x, wood.y) as f32 + 1.0, wood.y as f32 + 0.5);
+        let (client, connection) = voxmar_protocol::local_pair();
+        let mut player = crate::player::Player::new(1, connection, at, 2, server.tick, server.survival.max_health, &server.config.limits);
+        player.joined = true;
+        server.players.insert(1, player);
+        let about = |server: &Server| server.creatures.live.values().filter(|c| c.species == tusk).map(|c| c.body.position.distance(at)).collect::<Vec<_>>();
+        server.day = TICKS_PER_DAY as f64 * 0.25;
+        server.raise_quarry();
+        assert!(about(&server).is_empty(), "his quest is not open");
+        server.players.get_mut(&1).unwrap().quests_done.extend(quest.after.iter().map(|a| a.split('|').next().unwrap().to_owned()));
+        server.day = TICKS_PER_DAY as f64 * 0.9;
+        server.raise_quarry();
+        assert!(about(&server).is_empty(), "he is out by day");
+        server.day = TICKS_PER_DAY as f64 * 0.25;
+        // The ground may refuse a try or two.
+        for _ in 0..40 {
+            server.tick += 20;
+            server.raise_quarry();
+        }
+        let found = about(&server);
+        assert!(found.len() == 1 && (30.0..70.0).contains(&found[0]), "{found:?}");
+        let told = std::iter::from_fn(|| client.try_recv().ok().flatten()).filter(|m| matches!(m, ServerMessage::Chat { kind: ChatKind::Info, .. })).count();
+        assert_eq!(told, 1);
+    }
+
     fn rootmother(server: &Server) -> CreatureId {
         server.content.creatures.id("base:rootmother").expect("the Rootmother")
     }
@@ -268,26 +503,25 @@ mod tests {
         let mend = server.content.creatures.get(rootmother(&server)).def.mend.clone().unwrap();
         mend_later(&mut server);
         assert_eq!(health(&server, id), 60 + mend.health, "mends in the dark");
-        // A blow just landed: not yet.
-        server.creatures.live.get_mut(&id).unwrap().fought = Some((1, server.tick + 10 * TICKS_PER_SECOND as u64));
+        // Blows landing do not hold her back: only what stops her does.
+        server.creatures.live.get_mut(&id).unwrap().fought = Some((1, server.tick));
         mend_later(&mut server);
-        assert_eq!(health(&server, id), 60 + mend.health, "not while blows land");
-        server.creatures.live.get_mut(&id).unwrap().fought = None;
+        assert_eq!(health(&server, id), 60 + 2 * mend.health, "nor do blows stop it");
         // A campfire three blocks off.
         let campfire = server.content.blocks.expect("base:campfire");
         server.set_block(IVec3::new(23, FLOOR + 1, 20), campfire);
         mend_later(&mut server);
-        assert_eq!(health(&server, id), 60 + mend.health, "a fire near her stops it");
+        assert_eq!(health(&server, id), 60 + 2 * mend.health, "a fire near her stops it");
         server.set_block(IVec3::new(23, FLOOR + 1, 20), BlockId::AIR);
         // Broad day, open sky: the sun on her.
         server.day = day_at(|l| l >= 1.0);
         mend_later(&mut server);
-        assert_eq!(health(&server, id), 60 + mend.health, "the sun on her stops it");
+        assert_eq!(health(&server, id), 60 + 2 * mend.health, "the sun on her stops it");
         // Under a roof the day is nothing to her.
         let stone = server.content.blocks.expect("base:stone");
         server.set_block(IVec3::new(20, FLOOR + 6, 20), stone);
         mend_later(&mut server);
-        assert_eq!(health(&server, id), 60 + 2 * mend.health, "under a roof she mends by day");
+        assert_eq!(health(&server, id), 60 + 3 * mend.health, "under a roof she mends by day");
     }
 
     /// Below half she rears into her second phase, held still, her wind-up undone, and

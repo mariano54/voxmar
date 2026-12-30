@@ -230,8 +230,10 @@ impl SpawnKit {
         let mut sites: Vec<(i32, IVec2)> = Vec::new();
         let (near, far) = camp.away;
         // Every two blocks out, past the range it is meant for if need be, and every way
-        // round, a little off the middle of the view first: straight ahead is the vista's.
-        for out in (near as i32 / 2 * 2 - 4..=far as i32 + 10).step_by(2) {
+        // round, a little off the middle of the view first: straight ahead is the vista's. One
+        // to the side, out of the view a player wakes to, only for want of any before them, be
+        // it further out or down the hill they look over.
+        for out in (near as i32 / 2 * 2 - 4..=far as i32 + 18).step_by(2) {
             for turn in 0..24 {
                 let bend = 14.0 + 15.0 * (turn / 2) as f32;
                 let bend = if turn % 2 == 0 { bend } else { -bend };
@@ -240,16 +242,23 @@ impl SpawnKit {
                 let height = land.height(middle.x, middle.y);
                 let off = (height + 1 - spawn.y as i32).abs();
                 let level = |&(_, x, z): &(BlockId, i32, i32)| (land.height(middle.x + x, middle.y + z) - height).abs();
-                if height < SEA_LEVEL || off > 7 || camp.pieces.iter().any(|p| level(p) > 1) {
+                let before = turn < 6;
+                if height < SEA_LEVEL || off > if before { 14 } else { 7 } || camp.pieces.iter().any(|p| level(p) > 1) {
                     continue;
                 }
                 let steps: i32 = camp.pieces.iter().map(level).sum();
                 let wide = (near as i32 - out).max(out - far as i32).max(0);
-                sites.push((steps * 3 + off * 2 + turn * 2 + wide * 2, middle));
+                sites.push((steps * 3 + off * 2 + turn * 2 + wide * 2 + if before { 0 } else { 60 }, middle));
             }
         }
         sites.sort_unstable_by_key(|&(cost, at)| (cost, at.x, at.y));
         sites.into_iter().map(|(_, at)| at).collect()
+    }
+
+    /// Whether a player at `spawn` facing `ahead` would have the camp before them, by the land's
+    /// heights: always, with no camp to leave.
+    pub fn in_view(&self, land: &Overworld, spawn: Vec3, ahead: Vec3) -> bool {
+        self.camp.is_none() || self.camp_sites(land, spawn, ahead).first().is_some_and(|at| (Vec3::new(at.x as f32, spawn.y, at.y as f32) - spawn).with_y(0.0).normalize_or_zero().dot(ahead) > 0.7)
     }
 
     /// The camp's cells about `middle` in `world`, whose columns must be loaded; none unless
@@ -324,9 +333,10 @@ impl crate::Server {
 /// The way worth waking to from `from` (a player's feet), as a unit direction over the
 /// ground: open before them, with far land in sight, a height or water on the skyline, and
 /// no slope or wood in their face, nor a bush or a trunk that `stands` close before their
-/// eyes. From the land's heights and what is loaded about them, so it is quick and the same on
+/// eyes. Of the ways nearly as fine as the finest (`WORTH`), one that `holds` something to walk
+/// to (the camp's smoke) comes first. From the land's heights and what is loaded about them, so it is quick and the same on
 /// every machine.
-pub fn view(land: &Overworld, from: Vec3, stands: impl Fn(IVec3) -> bool) -> Vec3 {
+pub fn view(land: &Overworld, from: Vec3, stands: impl Fn(IVec3) -> bool, holds: impl Fn(Vec3) -> bool) -> Vec3 {
     const FAR: [f32; 12] = [6.0, 10.0, 15.0, 22.0, 32.0, 46.0, 66.0, 95.0, 135.0, 190.0, 270.0, 380.0];
     let eye = from.y + voxmar_engine::physics::player::EYE_HEIGHT;
     let way = |i: usize| Quat::from_rotation_y(i as f32 / WAYS as f32 * std::f32::consts::TAU) * Vec3::NEG_Z;
@@ -365,8 +375,15 @@ pub fn view(land: &Overworld, from: Vec3, stands: impl Fn(IVec3) -> bool) -> Vec
     let scores: Vec<f32> = (0..WAYS).map(score).collect();
     // A view is as wide as the eye's: its neighbours count with it.
     let wide = |i: usize| (-3i32..=3).map(|d| scores[(i as i32 + d).rem_euclid(WAYS as i32) as usize] * (4 - d.abs()) as f32).sum::<f32>();
-    way((0..WAYS).max_by(|&a, &b| wide(a).total_cmp(&wide(b))).unwrap_or(0))
+    let mut ways: Vec<(f32, usize)> = (0..WAYS).map(|i| (wide(i), i)).collect();
+    ways.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let best = ways[0];
+    way(ways.iter().take_while(|(worth, _)| best.0 - worth <= WORTH).map(|&(_, i)| i).find(|&i| holds(way(i))).unwrap_or(best.1))
 }
+
+/// How much less fine (of a view's weighed score, some 16 to 60) a way may be than the finest and
+/// be taken for the camp in it.
+const WORTH: f32 = 22.0;
 
 #[cfg(test)]
 mod tests {
@@ -492,7 +509,7 @@ mod tests {
             let mut server = crate::Server::new(config, meta, save, crate::save::WorldState::default(), content.clone(), incoming, console);
             let (spawn, ahead) = (server.spawn, server.spawn_view());
             let feet = spawn.floor().as_ivec3();
-            let lit = (-36..=36).flat_map(|x| (-36..=36).flat_map(move |z| (-10..=10).map(move |y| feet + IVec3::new(x, y, z)))).find(|&p| server.world.block(p) == Some(fire));
+            let lit = (-44..=44).flat_map(|x| (-44..=44).flat_map(move |z| (-18..=18).map(move |y| feet + IVec3::new(x, y, z)))).find(|&p| server.world.block(p) == Some(fire));
             let to = lit.map(|p| (p.as_vec3() + 0.5 - spawn).with_y(0.0));
             println!("camp: seed {seed} faces {:.2}, {:.2}: {}", ahead.x, ahead.z, to.map_or("none".into(), |to| format!("{:.0} blocks off, {:.0} degrees from ahead", to.length(), to.angle_between(ahead).to_degrees())));
         }

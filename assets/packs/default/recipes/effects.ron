@@ -597,6 +597,19 @@
             "......kwk.",
             ".......k..",
         ])]),
+        // A gold cup, held high.
+        "ui/effect/triumph": (size: (10, 10), layers: [Grid(legend: {'k': "#1a1410", 'g': "#c08a20", 'G': "#f0c040", 'W': "#fff0a8", 'b': "#7a5418"}, rows: [
+            ".kkkkkkkk.",
+            "kgkGWGgkgk",
+            "k.kGWGgk.k",
+            ".kkGWGgkk.",
+            "..kGGGgk..",
+            "...kGgk...",
+            "....kk....",
+            "...kGgk...",
+            "..kbbbbk..",
+            "...kkkk...",
+        ])]),
         // A blade with a glint along its edge.
         "ui/effect/keen_edge": (size: (10, 10), layers: [Grid(legend: {'k': "#1a1a22", 's': "#8a92a0", 'S': "#e0e8f0", 'W': "#ffffff", 'w': "#8a5a30"}, rows: [
             "........W.",
