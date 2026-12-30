@@ -295,15 +295,25 @@ impl Stage {
     }
 
     /// The moment to start `now`, if one waits and the stage is free: nothing showing, or
-    /// what shows has held for its turn.
-    fn next(&mut self, now: f32, celebrations: &Celebrations) -> Option<&Moment> {
+    /// what shows has held for its turn. What was come upon waits for `calm`: a card with a
+    /// creature's name has no place over a fight with it.
+    fn next(&mut self, now: f32, calm: bool, celebrations: &Celebrations) -> Option<&Moment> {
         let free = self.showing.as_ref().is_none_or(|(moment, at)| now - at >= celebrations.look(moment).hold);
         if !free {
             return None;
         }
-        let moment = self.waiting.pop_front()?;
+        let turn = self.waiting.iter().position(|moment| calm || !matches!(moment, Moment::Found { .. }))?;
+        let moment = self.waiting.remove(turn)?;
         self.showing = Some((moment, now));
         self.showing.as_ref().map(|(moment, _)| moment)
+    }
+
+    /// A fight breaks out under a card of something come upon: it goes, from now.
+    fn give_way(&mut self, now: f32, celebrations: &Celebrations) {
+        if let Some((moment @ Moment::Found { .. }, at)) = &mut self.showing {
+            let banner = &celebrations.look(moment).banner;
+            *at = at.min(now - (banner.seconds - banner.fade));
+        }
     }
 }
 
@@ -399,11 +409,26 @@ fn claimed<'a>(before: &[QuestState], now: &'a [QuestState]) -> Vec<&'a str> {
     now.iter().filter(|s| s.claimed && before.iter().find(|w| w.name == s.name).is_some_and(|w| w.done && !w.claimed)).map(|s| s.name.as_str()).collect()
 }
 
+/// Seconds after the last blow either way that a fight is over, for what waits on it.
+const CALM: f32 = 5.0;
+
 /// Starts the next moment when its turn comes: its jingle, and its bursts around the
 /// player.
-fn advance(time: Res<Time>, celebrations: Res<Celebrations>, launch: Res<Launch>, mut stage: ResMut<Stage>, mut sounds: MessageWriter<UiSound>) {
+#[allow(clippy::too_many_arguments)]
+fn advance(
+    time: Res<Time>,
+    celebrations: Res<Celebrations>,
+    launch: Res<Launch>,
+    (creatures, fighting, boss): (Res<crate::creatures::Creatures>, Res<crate::fight::Fighting>, Res<super::boss::BossFight>),
+    mut stage: ResMut<Stage>,
+    mut sounds: MessageWriter<UiSound>,
+) {
     let now = time.elapsed_secs();
-    let Some(moment) = stage.next(now, &celebrations).cloned() else { return };
+    let calm = !boss.on() && creatures.fighting(now, CALM).is_none() && fighting.hurt.last().is_none_or(|&(.., at)| time.elapsed_secs_f64() - at > f64::from(CALM));
+    if !calm {
+        stage.give_way(now, &celebrations);
+    }
+    let Some(moment) = stage.next(now, calm, &celebrations).cloned() else { return };
     if let Some(tune) = jingle(&moment, &celebrations, |name| launch.content.quests.get(name).is_some_and(|q| q.capstone)) {
         sounds.write(tune);
     }
@@ -559,7 +584,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
     commands.spawn((row, GlobalZIndex(1), BannerRow, Visibility::Hidden)).with_children(|row| {
         row.spawn((plate, BannerPlate, BackgroundGradient::default())).with_children(|plate| {
             let line = |lines: &mut ChildSpawnerCommands, line: BannerText, size: f32, color: Color| {
-                lines.spawn((Node { max_width: Val::Px(220.0 * PX), ..default() }, shadowed(font, "", size, color), TextLayout::default().with_justify(Justify::Center), line));
+                lines.spawn((Node { max_width: Val::Px(if line == BannerText::Opens { 176.0 } else { 220.0 } * PX), ..default() }, shadowed(font, "", size, color), TextLayout::default().with_justify(Justify::Center), line));
             };
             let rays = Piece::Rays.size();
             let mark = Node { width: Val::Px(rays.x), height: Val::Px(rays.y * 0.62), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() };
@@ -631,7 +656,7 @@ fn words(moment: &Moment, celebrations: &Celebrations, locale: &Locale, launch: 
 
 /// Whether something is up that the banner must not sit over: a screen (the chat line
 /// excepted, at the bottom), death's, or the debug overlay.
-fn covered(ui: &UiState, dead: bool, debug: bool) -> bool {
+pub(super) fn covered(ui: &UiState, dead: bool, debug: bool) -> bool {
     ui.inventory_open || ui.character_open || ui.journal_open || ui.quests_open || ui.menu_open || ui.recipes_open || dead || debug
 }
 
@@ -669,7 +694,8 @@ fn draw(
     mut marks: Query<&mut Node, (Without<BannerIcon>, Without<BannerText>, Without<BannerPortrait>, Without<BannerGifts>)>,
     mut icon: Query<(&mut ImageNode, &mut Node), (With<BannerIcon>, Without<BannerPlate>)>,
     mut lines: Query<(&BannerText, &mut Text, &mut TextColor, &mut TextShadow, &mut Node), Without<BannerIcon>>,
-    mut drawn: Local<Option<Moment>>,
+    // The moment drawn, and whether it has the long line of what a level opens.
+    mut drawn: Local<Option<(Moment, bool)>>,
 ) {
     let Ok(mut visibility) = row.single_mut() else { return };
     let now = time.elapsed_secs();
@@ -683,18 +709,20 @@ fn draw(
     let banner = &celebrations.look(moment).banner;
     let since = now - at;
     let (alpha, scale) = banner_at(banner, since);
-    let new = drawn.as_ref() != Some(moment);
-    if new {
-        *drawn = Some(moment.clone());
-    }
+    let new = drawn.as_ref().is_none_or(|(was, _)| was != moment);
     let (texts, image) = if new || locale.is_changed() { words(moment, &celebrations, &locale, &launch, images.as_deref(), &settings.claim_key.name(&locale)) } else { Default::default() };
+    if new {
+        *drawn = Some((moment.clone(), !texts[3].is_empty()));
+    }
+    let long = drawn.as_ref().is_some_and(|(_, long)| *long);
     if let Ok((mut transform, mut shade)) = plate.single_mut() {
         // A dusk behind it, so its words read over a bright sky.
         let dusk = Color::srgb(0.02, 0.03, 0.08);
         *shade = BackgroundGradient::from(RadialGradient::new(
             UiPosition::CENTER,
-            RadialGradientShape::ClosestSide,
-            vec![ColorStop::percent(dusk.with_alpha(0.80 * alpha), 0.0), ColorStop::percent(dusk.with_alpha(0.62 * alpha), 60.0), ColorStop::percent(dusk.with_alpha(0.0), 100.0)],
+            // As wide as its words.
+            if long { RadialGradientShape::Ellipse(Val::Percent(50.0), Val::Percent(54.0)) } else { RadialGradientShape::ClosestSide },
+            vec![ColorStop::percent(dusk.with_alpha(0.80 * alpha), 0.0), ColorStop::percent(dusk.with_alpha(0.70 * alpha), 62.0), ColorStop::percent(dusk.with_alpha(0.0), 100.0)],
         ));
         transform.scale = Vec2::splat(if settings.reduce_motion { 1.0 } else { scale });
     }
@@ -854,10 +882,21 @@ mod tests {
         let mut stage = Stage::default();
         stage.ask(Moment::Level(SkillId(2), 5));
         stage.ask(Moment::Quest("first_fire".into()));
-        assert_eq!(stage.next(0.0, &looks), Some(&Moment::Quest("first_fire".into())));
-        assert_eq!(stage.next(looks.quest.hold - 0.01, &looks), None);
-        assert_eq!(stage.next(looks.quest.hold, &looks), Some(&Moment::Level(SkillId(2), 5)));
-        assert_eq!(stage.next(100.0, &looks), None);
+        assert_eq!(stage.next(0.0, true, &looks), Some(&Moment::Quest("first_fire".into())));
+        assert_eq!(stage.next(looks.quest.hold - 0.01, true, &looks), None);
+        assert_eq!(stage.next(looks.quest.hold, true, &looks), Some(&Moment::Level(SkillId(2), 5)));
+        assert_eq!(stage.next(100.0, true, &looks), None);
+        // Something come upon in a fight waits for its end, and lets what is not held pass.
+        let met = Moment::Found { page: Page::Monsters, name: "base:shambler".into(), title: "Shambler".into() };
+        stage.ask(met.clone());
+        assert_eq!(stage.next(200.0, false, &looks), None);
+        stage.ask(Moment::Level(SkillId(2), 7));
+        assert_eq!(stage.next(200.0, false, &looks), Some(&Moment::Level(SkillId(2), 7)));
+        assert_eq!(stage.next(300.0, true, &looks), Some(&met));
+        // One showing as a fight breaks out has only its fade left.
+        stage.give_way(300.5, &looks);
+        let banner = &looks.discovery.banner;
+        assert!(stage.showing.as_ref().is_some_and(|(_, at)| (300.5 - at - (banner.seconds - banner.fade)).abs() < 1e-3));
         // The level showing, told again (or lower), does not come round a second time.
         stage.ask(Moment::Level(SkillId(2), 5));
         stage.ask(Moment::Level(SkillId(2), 4));

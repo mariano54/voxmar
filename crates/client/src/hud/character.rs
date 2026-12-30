@@ -18,7 +18,7 @@ use crate::ui::skin::{PX, Piece};
 use crate::ui::presence::{Presence, Wanted};
 use crate::ui::widgets::{
     ACCENT, BODY, ButtonStyle, GOLD, HoverShade, LARGE, MUTED, Meter, SCRIM, SOFT, ScrollList, TEXT, UiFont, ink, panel, screen, set_meter, shadowed,
-    space, spawn_button, spawn_heading, spawn_meter, spawn_rule, spawn_scroll_more, spawn_section, text,
+    space, spawn_button, spawn_heading, spawn_meter, spawn_scroll_more, spawn_section, text,
 };
 
 pub struct CharacterPlugin;
@@ -122,9 +122,10 @@ struct HealthMeter;
 
 const WIDTH: f32 = 560.0 * PX;
 const LEFT: f32 = 128.0 * PX;
+const FIGURE: f32 = 123.0 * PX;
 /// Skill tiles across: three, so fifteen skills stand in five rows with no scrolling.
 const COLUMNS: u16 = 3;
-/// The line at the foot of the panel: what can be done next, or the skill pointed at.
+/// The line under the skills: what can be done here, or how far the skill pointed at is.
 #[derive(Component)]
 struct CharacterHint;
 /// The player's combat level, under their figure.
@@ -148,7 +149,9 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, launch: Res<Launch>) {
                     // The player, as others see them, over their name and combat level.
                     let pane = Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, padding: UiRect::all(Val::Px(space::HAIR + PX)), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, ..default() };
                     left.spawn((pane, Piece::Tray.image())).with_children(|pane| {
-                        pane.spawn(Node { flex_grow: 1.0, width: Val::Percent(100.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() }).with_children(super::doll::spawn);
+                        // The air over their head and under their feet is cut a little, or the
+                        // panel would stand under the bar in a small window.
+                        pane.spawn(Node { flex_grow: 1.0, height: Val::Px(FIGURE), width: Val::Percent(100.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, overflow: Overflow::clip(), ..default() }).with_children(super::doll::spawn);
                         pane.spawn(shadowed(font, launch.name.clone(), BODY, TEXT));
                         pane.spawn((shadowed(font, "", BODY, GOLD), CombatLine));
                     });
@@ -175,13 +178,16 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, launch: Res<Launch>) {
                             ..default()
                         };
                         under.spawn((SkillList, list));
-                        spawn_section(under, font, "character.effects");
+                        under.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), ..default() }).with_children(|head| {
+                            head.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, ..default() }).with_children(|line| spawn_section(line, font, "character.effects"));
+                            head.spawn((text(font, "", BODY, MUTED), crate::lang::TightLine, CharacterHint));
+                        });
                         let effects = Node {
                             display: Display::Grid,
                             grid_template_columns: RepeatedGridTrack::flex(2, 1.0),
                             column_gap: Val::Px(space::GAP),
                             row_gap: Val::Px(space::INNER),
-                            height: Val::Px(34.0 * PX),
+                            height: Val::Px(31.0 * PX),
                             align_content: AlignContent::Start,
                             overflow: Overflow::scroll_y(),
                             ..default()
@@ -207,8 +213,6 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, launch: Res<Launch>) {
                     spawn_scroll_more(right, font, page);
                 });
             });
-            spawn_rule(card, space::GAP);
-            card.spawn((CharacterHint, text(font, "", BODY, MUTED)));
         });
         mark_screen(root, GameScreen::Character);
     });
@@ -320,7 +324,7 @@ fn draw_skills(
     let pointed = tiles.iter().find(|(_, i)| **i != Interaction::None).map(|(row, _)| row.0).filter(|_| guide.0.is_none());
     let words = match pointed {
         Some(id) => format!("{}{}{}", locale.skill(skills.get(id)), locale.get("language.dot"), standing(&locale, skills, player.skills.xp(id)).2),
-        None => locale.get(if guide.0.is_some() { "character.guide_hint" } else { "character.hint" }).to_owned(),
+        None => locale.get("character.hint").to_owned(),
     };
     if let Ok(mut text) = hint.single_mut()
         && text.0 != words

@@ -683,6 +683,9 @@ fn open_world(config: &mut ServerConfig) -> std::io::Result<(Option<WorldSave>, 
             meta.draw_key = config.draw_key.unwrap_or_else(save::random_key);
         }
         meta
+    } else if save.has_land() {
+        // Never a new world over the land of one whose `world.ron` is lost.
+        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, format!("{} holds land but no world.ron: put one back, as a copy of its world.ron.bak", dir.display())));
     } else {
         let name = dir.file_name().map_or_else(|| "world".into(), |name| name.to_string_lossy().into_owned());
         let meta = keyed(WorldMeta::new(name, config.seed, new_mode));
