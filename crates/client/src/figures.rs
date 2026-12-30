@@ -374,8 +374,7 @@ pub(crate) fn show(
     remote: Res<RemotePlayers>,
     world: Res<ClientWorld>,
     pieces: Option<Res<crate::render::particles::TexturePieces>>,
-    light: Res<crate::render::SceneLight>,
-    atmosphere: Res<crate::render::atmosphere::SharedAtmosphere>,
+    (light, lamps, atmosphere): (Res<crate::render::SceneLight>, Res<crate::render::lamps::Lamps>, Res<crate::render::atmosphere::SharedAtmosphere>),
     mut figures: ResMut<Figures>,
     mut models: ResMut<ItemModels>,
     mut assets: (ResMut<Assets<Mesh>>, ResMut<Assets<SkinnedMeshInverseBindposes>>, ResMut<Assets<SkinMaterial>>, ResMut<Assets<Image>>),
@@ -534,7 +533,7 @@ pub(crate) fn show(
         // Lit as the ground it stands on, as creatures are.
         let cell = (figure.position + Vec3::Y * 0.5).floor().as_ivec3();
         let (sky, block) = (sky_light(&world, cell), block_light(&world, cell));
-        let lit = light.at(sky, block);
+        let lit = light.by_lamps(sky, block, lamps.hue(figure.position));
         let step = |c: f32| (c * crate::creatures::LIGHT_STEPS).round() / crate::creatures::LIGHT_STEPS;
         let colour = Color::LinearRgba(LinearRgba::rgb(step(lit.red), step(lit.green), step(lit.blue)));
         if skins.get(&figure.material).is_some_and(|m| m.base.base_color != colour)

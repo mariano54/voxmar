@@ -320,7 +320,7 @@ fn cloud_layer(a: Atmosphere, eye: vec3<f32>, direction: vec3<f32>, distance: f3
             // Lightning inside the cloud lights it from within, a few hundred blocks round.
             // And sunlight come down through the cloud, more where it is thinner, so an underside
             // is modelled in soft greys from its bright rim to its heart rather than one flat tone.
-            var inner = sunlight * max(to_sun.y, 0.0) * SUN_THROUGH * exp(-2.6 * max(dh.z, 0.0)) * (1.0 - 0.8 * storm);
+            var inner = sunlight * max(to_sun.y, 0.0) * SUN_THROUGH * exp(-2.6 * max(dh.z, 0.0)) * (1.0 - storm);
             if a.cloud_flash.w > 0.0 {
                 let to_flash = p - a.cloud_flash.xyz;
                 inner += FLASH_LIGHT * a.cloud_flash.w * exp(-dot(to_flash, to_flash) / (FLASH_REACH * FLASH_REACH));

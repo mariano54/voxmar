@@ -1058,7 +1058,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
         let clump = leaf_clump(in.world_position, face);
         if atmosphere.ground.z > 0.0 {
             // Snow lies on the shoulders of the clumps.
-            surface = vec4(mix(surface.rgb, SNOW, snow_on(in.world_position, clump.normal) * smoothstep(0.7, 1.0, in.light.y)), surface.a);
+            surface = vec4(mix(surface.rgb, SNOW, snow_on(in.world_position, vec3(0.0, saturate(0.5 * clump.normal.y + 0.6 * NORMALS[face].y), 0.0)) * smoothstep(0.7, 1.0, in.light.y)), surface.a);
         }
         // Each clump its own shade, and every few trees their own hue, from cool to sunny.
         let tone = value_noise3(vec3(in.world_position.xz / 11.0, 5.0)) - 0.5;

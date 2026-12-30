@@ -7,7 +7,7 @@
 //! exact for a single lamp, so the shaders (atmosphere.wgsl, `lamp_shade`; lighting.wgsl,
 //! `lamp_light`) shade every face by its turn to the flame and brighten the pool about it, a
 //! grove of glowcaps lies in teal light, and the engine's level still stops it all at walls.
-//! What moves, creatures and people, asks `Lamps::lighting` where it stands instead.
+//! What moves, creatures and people, asks `Lamps::hue` where it stands instead.
 
 use bevy::prelude::*;
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
@@ -57,30 +57,20 @@ struct Boxes {
     places: Vec<[f16; 4]>,
 }
 
-/// The lamp that lights a place, a blend of those near it.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Lit {
-    /// Where it stands in the world, and its level over 15; 0 for none.
-    pub lamp: Vec4,
-    /// Its hue, linear, times the share of the light that is coloured, and that share.
-    pub hue: Vec4,
-}
-
 impl Lamps {
     /// For `Atmosphere::lamps`.
     pub fn place(&self) -> Vec4 {
         self.0.as_ref().map_or(Vec4::ZERO, |boxes| boxes.corner.as_vec3().extend(CELL as f32))
     }
 
-    /// What lights a body standing at `at`, for its material: shaders that bind the boxes look
-    /// it up for every point instead.
-    pub fn lighting(&self, at: Vec3) -> Lit {
+    /// The hue of the lamps' light where a body stands, linear, times the share of it that is
+    /// coloured, and that share: shaders that bind the boxes look it up for every point instead.
+    pub fn hue(&self, at: Vec3) -> Vec4 {
         let mut sum = Sum::default();
         for lamp in self.0.iter().flat_map(|boxes| &boxes.lamps) {
             sum.add(lamp, at);
         }
-        let (hue, place) = sum.mean();
-        Lit { lamp: if place.w > 0.0 { (at + place.truncate()).extend(place.w) } else { Vec4::ZERO }, hue }
+        sum.mean().0
     }
 }
 
@@ -281,7 +271,7 @@ mod tests {
     }
 
     /// Between cells the blend of their offsets to a lamp is the point's own, so light is
-    /// shaded from exactly where the flame is; and a body asks for the same.
+    /// shaded from exactly where the flame is; and a body asks for its hue.
     #[test]
     fn every_place_knows_where_its_lamp_stands() {
         let lamps = lamps();
@@ -299,8 +289,7 @@ mod tests {
         assert!((point + blended.truncate()).distance(lamps[0].at) < 0.05, "{blended}");
         assert!((blended.w - 0.8).abs() < 0.01);
         let near = Lamps(Some(Arc::new(Boxes { lamps: lamps.to_vec(), ..default() })));
-        let lit = near.lighting(point);
-        assert!(lit.lamp.truncate().distance(lamps[0].at) < 0.05 && lit.hue.w > 0.99, "{lit:?}");
-        assert_eq!(near.lighting(Vec3::new(20.0, 90.0, 20.0)), Lit::default());
+        assert!(near.hue(point).w > 0.99);
+        assert_eq!(near.hue(Vec3::new(20.0, 90.0, 20.0)), Vec4::ZERO);
     }
 }

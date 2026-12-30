@@ -852,6 +852,7 @@ struct Drawn<'w, 's> {
 #[derive(bevy::ecs::system::SystemParam)]
 struct Air<'w> {
     light: Res<'w, crate::render::SceneLight>,
+    lamps: Res<'w, crate::render::lamps::Lamps>,
     atmosphere: Res<'w, crate::render::atmosphere::SharedAtmosphere>,
 }
 
@@ -1906,7 +1907,7 @@ fn show(
         let light = if def.body.glows {
             LinearRgba::WHITE
         } else {
-            scene_light.at(sky_light(&world, cell), block_light(&world, cell))
+            scene_light.by_lamps(sky_light(&world, cell), block_light(&world, cell), air.lamps.hue(shown.position))
         };
         // In steps too fine to see, and written only when it changes: a changed material
         // is uploaded again and every part drawn with it specialised again for the camera
