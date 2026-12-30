@@ -122,7 +122,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0
         color += lamp_glint(in.world_position, normal, to_eye, block) * shine * (0.3 + paint.rgb);
     }
     if glows {
+        // Its colour kept, as a glowing block's is (voxel.wgsl, `GLOW_PEAK`): brighter still,
+        // the display transform rolls a flame's orange to salmon.
         color = max(color, paint.rgb * 2.6);
+        color *= min(1.0, 1.15 / max(color.r, max(color.g, color.b)));
     }
     if (model.flags & IN_VIEW) != 0u {
         color += paint.rgb * NEVER_BLACK * (0.6 + 0.4 * ambient);

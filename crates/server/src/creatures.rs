@@ -1925,7 +1925,7 @@ impl Server {
             }
         }
         if let Some((fallen, name, at)) = fallen {
-            self.boss_fell(&fallen, &name, at);
+            self.lairs.falling.push((due, fallen, name, at));
         }
     }
 

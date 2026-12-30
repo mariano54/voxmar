@@ -14340,9 +14340,11 @@ impl SwingWatch {
 
 /// The gate's frame for the watched swing (game seconds).
 const SWING_FRAME: f32 = 1.0 / 60.0;
-/// Server seconds the watched swing has to play out and be answered: some sixty frames, as the
-/// hand stays out ready for the next blow, on a machine drawing as few as six a second.
-const SWING_WAIT: f32 = 12.0;
+/// Server seconds the watched swing has to begin and be answered, and to play out once begun:
+/// it plays a frame of its own at each one drawn, some sixty in all, which a machine running
+/// every track's tests beside the gate can take over five seconds to draw.
+const SWING_WAIT: f32 = 4.0;
+const SWING_PLAY: f32 = 16.0;
 
 /// Watches the weapon step's first swing: pressed once the bear is in reach and aimed at,
 /// then followed each frame until its stroke is back at rest and the server has answered
@@ -14393,7 +14395,9 @@ fn watch_swing(world: &mut World, gate: &mut Gate, far: bool, now: f32) -> bool 
                 world.resource_mut::<crate::held::HeldClock>().step = Some(SWING_FRAME);
             }
             let answered = world.resource::<crate::creatures::Creatures>().blows > gate.swing_watch.pressed.1;
-            if (gate.swing_watch.ended && answered) || gate.server_now - gate.swing_watch.pressed.0 > SWING_WAIT {
+            let playing = !gate.swing_watch.ended && !gate.swing_watch.frames.is_empty();
+            let wait = if playing { SWING_PLAY } else { SWING_WAIT };
+            if (gate.swing_watch.ended && answered) || gate.server_now - gate.swing_watch.pressed.0 > wait {
                 judge_swing(world, gate, answered);
             }
             true
@@ -14449,8 +14453,8 @@ fn judge_swing(world: &mut World, gate: &mut Gate, answered: bool) {
         Some((_, connect, _)) if !(-1e-4..=buffer + 1e-4).contains(&(connect - windup)) => Err(format!("the swing was timed to connect {connect:.3} s in, not at the wind-up of {windup:.3} s nor within the {buffer:.2} s a click is held for the beat")),
         Some((at, connect, _)) if (at - connect).abs() > SWING_FRAME + 1e-3 => Err(format!("the swing peaked {at:.3} s in, where the server judges its blow at {connect:.3} s")),
         Some((_, _, weight)) if weight < 0.9 => Err(format!("the swing went only {weight:.2} of the way out")),
-        Some(_) if !watch.ended => Err(format!("the swing never came back to rest in {SWING_WAIT} server s ({} frames)", watch.frames.len())),
-        Some(_) if !answered => Err(format!("the server answered no blow for the swing in {SWING_WAIT} s")),
+        Some(_) if !watch.ended => Err(format!("the swing never came back to rest in {SWING_PLAY} server s ({} frames)", watch.frames.len())),
+        Some(_) if !answered => Err(format!("the server had answered no blow for the swing {SWING_WAIT} s in or by its end")),
         Some(_) if !watch.shot => Err("the swing was never shot as it connected".to_string()),
         Some(_) if watch.drawn != models || models == 0 => Err(format!("the hand was drawn with {} models as it connected, where it takes {models}", watch.drawn)),
         Some((at, _, weight)) => Ok(format!(

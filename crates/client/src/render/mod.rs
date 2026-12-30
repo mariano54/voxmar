@@ -37,6 +37,7 @@ use serde::{Deserialize, Serialize};
 use voxmar_engine::block::Tint;
 use voxmar_protocol::{TICKS_PER_DAY, Weather};
 
+use crate::block_layers::BlockLayers;
 use crate::textures::Rgba;
 use crate::weather::atmosphere::ClientAtmosphere;
 use crate::weather::{ClientWeather, DRIFT_WRAP};
@@ -467,18 +468,17 @@ pub fn setup(
     images: &mut Assets<Image>,
     meshes: &mut Assets<Mesh>,
     sky_materials: &mut Assets<SkyMaterial>,
-    block_textures: &[Rgba],
-    layers: &[LayerInfo],
+    blocks: &BlockLayers,
     shapes: Vec<[f32; 4]>,
 ) {
-    commands.insert_resource(particles::TexturePieces::new(block_textures, layers));
+    commands.insert_resource(particles::TexturePieces::new(blocks));
     // Overlays are blended by their alpha, so their mips keep its average.
-    let mut blended = vec![false; block_textures.len()];
-    for &(overlay, _) in layers.iter().filter_map(|l| l.overlay.as_ref()) {
+    let mut blended = vec![false; blocks.textures.len()];
+    for &(overlay, _) in blocks.layers.iter().filter_map(|l| l.overlay.as_ref()) {
         blended[overlay as usize] = true;
     }
-    let textures = images.add(array_image(block_textures, true, ImageAddressMode::Repeat, &blended));
-    let layers = images.add(layer_table(layers));
+    let textures = images.add(array_image(&blocks.textures, true, ImageAddressMode::Repeat, &blended));
+    let layers = images.add(layer_table(&blocks.layers));
     commands.insert_resource(terrain::TerrainTextures { textures, layers, shapes: std::sync::Arc::new(shapes) });
     let sky = sky_materials.add(SkyMaterial);
     commands.insert_resource(SkyHandle);
@@ -573,10 +573,14 @@ fn array_image(layers: &[Rgba], mipmaps: bool, address: ImageAddressMode, blende
     image
 }
 
-/// What the terrain shader knows of a block texture layer besides its texels.
+/// What the shaders know of a block texture besides its texels.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LayerInfo {
-    /// A layer drawn over this one by its alpha, tinted with a biome colour, as Minecraft
+    /// The layer of the texture array it shows; textures alike share one.
+    pub at: u16,
+    /// A colour it is multiplied by (sRGB), a dyed block's: the dyes of a block share a layer.
+    pub dye: Option<[u8; 3]>,
+    /// A layer of the array drawn over it by its alpha, tinted with a biome colour, as Minecraft
     /// draws a grass block's side: the fringe of grass takes the colour the top has.
     pub overlay: Option<(u16, Tint)>,
     /// How brightly it glows by itself, 0..1.
@@ -619,20 +623,20 @@ const VARIED: u8 = 16;
 /// The glow byte's bit for a layer that glows by the block light through it.
 const THROUGH: u8 = 128;
 
-/// Each block texture layer's `LayerInfo`, a column of two texels per layer. The first:
-/// red and green the overlay's layer plus one (0 for none), blue its tint in the low four
-/// bits, whether it has other drawings (16), whether it animates (32), and whether the
-/// layer turns (64) and mirrors (128) from block to block, alpha the glow in its low seven
-/// bits and whether it glows by the light through it (`THROUGH`). The terrain
-/// shader adds the glow to the texels bright enough to be the glowing part (see
-/// voxel.wgsl). The second, read only for a layer that animates or has other drawings:
-/// red and green its second frame's (or first other drawing's) layer, blue how many frames
-/// (or drawings, itself included), alpha the twentieths of a second each frame shows, or
+/// Each block texture's `LayerInfo`, a column of two texels per texture, by its number. The
+/// first: red the layer it shows, green the overlay's layer plus one (0 for none), alpha the
+/// colour it is dyed (5, 6 and 5 bits, white for none). Blue holds in its low byte the
+/// overlay's tint in four bits, whether it has other drawings (16), whether it animates (32),
+/// and whether it turns (64) and mirrors (128) from block to block, and in its high byte the
+/// glow in seven bits and whether it glows by the light through it (`THROUGH`). The terrain
+/// shader adds the glow to the texels bright enough to be the glowing part (see voxel.wgsl).
+/// The second, read only for a texture that animates or has other drawings:
+/// red the layer of its second frame (or first other drawing), green how many frames
+/// (or drawings, itself included), blue the twentieths of a second each frame shows, or
 /// how many blocks across a drawing larger than a block is (1 for drawings picked at random).
 fn layer_table(layers: &[LayerInfo]) -> Image {
     let first = layers.iter().flat_map(|layer| {
         let (overlay, tint) = layer.overlay.map_or((0, 0), |(overlay, tint)| (overlay + 1, tint as u8));
-        let [low, high] = overlay.to_le_bytes();
         let variety = (layer.variety.turn as u8) << 6 | (layer.variety.mirror as u8) << 7;
         let animated = match (layer.animation, layer.variants) {
             (Some(_), _) => ANIMATED,
@@ -640,24 +644,25 @@ fn layer_table(layers: &[LayerInfo]) -> Image {
             (None, None) => 0,
         };
         let glow = (layer.glow.clamp(0.0, 1.0) * 127.0).round() as u8 | if layer.through { THROUGH } else { 0 };
-        [low, high, tint | animated | variety, glow]
+        let [red, green, blue] = layer.dye.unwrap_or([255; 3]).map(|c| c as f32 / 255.0);
+        let dye = (red * 31.0).round() as u16 | ((green * 63.0).round() as u16) << 5 | ((blue * 31.0).round() as u16) << 11;
+        [layer.at, overlay, u16::from_le_bytes([tint | animated | variety, glow]), dye]
     });
     let second = layers.iter().flat_map(|layer| {
         let (first, count, ticks) = match (layer.animation, layer.variants) {
-            (Some(animation), _) => (animation.first, animation.frames, animation.ticks),
-            (None, Some(sheet)) if sheet.across > 1 => (sheet.first, sheet.count, sheet.across),
-            (None, Some(variants)) => (variants.first, variants.count + 1, 1),
+            (Some(animation), _) => (animation.first, animation.frames as u16, animation.ticks),
+            (None, Some(sheet)) if sheet.across > 1 => (sheet.first, sheet.count as u16, sheet.across),
+            (None, Some(variants)) => (variants.first, variants.count as u16 + 1, 1),
             (None, None) => (0, 0, 1),
         };
-        let [low, high] = first.to_le_bytes();
-        [low, high, count, ticks.max(1)]
+        [first, count, ticks.max(1) as u16, 0]
     });
-    let data: Vec<u8> = first.chain(second).collect();
+    let data: Vec<u8> = first.chain(second).flat_map(u16::to_le_bytes).collect();
     let mut image = Image::new(
         Extent3d { width: layers.len().max(1) as u32, height: 2, depth_or_array_layers: 1 },
         TextureDimension::D2,
-        if data.is_empty() { vec![0; 8] } else { data },
-        TextureFormat::Rgba8Unorm,
+        if data.is_empty() { vec![0; 16] } else { data },
+        TextureFormat::Rgba16Uint,
         RenderAssetUsages::RENDER_WORLD,
     );
     image.sampler = ImageSampler::nearest();
@@ -1161,8 +1166,10 @@ mod tests {
     fn the_layer_table_keeps_tint_and_variety_apart() {
         use voxmar_engine::block::TextureVariety;
         let layers = [
-            LayerInfo { overlay: Some((300, Tint::Water)), glow: 1.0, variety: TextureVariety { turn: true, mirror: false }, ..default() },
+            LayerInfo { at: 7, overlay: Some((300, Tint::Water)), glow: 1.0, variety: TextureVariety { turn: true, mirror: false }, ..default() },
             LayerInfo {
+                at: 8,
+                dye: Some([255, 128, 0]),
                 overlay: None,
                 glow: 0.0,
                 variety: TextureVariety { turn: false, mirror: true },
@@ -1174,18 +1181,18 @@ mod tests {
             LayerInfo { variants: Some(Variants { first: 902, count: 16, across: 4 }), ..default() },
         ];
         let table = layer_table(&layers);
-        let data = table.data.unwrap();
-        assert_eq!(data[..4], [45, 1, Tint::Water as u8 | 64, 127]);
-        assert_eq!(data[4..8], [0, 0, 128 | ANIMATED, 0]);
+        let data: Vec<u16> = table.data.unwrap().as_chunks::<2>().0.iter().map(|&texel| u16::from_le_bytes(texel)).collect();
+        assert_eq!(data[..4], [7, 301, u16::from_le_bytes([Tint::Water as u8 | 64, 127]), 0xFFFF]);
+        assert_eq!(data[4..8], [8, 0, (128 | ANIMATED) as u16, 31 | 32 << 5]);
         // A window: no glow of its own, but by the light through it.
-        assert_eq!(data[8..12], [0, 0, VARIED, THROUGH]);
+        assert_eq!(data[8..12], [0, 0, u16::from_le_bytes([VARIED, THROUGH]), 0xFFFF]);
         // The second row: where the frames or drawings are, how many, and for how long.
-        assert_eq!(data[12..16], [0, 0, VARIED, 0]);
-        assert_eq!(data[16..20], [0, 0, 0, 1]);
-        assert_eq!(data[20..24], [188, 2, 4, 3]);
-        assert_eq!(data[24..28], [132, 3, 3, 1]);
+        assert_eq!(data[12..16], [0, 0, VARIED as u16, 0xFFFF]);
+        assert_eq!(data[16..20], [0, 0, 1, 0]);
+        assert_eq!(data[20..24], [700, 4, 3, 0]);
+        assert_eq!(data[24..28], [900, 3, 1, 0]);
         // A drawing four blocks across has all its pieces from the first.
-        assert_eq!(data[28..32], [134, 3, 16, 4]);
+        assert_eq!(data[28..32], [902, 16, 4, 0]);
         assert!((Tint::Water as u8) < VARIED, "tints must fit under the variant, animation and variety bits");
     }
 

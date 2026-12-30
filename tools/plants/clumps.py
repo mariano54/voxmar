@@ -52,7 +52,8 @@ def clump(shape, n=7, width=11, height=17, foot='blades', small=0.3, seed=0):
     stems fanning out of it to blossoms set apart in a loose dome, each its own height."""
     def f():
         c = Canvas(); r = random.Random(seed)
-        gap = max(len(BLOSSOMS[shape][0][0]) * 0.8, 3.2)
+        # Air between them: blossoms that touch run into one long one.
+        gap = max(map(len, BLOSSOMS[shape][0])) + 1.5
         spots = []
         for _ in range(600):
             if len(spots) == n:
@@ -224,7 +225,11 @@ LOOK = {
 }
 for name, (shape, petal, centre, leaf) in F.items():
     n, w, h, foot = LOOK.get(name, (7, 10, 18, 'blades'))
-    C[name] = (clump(shape, n, w, h, foot, seed=len(name) * 7 + 3), dict(petal=petal, centre=centre, leaf=leaf, wood='#6b4a30'))
+    colours = dict(petal=petal, centre=centre, leaf=leaf, wood='#6b4a30')
+    # Alone, and the thicker looks a rich place grows: more blossoms on a wider foot, drawn
+    # anew, since copies laid over each other run together and are cut at the edges.
+    for look, more, wider in (('', 1.0, 0), ('_pair', 1.5, 1), ('_clump', 2.0, 2)):
+        C[name + look] = (clump(shape, round(n * more), min(w + wider, 12), h, foot, seed=len(name + look) * 7 + 3), colours)
 
 GRASS = {
     'short_grass': (grass(seed=5), dict(leaf='#a19d8c')),

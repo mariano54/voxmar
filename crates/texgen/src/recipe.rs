@@ -447,7 +447,8 @@ pub struct Boards {
     pub height: u32,
     /// The dark row under each board.
     pub seam: f32,
-    /// The dark texel where two boards meet end to end, one or two per board.
+    /// The dark texel where two boards meet end to end: one or two per board, or with
+    /// `through` at most one.
     pub joint: f32,
     /// Each board's own shade varies by up to ±value/2.
     pub value: f32,

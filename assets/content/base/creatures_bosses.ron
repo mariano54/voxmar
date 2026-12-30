@@ -85,11 +85,14 @@
             // With her gone the hollow lights itself.
             fallen: (effect: ("triumph", 600.0), bloom: ("glow_lichen", 24, 6.5)),
             mend: (health: 2, every: 1.0, after: 0.0, fire: ["fire"], fire_reach: 4.0, daylight: Some(0.5)),
+            // She cries out, gutters and comes down like a tree (its clip: 1.7 s to the ground).
+            death: (seconds: 3.6, fall: 1.7, roll: 90.0, sink: 0.3, drops: None),
             defence: 14,
             body: (
-                size: (1.8, 1.6),
+                size: (1.8, 2.3),
                 model: Crawler(body: (1.5, 1.0, 1.7), head: (0.8, 0.7, 0.6), legs: 0.9, pairs: 4),
-                colours: [(70, 52, 38), (104, 82, 58)],
+                rig: "rootmother",
+                colours: [(84, 62, 46), (128, 100, 70), (40, 34, 30)],
                 skin: (eyes: Cluster, iris: (230, 170, 60), fur: 0.25, belly: 0.0, markings: [Dorsal(colour: (64, 92, 48), width: 0.3), Spots(colour: (122, 98, 70), size: 0.08, density: 0.4)]),
             ),
             movement: (style: Creeper, walk: 1.2, run: 2.6, turn: 140.0, jump: 6.0),
