@@ -16,5 +16,5 @@ def make():
     mesh = feline.body(rig, SHAPE)
     rig.resize(mesh, SIZE)
     skin = Skin(mesh, bias={"*": (1.15, 1.0, 1.0)})
-    feline.paint(skin, rig, SHAPE, SIZE, 0.128, 0.62, open_=0.42)
+    feline.paint(skin, rig, SHAPE, SIZE, 0.150, 0.80)
     return Model("snow_leopard", rig, mesh, skin, PALETTE, COLOURS, feline.clips(SHAPE))

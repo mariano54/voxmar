@@ -24,5 +24,5 @@ def make():
     tufts(mesh, rig)
     rig.resize(mesh, SIZE)
     skin = Skin(mesh, bias={"*": (1.15, 1.0, 1.0)})
-    feline.paint(skin, rig, SHAPE, SIZE, 0.095, 0.55)
+    feline.paint(skin, rig, SHAPE, SIZE, 0.105, 0.66)
     return Model("lynx", rig, mesh, skin, PALETTE, COLOURS, feline.clips(SHAPE))

@@ -242,9 +242,9 @@ def paint(skin, rig, s, k, spots, dense, open_=0.0):
     seed = lambda q: hashed(col, row, side, np.full(len(p), q))
     d = np.hypot(u - col - 0.5 - 0.16 * (seed(5) - 0.5), v / size - row - 0.5 - 0.16 * (seed(6) - 0.5))
     on = (trunk | blade | legs) & (seed(3) < dense) & (y > 0.10 - up)
-    slot = np.where(on & (d < 0.36), SPOT, slot)
+    slot = np.where(on & (d < 0.31), SPOT, slot)
     if open_:
-        slot = np.where(on & (d < 0.36 * open_) & ~legs, HEART, slot)
+        slot = np.where(on & (d < 0.31 * open_) & ~legs, HEART, slot)
     slot = np.where(trunk & (y < 0.530 + rag(2, 2)) & (n[:, 1] < 0.3), WHITE, slot)
     slot = np.where(trunk & (z < -0.46) & (y < 0.72 + 0.3 * (-0.46 - z)), WHITE, slot)
     slot = np.where(inner | paws & (n[:, 1] < 0.3), WHITE, slot)

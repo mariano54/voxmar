@@ -256,6 +256,7 @@ fn perform(time: Res<Time>, studio: Res<Studio>, launch: Res<Launch>, capture: R
         "wake" | "rear" => {
             if name == "wake" && !show.died {
                 // Seen for the first time as it rises, as one that has slept is.
+                creatures.receive(vec![], vec![CreatureGone { id, died: false }]);
                 show.count += 1;
                 show.died = true;
             }
