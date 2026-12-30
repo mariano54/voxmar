@@ -6,7 +6,7 @@
     palettes: {
         "bare": ["#a1937e", "#ae9f89", "#baab94", "#c5b69f", "#d0c2ab"],
         "packed": ["#6f5741", "#7e644b", "#8d7156", "#9b7e61", "#a88b6d", "#b69a7b"],
-        "path_pebble": ["#6f6760", "#8f8780", "#aea6a0"],
+        "path_pebble": ["#75695f", "#8d8075", "#a3968a"],
     },
     textures: {
         "block/worn_grass_block_top": (base: "block/grass_block_top", palettes: {"bare": "bare"}, layers: [

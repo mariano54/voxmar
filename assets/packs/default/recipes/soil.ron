@@ -57,7 +57,7 @@
             Scatter(legend: {'p': "pebble:2", 'q': "pebble:1", 'r': "pebble:0", 'd': "-1"}, sprites: [["pq", "dd"], ["pq.", "qrr", ".dd"], ["q", "d"]], count: 2, spacing: 7.0, margin: 2),
         ]),
         // Earth full of chips and small stones.
-        "block/coarse_dirt": (seed: 39, base: "block/dirt", palettes: {"grit": ["#6c5f54", "#83766a", "#998c7f", "#ada193"]}, layers: [
+        "block/coarse_dirt": (seed: 39, base: "block/dirt", palettes: {"grit": ["#6a5b4c", "#7d6d5c", "#8f7f6e", "#a19180"]}, layers: [
             Scatter(legend: {'p': "grit:3", 'q': "grit:2", 'r': "grit:1", 's': "grit:0", 'd': "-1"}, sprites: [["pq.", "qrs", ".dd"], ["pq", "rs", "dd"], [".pq.", "pqrs", "qrs.", ".dd."], ["q", "d"], ["qr", "dd"]], count: 12, spacing: 3.2),
         ]),
         "block/rooted_dirt": (base: "block/dirt", palettes: {"root": "root"}, layers: [
