@@ -191,6 +191,9 @@ pub struct WorldMeta {
     /// start of a world or of an older save without it.
     #[serde(default)]
     pub spawn_kit: bool,
+    /// Whether whoever comes at a new world's first dusk has (`spawn_kit.ron`'s `guest`).
+    #[serde(default)]
+    pub first_guest: bool,
 }
 
 /// What tells the world's rolls (`WorldMeta::next_roll`) of one kind from another's.
@@ -331,6 +334,7 @@ impl WorldMeta {
             loot: 0,
             rolls: 0,
             spawn_kit: false,
+            first_guest: false,
         }
     }
 }

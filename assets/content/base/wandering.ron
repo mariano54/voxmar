@@ -132,6 +132,17 @@
                 (name: "light", gives: [Item("coal_ore", (1, 1))], once: Player),
             ])],
         ),
+        // The one whose fire a new player wakes near (spawn_kit.ron's `camp` and `guest`):
+        // comes back at the world's first dusk, once, and stops a while near them with a word
+        // about the night. Of no weight: never by chance.
+        (
+            name: "the_camper", weight: 0.0,
+            cast: [(species: "stranger")],
+            script: Camp(near: 12.0, stay: (170.0, 210.0), mill: 2.0, away: 60.0),
+            meetings: [(who: 0, greets: 2, lines: [
+                (name: "share", gives: [Item("coal_ore", (1, 1)), Item("bread", (1, 1))], once: Player),
+            ])],
+        ),
         // A tinker's camp: a trader, a helper or two and a dog, resting a while by the road.
         (
             name: "tinker_camp", weight: 0.6,
