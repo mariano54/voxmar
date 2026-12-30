@@ -1,8 +1,8 @@
 //! Each frame's schedules run on the thread that starts them.
 //!
-//! Bevy's own executor hands every system of a schedule to a pool of threads. The render
-//! world alone runs some three hundred systems a frame, nearly all of them microseconds
-//! long, and for each a sleeping thread was woken and the waking thread went to sleep: half
+//! Bevy's own executor hands every system of a schedule to a pool of threads. A frame runs
+//! hundreds of systems, nearly all of them microseconds long, and for most a sleeping
+//! thread was woken and the waking thread went to sleep: half
 //! of the time the render thread spent waiting, no thread of the game was running at all
 //! (a wall-clock profile of the default spawn, 2026-12-30). On a machine that is building
 //! beside the game each of those wakings waits its turn for a processor, and a frame of 5 ms
