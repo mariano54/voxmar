@@ -5,6 +5,7 @@
 pub mod blur;
 pub mod fit;
 pub mod ime;
+pub mod prune;
 pub mod skin;
 pub mod sound;
 pub mod widgets;
@@ -18,8 +19,8 @@ pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((widgets::WidgetsPlugin, blur::BlurPlugin, sound::UiSoundPlugin, ime::ImePlugin))
-            .add_systems(Update, (change_font.run_if(resource_changed::<Settings>), fit_scale));
+        app.add_plugins((widgets::WidgetsPlugin, blur::BlurPlugin, sound::UiSoundPlugin, ime::ImePlugin, prune::PrunePlugin))
+            .add_systems(Update, (change_font.run_if(resource_changed::<Settings>).after(prune::PruneWakeSystems), fit_scale));
     }
 }
 

@@ -10,6 +10,8 @@ struct Wind {
     flow: vec4<f32>,
     // xyz: the player's feet; w: 1 in a game, 0 in the menus.
     player: vec4<f32>,
+    // xyz: the eye, which plants keep out of the way of (voxel.wgsl, `room_at_eye`).
+    eye: vec4<f32>,
     // How much the wind gusts, 0..1.
     gustiness: f32,
     // The flutter's phase, radians: it runs quicker in a stronger wind, integrated frame by

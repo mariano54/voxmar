@@ -4,7 +4,7 @@
 
 #import bevy_pbr::forward_io::VertexOutput
 #import bevy_pbr::mesh_view_bindings::view
-#import voxmar::atmosphere::{Atmosphere, band, dusk_tint, edge_fog, under_water}
+#import voxmar::atmosphere::{Atmosphere, band, dusk_glow, dusk_tint, edge_fog, sun_glow, under_water}
 #import voxmar::clouds::{pcg, unit, value_noise, cloud_body}
 
 struct SkyParams {
@@ -26,6 +26,8 @@ struct SkyParams {
     // Light in the sky, 0..1: x rainbow (above 0.75 a double one), y halo (above 0.5 with
     // sun dogs), z aurora, w falling stars (1 a meteor shower)
     optics: vec4<f32>,
+    // rgb: the glow around the sun
+    glow: vec4<f32>,
 };
 
 // The world's night sky; see night.rs for what each holds.
@@ -589,9 +591,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let up = max(dir.y, 0.0);
     // Warmer towards the low sun at dusk and dawn, cooler away from it.
     let horizon = sky.horizon.rgb * dusk_tint(atmosphere, dir);
-    var color = mix(horizon, sky.zenith.rgb, pow(up, 0.55));
+    // At dusk the colours keep low and the blue comes down to meet them.
+    var color = mix(horizon, sky.zenith.rgb, pow(up, mix(0.55, 0.4, atmosphere.dusk.z)));
+    color += dusk_glow(atmosphere, dir);
     if dir.y < 0.0 {
-        color = horizon * mix(1.0, 0.7, min(-dir.y * 4.0, 1.0));
+        color = (horizon + dusk_glow(atmosphere, dir)) * mix(1.0, 0.7, min(-dir.y * 4.0, 1.0));
     }
 
     let daylight = sky.sun.w;
@@ -599,7 +603,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let sun_dot = dot(dir, sky.sun.xyz);
     // Thick cloud spreads the sun's glow into a dull bright patch.
     let overcast = smoothstep(0.4, 1.0, sky.clouds.y);
-    let glow = (pow(max(sun_dot, 0.0), 48.0) * 0.35 + pow(max(sun_dot, 0.0), 6.0) * 0.1) * (1.0 - 0.7 * overcast);
     let cloud = clouds(dir, daylight);
 
     // The night sky appears as daylight fades: planets first, then bright stars, then the
@@ -673,11 +676,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         color += halo(dir, light, sky.optics.y) * bright;
     }
 
-    color += vec3(1.0, 0.8, 0.55) * glow * clamp(daylight * 2.0, 0.0, 1.0);
+    color += sky.glow.rgb * sun_glow(sun_dot);
     color = sunrise(color, dir, sun_dot, overcast);
     if sun_dot > 0.999 {
         let sun = disc(dir, ddx, ddy, sky.sun.xyz, 0.0275, px);
-        color = mix(color, vec3(8.0, 7.2, 5.6), sun.z);
+        // White hot by day, ripening to orange as it nears the horizon.
+        let ripe = 1.0 - smoothstep(0.02, 0.4, sky.sun.y);
+        color = mix(color, mix(vec3(8.0, 7.2, 5.6), vec3(5.2, 2.9, 1.05), ripe), sun.z);
     }
 
     // The moon, with faint darker seas, lit on the side towards the sun: full opposite it,

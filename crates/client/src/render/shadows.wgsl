@@ -21,8 +21,18 @@
 #import bevy_pbr::mesh_view_bindings::{view, lights, directional_shadow_textures, directional_shadow_textures_comparison_sampler}
 #import voxmar::atmosphere::Atmosphere
 
-// A turn by the golden angle (2.39996323 radians), as its cosine and sine.
-const GOLDEN_TURN = vec2(-0.73736888, 0.67549029);
+// Precomputed golden-angle spiral directions scaled by sqrt(k + 0.5) for k = 0..16:
+// point k of n lies at SPIRAL_DIRS[k] * inverseSqrt(f32(n)), sparing each tap a sqrt and rotation.
+const SPIRAL_DIRS = array<vec2<f32>, 16>(
+    vec2( 0.70710678,  0.00000000), vec2(-0.90308875,  0.82730327),
+    vec2( 0.13823222, -1.57508471), vec2( 1.13828485,  1.48469107),
+    vec2(-2.08889273, -0.36949575), vec2( 1.97878158, -1.25873881),
+    vec2(-0.66186377,  2.46209997), vec2(-1.26224578, -2.43037763),
+    vec2( 2.73856858,  1.00012096), vec2(-2.84902435,  1.17603570),
+    vec2( 1.37341811, -2.93491438), vec2( 1.01492079,  3.23572796),
+    vec2(-3.05898342, -1.77274364), vec2( 3.58853591, -0.78892934),
+    vec2(-2.19002777,  3.11508873), vec2(-0.50594682, -3.90435874),
+);
 // Blocker search taps: half as many in the cascades past the second, whose shadows are
 // far enough off that a penumbra's width need not be judged as closely (the search was a
 // sixth of a savanna's terrain shading).
@@ -35,27 +45,6 @@ const MAX_RADIUS: f32 = 5.0;
 // Shadows fade out over this last fraction of the shadow distance.
 const FADE: f32 = 0.15;
 
-// The points of a golden-angle spiral filling the unit disc: point `k` of `n` lies
-// sqrt((k + 0.5) / n) out, `k` golden angles round. Its direction is turned from the last
-// point's, which spares each tap a sine and a cosine.
-struct Spiral {
-    n: f32,
-    k: f32,
-    direction: vec2<f32>,
-};
-
-fn spiral(n: u32) -> Spiral {
-    return Spiral(f32(n), 0.0, vec2(1.0, 0.0));
-}
-
-fn next_point(s: ptr<function, Spiral>) -> vec2<f32> {
-    let point = sqrt(((*s).k + 0.5) / (*s).n) * (*s).direction;
-    let d = (*s).direction;
-    (*s).direction = vec2(d.x * GOLDEN_TURN.x - d.y * GOLDEN_TURN.y, d.x * GOLDEN_TURN.y + d.y * GOLDEN_TURN.x);
-    (*s).k += 1.0;
-    return point;
-}
-
 // Fraction of the sun reaching `world` from one cascade, or -1 outside it, soft-edged or
 // not (one comparison of the four texels around).
 fn cascade_shadow(a: Atmosphere, index: u32, world: vec3<f32>, normal: vec3<f32>, soft: bool) -> f32 {
@@ -63,43 +52,48 @@ fn cascade_shadow(a: Atmosphere, index: u32, world: vec3<f32>, normal: vec3<f32>
     let cascade = &(*light).cascades[index];
     let m = (*cascade).clip_from_world;
     let texel = (*cascade).texel_size;
-    // The light's frame: right, up and towards the light, as rows of the projection.
-    let right = normalize(vec3(m[0].x, m[1].x, m[2].x));
-    let up = normalize(vec3(m[0].y, m[1].y, m[2].y));
     let toward = (*light).direction_to_light;
-    let n = vec3(dot(normal, right), dot(normal, up), dot(normal, toward));
-    let facing = max(abs(n.z), 0.2);
-    let n_z = select(facing, -facing, n.z < 0.0);
+    let n_dot_l = dot(normal, toward);
+    let facing = max(abs(n_dot_l), 0.2);
     // Off the surface along its normal by about a texel, more where the light grazes it.
     let lifted = world + normal * texel * a.shadow.z * (1.0 + 1.5 * (1.0 - facing));
     let clip = m * vec4(lifted, 1.0);
     if any(abs(clip.xy) > vec2(1.0)) || clip.z < 0.0 || clip.z > 1.0 {
         return -1.0;
     }
-    let size = vec2<f32>(textureDimensions(directional_shadow_textures).xy);
     let uv = clip.xy * vec2(0.5, -0.5) + 0.5;
     let layer = i32((*light).depth_texture_base_index + index);
-    // Depth (reverse Z: nearer the light is greater) per block towards the light, and how
-    // the receiving face's depth changes per texel across the map.
-    let depth_per_block = length(vec3(m[0].z, m[1].z, m[2].z));
-    let slope = -vec2(n.x, -n.y) / n_z * texel * depth_per_block;
     let taps = u32(a.shadow.x);
     if taps <= 1u || !soft {
         return textureSampleCompareLevel(directional_shadow_textures, directional_shadow_textures_comparison_sampler, uv, layer, clip.z);
     }
+
+    // The light's frame: right and up, as rows of the projection (only needed for soft receiver bias).
+    let right = normalize(vec3(m[0].x, m[1].x, m[2].x));
+    let up = normalize(vec3(m[0].y, m[1].y, m[2].y));
+    let n_z = select(facing, -facing, n_dot_l < 0.0);
+    let size = vec2<f32>(textureDimensions(directional_shadow_textures).xy);
+    // Depth (reverse Z: nearer the light is greater) per block towards the light, and how
+    // the receiving face's depth changes per texel across the map.
+    let depth_per_block = length(vec3(m[0].z, m[1].z, m[2].z));
+    let slope = -vec2(dot(normal, right), -dot(normal, up)) / n_z * texel * depth_per_block;
 
     // Blocker search over the widest penumbra.
     let search = clamp(a.shadow.w / texel, 1.5, MAX_SEARCH);
     var blockers = 0.0;
     var blocker_depth = 0.0;
     let blocker_taps = select(BLOCKER_TAPS, FAR_BLOCKER_TAPS, index >= 2u);
-    var around = spiral(blocker_taps);
+    let blocker_scale = search * inverseSqrt(f32(blocker_taps));
+    let uv_px = uv * size;
+    let max_texel = vec2<i32>(size) - 1;
+    let receiver_base = clip.z + depth_per_block * texel;
+    let slope_blocker = slope * blocker_scale;
     for (var k = 0u; k < blocker_taps; k++) {
-        let offset = next_point(&around) * search;
-        let at = clamp(vec2<i32>(floor(uv * size + offset)), vec2(0), vec2<i32>(size) - 1);
+        let dir = SPIRAL_DIRS[k];
+        let at = clamp(vec2<i32>(floor(uv_px + dir * blocker_scale)), vec2(0), max_texel);
         let stored = textureLoad(directional_shadow_textures, at, layer, 0);
         // A blocker is nearer the light than the face itself is at that texel.
-        let receiver = clip.z + dot(slope, offset) + depth_per_block * texel;
+        let receiver = receiver_base + dot(slope_blocker, dir);
         if stored > receiver {
             blockers += 1.0;
             blocker_depth += stored - receiver;
@@ -111,24 +105,27 @@ fn cascade_shadow(a: Atmosphere, index: u32, world: vec3<f32>, normal: vec3<f32>
     }
     let distance = blocker_depth / blockers / depth_per_block;
     // Fewer taps blur less widely, so they still blur into each other.
-    let widest = min(MAX_RADIUS * sqrt(f32(taps) / 16.0), search);
+    let max_taps = min(taps, 16u);
+    let widest = min(MAX_RADIUS * sqrt(f32(max_taps) / 16.0), search);
     let radius = clamp(distance * a.shadow.y / texel, 1.0, widest);
 
     // Taps as dense as the widest penumbra's: a narrower one (far cascades, contact
     // shadows, most of a sunny scene) needs fewer, down to 4 for one hardly wider than a
     // texel. The taps' spacing, so how they blur into each other, stays the same.
-    let count = clamp(u32(ceil(f32(taps) * (radius / widest) * (radius / widest))), min(taps, 4u), taps);
+    let ratio = radius / widest;
+    let count = clamp(u32(ceil(f32(max_taps) * ratio * ratio)), min(max_taps, 4u), max_taps);
+    let pcf_scale = radius * inverseSqrt(f32(count));
+    let step_uv = pcf_scale / size;
+    let slope_pcf = slope * pcf_scale;
     var lit = 0.0;
-    var taps_around = spiral(count);
     for (var k = 0u; k < count; k++) {
-        let offset = next_point(&taps_around) * radius;
-        let receiver = clip.z + dot(slope, offset);
+        let dir = SPIRAL_DIRS[k];
         lit += textureSampleCompareLevel(
             directional_shadow_textures,
             directional_shadow_textures_comparison_sampler,
-            uv + offset / size,
+            uv + dir * step_uv,
             layer,
-            receiver,
+            clip.z + dot(slope_pcf, dir),
         );
     }
     return lit / f32(count);
