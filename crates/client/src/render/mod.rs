@@ -894,7 +894,8 @@ impl Environment {
         let night_gloom = 1.0 - (1.0 - gloom) * (0.4 + 0.6 * self.daylight);
         self.ambient = grey(self.ambient, 1.0 + 0.6 * self.daylight) * night_gloom;
         let lightning = Vec3::new(0.7, 0.75, 1.0) * flash;
-        self.ambient += lightning * 1.5;
+        // Most of its light comes from the bolt's own side (`Atmosphere::strike`).
+        self.ambient += lightning * 0.6;
         self.zenith += lightning * 0.4;
         self.horizon += lightning * 0.6;
         self
@@ -923,10 +924,11 @@ impl Default for SceneLight {
 /// The share of the sun's or moon's direct light a creature gets, its faces turned every
 /// way, against a top face's.
 const DIRECT_SHARE: f32 = 0.75;
-/// lighting.wgsl's torchlight colour and brightness, and the light no place goes below.
+/// lighting.wgsl's torchlight colour and brightness (atmosphere.wgsl `lamp_shade`, from no one
+/// side), and the light no place goes below.
 const BLOCK_LIGHT: Vec3 = Vec3::new(1.0, 0.74, 0.44);
 const BLOCK_LIGHT_FAR: Vec3 = Vec3::new(1.0, 0.5, 0.2);
-const BLOCK_LIGHT_GAIN: f32 = 1.4;
+const BLOCK_LIGHT_GAIN: f32 = 1.4 * 0.8;
 const LIGHT_FLOOR: Vec3 = Vec3::new(0.010, 0.010, 0.014);
 
 impl SceneLight {
@@ -934,7 +936,8 @@ impl SceneLight {
     pub fn at(&self, sky: u8, block: u8) -> LinearRgba {
         let sky = self.sky * (sky.min(15) as f32 / 15.0).powf(self.falloff);
         let level = block.min(15) as f32 / 15.0;
-        let torch = BLOCK_LIGHT_FAR.lerp(BLOCK_LIGHT, smoothstep(0.2, 0.95, level)) * (level / (2.5 - 1.5 * level)) * BLOCK_LIGHT_GAIN;
+        let flame = BLOCK_LIGHT_FAR.lerp(BLOCK_LIGHT, smoothstep(0.2, 0.95, level));
+        let torch = flame * (level / (2.5 - 1.5 * level)) * (0.5 + 0.75 * level) * BLOCK_LIGHT_GAIN;
         let light = sky + torch + LIGHT_FLOOR;
         LinearRgba::rgb(light.x, light.y, light.z)
     }
@@ -1071,6 +1074,11 @@ pub(crate) fn update_environment(
         (camera.translation + camera.forward() * HELD_LIGHT_AHEAD).extend(level as f32 / 15.0)
     });
     air.lamps = lamps.place();
+    if let Some((at, bright)) = weather.strike().filter(|_| !cycle.underwater) {
+        let way = (at - camera.translation).normalize_or(Vec3::Y);
+        // Never quite level with the land, whose every face it would graze.
+        air.strike = way.with_y(way.y.max(0.3)).normalize().extend(bright);
+    }
     atmosphere.set_if_neq(air);
 
     let horizon_color = Color::linear_rgb(horizon.x, horizon.y, horizon.z);

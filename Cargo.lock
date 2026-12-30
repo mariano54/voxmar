@@ -5067,6 +5067,7 @@ dependencies = [
  "bytemuck",
  "crc32fast",
  "crossbeam-channel",
+ "half",
  "image",
  "libc",
  "naga_oil",
