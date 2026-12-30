@@ -284,8 +284,8 @@
         ]),
         // A long-dead trunk: the bark gone, the wood silver-grey, checked by long cracks.
         "block/dead_log": (seed: 50, palettes: {"bark": "dead_bark"}, layers: [
-            Paint(palette: "bark", base: 0.6, shade: [Noise(cells: (8, 1), octaves: 2, amount: 0.3)], clean: true),
-            Scatter(legend: {'h': "bark:5", 'l': "bark:4", 'm': "bark:3", 'n': "bark:2", 'd': "bark:1", 'k': "bark:0"}, sprites: [["d", "d", "k", "d", "n"], ["n", "d", "n"], [".d", "d.", "d.", "n."], ["h", "h", "l", "l"], ["l", "l", "l"], ["n", "n", "n", "n"]], count: 13, spacing: 3.0),
+            Paint(palette: "bark", base: 0.6, shade: [Noise(cells: (6, 1), octaves: 2, amount: 0.34)], clean: true),
+            Scatter(legend: {'l': "+1", 'n': "-1", 'd': "-2"}, sprites: [["n", "d", "d", "d", "n", "n"], ["n", "n", "d", "n"], [".n", ".d", "d.", "d.", "n."], ["l", "l", "l", "l", "l"], ["n", "n", "n", "n", "n"]], count: 7, spacing: 4.0),
         ]),
         // Smooth dark bark banded with pale level lenticels.
         "block/cherry_log": (seed: 109, palettes: {"bark": "cherry_bark"}, layers: [

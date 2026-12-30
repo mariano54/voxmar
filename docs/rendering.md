@@ -840,7 +840,10 @@ layer table, one texel per layer, built in main.rs, `layer_table` in render/mod.
 the terrain shader adds the tinted texel times that strength to its bright texels only (a
 lantern's flame, magma's cracks, lichen's spots; dark texels stay dark), up to three times
 the lit texture at full light, so the brightest bloom. A per-texel mask texture can
-replace the brightness test when a pack ships one. Strength: the pack's `glow`.
+replace the brightness test when a pack ships one. Strength: the pack's `glow`. A texture an
+unlit cube wears too never glows (`textures::own_glow`): the hearthstone stands on
+cobblestone, and a face with no drawing takes the first texture, stone, and for a while both
+set every cave wall and cobbled path shining in light dashes.
 
 **Grass block sides** match their tops: the side of an opaque block with a tinted top
 takes the pack's `<side>_overlay` texture (Minecraft's `grass_block_side_overlay`, our
