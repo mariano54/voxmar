@@ -318,9 +318,17 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if (in.flags & FLAG_GLOW) == 0u {
         let sky = f32(in.surface >> 28u) / 15.0;
         let block = in.block_light;
-        // Lit like a plant: no face is turned away from the sun.
+        // Lit like a plant: no face is turned away from the sun. A hard-edged piece is lit as a
+        // face turned to the eye, as the side of the block it came off is: turned to the sky,
+        // it took none of the sunlight the ground throws up, which is most of what lights a
+        // trunk in the shade, and was near black beside it.
+        var normal = vec3(0.0, 1.0, 0.0);
+        if crisp {
+            let to_eye = view.world_position.xz - in.world_position.xz;
+            normal = normalize(vec3(to_eye.x, 0.25 * length(to_eye) + 0.001, to_eye.y));
+        }
         // Hard-edged shadows: a particle is too small to show a penumbra.
-        color = shade_normal(albedo, in.world_position, vec3(0.0, 1.0, 0.0), 0.85, sky, block, 1.0, true, false);
+        color = shade_normal(albedo, in.world_position, normal, 0.85, sky, block, 1.0, true, false);
     }
 #ifdef BLEND_ADD
     // Light added to the scene, dimmed by the air between, which adds no light of its own

@@ -170,6 +170,9 @@ pub struct Folk {
     pub wear: Vec<Choice>,
     /// The clip they greet with; a wave if none.
     pub greets: Option<String>,
+    /// What they are called, in English and Japanese (the family's `title`).
+    #[serde(skip)]
+    pub title: (String, String),
 }
 
 /// As much of `cultures.ron` as is read here: worldgen reads the rest.
@@ -182,6 +185,8 @@ struct CulturesFile {
 #[derive(Deserialize)]
 struct FamilyDress {
     name: String,
+    #[serde(default)]
+    title: (String, String),
     #[serde(default)]
     dress: Folk,
 }
@@ -297,7 +302,8 @@ impl People {
         for file in files.iter().filter(|f| f.name == CULTURES) {
             let options = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
             let read: CulturesFile = options.from_str(&file.source).map_err(|e| format!("{}/{CULTURES}: {e}", file.package))?;
-            for f in read.families {
+            for mut f in read.families {
+                f.dress.title = f.title;
                 match all.folk.iter_mut().find(|(name, _)| *name == f.name) {
                     Some(before) => before.1 = f.dress,
                     None => all.folk.push((f.name, f.dress)),
@@ -312,7 +318,8 @@ impl People {
         self.folk.iter().position(|(name, _)| name == family).map_or(0, |i| (i + 1).min(255) as u8)
     }
 
-    fn folk_of(&self, number: u8) -> Option<&Folk> {
+    /// The people a view of one of them says by its number.
+    pub fn folk_of(&self, number: u8) -> Option<&Folk> {
         self.folk.get(usize::from(number).checked_sub(1)?).map(|(_, folk)| folk)
     }
 
