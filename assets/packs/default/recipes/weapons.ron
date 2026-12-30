@@ -4,7 +4,7 @@
 (
     legend: {
         'a': "blade:0", 'b': "blade:1", 'c': "blade:2", 'd': "blade:3", 'e': "blade:4",
-        'g': "guard:0", 'h': "guard:1", 'i': "guard:2", 'k': "grip:0", 'l': "grip:1", 'm': "grip:2", 'D': "line",
+        'g': "guard:0", 'h': "guard:1", 'i': "guard:2", 'k': "grip:0", 'l': "grip:1", 'm': "grip:2", 'n': "grip:3", 'D': "line",
     },
     palettes: {
         "weapon_stone": ["#45464f", "#62646c", "#83858a", "#a5a6a6", "#c6c5bf"],
@@ -23,16 +23,16 @@
     textures: {
         // Knapped teeth set in the edges of a wooden blade, bound to its grip with cord.
         "block/stone_sword": (base: "shape/plant", palettes: {"blade": "weapon_stone", "guard": "weapon_leather", "grip": "weapon_wood"}, layers: [Grid(rows: [
-            "............DDD.",
-            "...........DdeD.",
-            "..........DenlbD",
-            ".........DdnlcD.",
-            "........DenlDD..",
-            ".......DdnlbD...",
-            "......DenlcD....",
-            ".....DdnlDD.....",
-            "....DDnlbD......",
-            "....DnlDD.......",
+            "...........DDDD.",
+            "..........DednlD",
+            ".........DdnmlbD",
+            "........DenmlcD.",
+            ".......DdnmlbD..",
+            "......DenmlcD...",
+            ".....DdnmlbD....",
+            "....DenmlcD.....",
+            "....DnmlbD......",
+            "...DDmlDD.......",
             "...DihD.........",
             "..DmlD..........",
             ".DmlD...........",
