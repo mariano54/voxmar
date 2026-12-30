@@ -312,6 +312,10 @@ fn eats(food: bool, placeable: bool, on_creature: bool, on_block: bool, sowing: 
     food && !on_creature && (!on_block || !placeable) && !sows
 }
 
+/// Seconds more than after another block before the log of a tree about to fall can be cut
+/// at again, for the server's word on a slow connection.
+const FELLING_WAIT: f32 = 0.5;
+
 /// Mining proposes `core:mine` and shows progress over the same duration the server
 /// uses; releasing the button or looking away cancels it. Placing proposes `core:place`.
 /// Both are predicted locally and corrected by the server if it disagrees.
@@ -370,7 +374,14 @@ fn break_and_place(
                     // undoes it, whatever comes next), and wait (`tools.ron`'s `break_wait`).
                     target.mine_cooldown = launch.content.tools.break_wait();
                     net.finished(target.mining.take().unwrap_or(action_target));
-                    predict_break(&mut world, &player, &launch.content, hit.block, &mut broken);
+                    // A cut that brings a tree down is left to the server's word, a tick or two
+                    // off, with the rest of it (`timber`): the tree would hang over the gap.
+                    let felling = context.actor_fells() > 0 && !voxmar_engine::felling::felled(&context, hit.block).is_empty();
+                    if felling {
+                        target.mine_cooldown += FELLING_WAIT;
+                    } else {
+                        predict_break(&mut world, &player, &launch.content, hit.block, &mut broken);
+                    }
                     target.breaking = None;
                 } else {
                     target.breaking = Some((pos, progress));
