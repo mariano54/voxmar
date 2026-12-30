@@ -62,8 +62,6 @@ pub enum UiSound {
     QuestPick,
     /// An aim of a quest met, with others still to go.
     QuestStep,
-    /// Something new written in the journal.
-    Discover,
     /// Something the player tried was refused, and the HUD says why.
     Refuse,
     /// A quest finished.
@@ -79,10 +77,14 @@ pub enum UiSound {
     /// Something the player set going finished while they were away: a clamp charred
     /// through, a kiln gone cold (`ServerMessage::Fired`).
     Fired,
+    /// Somewhere or something new for the journal, and something found in ordinary work
+    /// (`hud::celebrate`).
+    Discovery,
+    Find,
 }
 
 impl UiSound {
-    pub const ALL: [UiSound; 17] = [
+    pub const ALL: [UiSound; 18] = [
         UiSound::Click,
         UiSound::Hover,
         UiSound::Item,
@@ -92,7 +94,6 @@ impl UiSound {
         UiSound::Tab,
         UiSound::QuestPick,
         UiSound::QuestStep,
-        UiSound::Discover,
         UiSound::Refuse,
         UiSound::QuestDone,
         UiSound::QuestClaim,
@@ -100,6 +101,8 @@ impl UiSound {
         UiSound::Milestone,
         UiSound::CapstoneDone,
         UiSound::Fired,
+        UiSound::Discovery,
+        UiSound::Find,
     ];
 
     /// Its name in `sounds.ron`'s `interface`.
@@ -114,7 +117,6 @@ impl UiSound {
             UiSound::Tab => "tab",
             UiSound::QuestPick => "quest_pick",
             UiSound::QuestStep => "quest_step",
-            UiSound::Discover => "discover",
             UiSound::Refuse => "refuse",
             UiSound::QuestDone => "quest_done",
             UiSound::QuestClaim => "quest_claim",
@@ -122,6 +124,8 @@ impl UiSound {
             UiSound::Milestone => "level_milestone",
             UiSound::CapstoneDone => "capstone_done",
             UiSound::Fired => "fired",
+            UiSound::Discovery => "discovery",
+            UiSound::Find => "find",
         }
     }
 
@@ -515,18 +519,12 @@ fn hear_news(toasts: Option<ResMut<crate::hud::skills::SkillToasts>>, mut sounds
     }
 }
 
-/// An aim of a quest met, or something new in the journal, is heard as it is told: not what
-/// was so on joining, and not a quest finished, which has its tune.
-#[derive(Default)]
-struct Told {
-    aims: Option<(usize, usize)>,
-    entries: Option<usize>,
-}
-
-fn hear_progress(player: Option<Res<crate::player::LocalPlayer>>, mut told: Local<Told>, mut sounds: MessageWriter<UiSound>) {
+/// An aim of a quest met is heard as it is told: not what was so on joining, and not a quest
+/// finished, which has its tune.
+fn hear_progress(player: Option<Res<crate::player::LocalPlayer>>, mut told: Local<Option<(usize, usize)>>, mut sounds: MessageWriter<UiSound>) {
     let Some(player) = player else { return };
     if !player.joined || player.states == 0 {
-        *told = Told::default();
+        *told = None;
         return;
     }
     if !player.is_changed() {
@@ -534,12 +532,8 @@ fn hear_progress(player: Option<Res<crate::player::LocalPlayer>>, mut told: Loca
     }
     let met = |quest: &voxmar_engine::quest::QuestState| quest.tasks.iter().filter(|goals| !goals.is_empty() && goals.iter().all(|(have, need)| have >= need)).count();
     let aims = (player.quests.iter().map(met).sum(), player.quests.iter().filter(|quest| quest.done).count());
-    if told.aims.replace(aims).is_some_and(|(met, done)| aims.0 > met && aims.1 == done) {
+    if told.replace(aims).is_some_and(|(met, done)| aims.0 > met && aims.1 == done) {
         sounds.write(UiSound::QuestStep);
-    }
-    let entries = player.journal.entries().count();
-    if told.entries.replace(entries).is_some_and(|before| entries > before) {
-        sounds.write(UiSound::Discover);
     }
 }
 

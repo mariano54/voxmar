@@ -2,6 +2,7 @@
 sounds and nothing like a machine's beep."""
 
 from kit import *
+from dsp import envelope
 
 U = "base/sounds/ui/"
 KI = "kenney-interface/"
@@ -53,13 +54,6 @@ def _(i, dice):
     return layers((note, 0), (ting, -7, 0.02), (h(761665, i, 0.12), -9))
 
 
-@clip(U + "discover", 2, loud=0.2, end=0.3, like=(-40, -8, -3.5, -5.5, -9))
-def _(i, dice):
-    # A new page in the journal: the leaf turned, and a glint off it.
-    ting = whole(fs(452379), 0, 1.0)
-    return layers((h("kenney-rpg/bookFlip3", 0, 0.35), 0), (decay(pitched(ting, 0.5), 0.0, 0.8), -7, 0.16), (decay(pitched(ting, 0.75), 0.0, 0.8), -9, 0.27))
-
-
 @clip("base/sounds/fired", 2, end=0.4, like=(-18, -7, -4.5, -5, -9))
 def _(i, dice):
     ember = quietened(whole(fs(392883), 0, 0.5))
@@ -73,4 +67,29 @@ def _(i, dice):
     ting = whole(fs(452379), 0, 1.4)
     glint = (1.0, 1.335) if i % 2 else (0.84, 1.0)
     first, second = [(443334, 17502), (17502, 443334), (443334, 443334)][i]
-    return layers((whole(fs(first), 0, 0.9), 0), (h(second, 0, 0.5, 1.06), -4, 0.13), (h(565700, i, 0.3), -8, 0.05), (decay(pitched(ting, glint[0]), 0.0, 1.0), -12, 0.34), (decay(pitched(ting, glint[1]), 0.0, 1.0), -13, 0.42))
+    return layers((whole(fs(first), 0, 0.9), 0), (h(second, 0, 0.5, 1.06), -4, 0.13), (h(565700, i, 0.3), -8, 0.05), (h(17502, i + 1, 0.4, 1.12), -7, 0.21), (h(443334, 0, 0.4, 1.2), -10, 0.3), (decay(pitched(ting, glint[0]), 0.0, 1.0), -12, 0.34), (decay(pitched(ting, glint[1]), 0.0, 1.0), -13, 0.42))
+
+
+def tine(ratio, ring=0.9):
+    """A kalimba's note, from its C5: wood and a thumb, warmer than any bell."""
+    note = whole(fs(536550), 0, 2.2)
+    top = int(envelope(note, 0.003).argmax())
+    return decay(pitched(note[max(top - seconds(0.006), 0) :], ratio), 0.15, ring)
+
+
+D5, E5, G5, A5, B5, D6, E6 = (2 ** (n / 12) for n in (2, 4, 7, 9, 11, 14, 16))
+
+
+@clip("base/sounds/discovery", 3, end=0.5, low=80)
+def _(i, dice):
+    # Somewhere or something new: three notes opening upward, unhurried.
+    chord = [(D5, A5, E6), (G5 / 2, D5, A5), (E5, B5, E6)][i]
+    return layers((tine(chord[0], 1.6), 0), (tine(chord[1], 1.6), -2, 0.15), (tine(chord[2], 1.8), -4, 0.31))
+
+
+@clip("base/sounds/find", 3, end=0.4, low=80)
+def _(i, dice):
+    # Something turned up in the dirt: a quick run of notes falling into place, and a coin.
+    run = [(E5, G5, B5, E6), (D5, G5, A5, D6), (G5, A5, D6, E6)][i]
+    notes = [(tine(note, 0.7), -1.5 * k, 0.06 * k) for k, note in enumerate(run)]
+    return layers(*notes, (h("rubberduck-rpg/item_coins_0%d" % (1 + i), 0, 0.4), -6, 0.28))

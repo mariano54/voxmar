@@ -461,3 +461,48 @@ def _(i, dice):
     paws = [hit(fs(384361), i * 3 + k, 0.24) for k in range(2)]
     snort = pitched(whole(fs([233183, 233181, 233182][i]), 0, 0.6), 0.72)
     return told(0.66, (paws[0], -3), (paws[1], -2, 0.24), (snort, 0, 0.18), snap=layers((body(i, dice, 0.7, 0.26), 0), (thump(38, 110, 0.24), 0)), snap_db=1)
+
+
+# The leaders of packs, nests and the dead.
+
+
+@clip(C + "tell_spring", 3, end=0.15, timed=True)
+def _(i, dice):
+    # A great wolf gathering itself: a growl from the chest, the ground torn, the rush of it.
+    growl = voice(f"wolf/attack_{i + 1}", 0, 1.0, 0.72)
+    paws = hit(fs(384361), i * 3 + 1, 0.3)
+    return told(0.6, (growl, 0), (paws, -7, 0.32), snap=layers((body(i, dice, 0.8, 0.22), 0), (whoosh(HEAVY, i, dice, 0.03, 0.22, 1.2), -3), (thump(45, 130, 0.18), -2)), snap_db=0)
+
+
+@clip(C + "tell_heave", 3, end=0.2, timed=True)
+def _(i, dice):
+    # The dead man's stroke from overhead: a groan, iron dragged up, and the weight coming down.
+    groan = voice(f"zombie/attack_{1 + i % 2}", 0, 1.0, [0.7, 0.7, 0.62][i])
+    drag = highpass(whole(fs(321488), 0.2 + 0.4 * i, 0.6), 300)
+    return told(0.66, (groan, 0), (drag, -8, 0.05), snap=layers((body(i, dice, 0.65, 0.3), 0), (whoosh(HEAVY, i, dice, 0.03, 0.3, 0.9), -3), (thump(36, 100, 0.28), 0)), snap_db=1)
+
+
+@clip(C + "tell_moan", 3, end=0.12, timed=True)
+def _(i, dice):
+    return told(0.3, (voice(f"zombie/alert_{1 + i % 2}", 0, 0.6, [0.8, 0.8, 0.7][i]), 0), snap=layers((whoosh(HEAVY, i + 1, dice, 0.03, 0.16, 1.3), 0), (body(i, dice, 1.0, 0.16), -3)), snap_db=0)
+
+
+@clip(C + "tell_rear", 3, end=0.15, timed=True)
+def _(i, dice):
+    # A crawler as big as a cart rearing up: plates creaking over one another, and the slam.
+    plates = pitched(hit(fs(693517), i * 2 + 1, 0.5), 0.8)
+    chitter = voice(f"insect/alert_{i + 1}", 0, 0.8, 0.6)
+    return told(0.6, (chitter, 0), (plates, -5, 0.1), (hit(fs(400653), i * 3 + 1, 0.4), -9, 0.25), snap=layers((body(i, dice, 0.72, 0.28), 0), (hit(fs(693517), i, 0.14), -6), (thump(38, 110, 0.24), -1)), snap_db=1)
+
+
+@clip(C + "tell_nip", 3, end=0.1, timed=True)
+def _(i, dice):
+    return told(0.3, (voice(f"insect/attack_{1 + i % 2}", 0, 0.5, [0.8, 0.8, 0.7][i]), 0), snap=layers((hit(fs(574752), i * 3 + 1, 0.08), 0), (body(i, dice, 1.4, 0.1), -3)), snap_db=-1)
+
+
+@clip(C + "tell_spit", 3, end=0.12, timed=True)
+def _(i, dice):
+    throat = pitched(whole(pack(f"rubberduck-creature/burble_{1 + i % 2:02}"), 0, 0.8), [0.8, 0.9, 0.7][i])
+    spit = pitched(whole(pack(f"rubberduck-creature/spit_{i + 1:02}"), 0, 0.4), 0.8)
+    top = int(envelope(spit, 0.01).argmax())
+    return told(0.45, (throat, 0), snap=layers((fade(spit[max(top - seconds(0.01), 0) :][: seconds(0.25)], 0.001, 0.1), 0), (whoosh([60026, 60013, 59992], i, dice, 0.02, 0.18, 0.8), -5)), snap_db=0)

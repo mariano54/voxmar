@@ -43,6 +43,7 @@ use crate::world::ClientWorld;
 
 pub(crate) mod dsp;
 pub mod events;
+pub(crate) mod felling;
 mod minecraft;
 
 /// Sample rate the game mixes at, which every clip we ship is recorded at.

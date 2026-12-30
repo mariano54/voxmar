@@ -129,11 +129,17 @@ pub struct Modifiers {
     /// How many times its own slots a store in the player's home holds, opened by them
     /// (`Machine::grown_bin`): 2 is twice. Stores only grow, never shrink.
     pub store_room: f32,
+    /// How high the player steps up without jumping, in blocks (1 strides up a whole one);
+    /// 0 is a walker's own step (`movement.ron`'s `step_up`). The most of several counts.
+    pub step_up: f32,
+    /// The most logs of a tree the player's axe brings down at a stroke (`felling`); 0 fells
+    /// none. The most of several counts.
+    pub fells: u8,
 }
 
 impl Default for Modifiers {
     fn default() -> Self {
-        Self { heal: 1.0, hurt_every: None, warmth: 0.0, home_warmth: 0.0, max_health: 0, max_health_share: 1.0, speed: 1.0, mining: 1.0, xp: 1.0, fishing: 1.0, meal_heal: 1.0, meal_time: 1.0, finds: 0.0, store_room: 1.0 }
+        Self { heal: 1.0, hurt_every: None, warmth: 0.0, home_warmth: 0.0, max_health: 0, max_health_share: 1.0, speed: 1.0, mining: 1.0, xp: 1.0, fishing: 1.0, meal_heal: 1.0, meal_time: 1.0, finds: 0.0, store_room: 1.0, step_up: 0.0, fells: 0 }
     }
 }
 
@@ -167,6 +173,8 @@ impl Modifiers {
             meal_time: sum.meal_time * m.meal_time,
             finds: sum.finds + m.finds,
             store_room: sum.store_room * m.store_room,
+            step_up: sum.step_up.max(m.step_up),
+            fells: sum.fells.max(m.fells),
         })
     }
 }
@@ -893,6 +901,9 @@ impl EffectRegistry {
         for def in &defs {
             if !(def.modifiers.store_room.is_finite() && (1.0..=6.0).contains(&def.modifiers.store_room)) {
                 return Err(RegistryError(format!("effect `{}` gives store_room {}: it takes 1 to 6", def.name, def.modifiers.store_room)));
+            }
+            if !(0.0..=1.0).contains(&def.modifiers.step_up) {
+                return Err(RegistryError(format!("effect `{}` gives step_up {}: it takes 0 to 1 block", def.name, def.modifiers.step_up)));
             }
             if !(def.modifiers.home_warmth.is_finite() && def.modifiers.home_warmth >= 0.0) {
                 return Err(RegistryError(format!("effect `{}` adds {} home warmth: a home only warms, 0 or more", def.name, def.modifiers.home_warmth)));

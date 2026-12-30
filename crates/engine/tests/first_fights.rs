@@ -70,6 +70,59 @@ fn a_new_player_beats_the_first_age_creatures_as_designed() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// A fight a day or two in (Attack 5, Defence 3, Hitpoints 12, a stone sword on the beat)
+/// with a leader (creatures_leaders.ron), its moves by turns: who only trades blows, and who
+/// steps out of the ones no guard stops (`heavy`), at the cost of a swing each.
+fn against_a_leader(content: &Content, name: &str, dodging: bool) -> Fight {
+    let creature = &content.creatures.get(content.creatures.find(name).unwrap_or_else(|| panic!("no {name}"))).def;
+    let (combat, feel) = (&content.combat, content.combat.feel);
+    let weapon = combat.wielded(content.blocks.id("base:stone_sword"), |_| 5);
+    let ours = hit_chance_with(5, weapon.accuracy, defence_against(creature.defence, creature.weak, weapon.style), 0, feel.beat_accuracy);
+    let per_second = ours * (1.0 + f32::from(weapon.max_hit(5))) / 2.0 / weapon.cooldown;
+    // What it does close up, and the run it sets off on when there is room for one.
+    let moves: Vec<_> = creature.moves.iter().map(|m| &m.attack).filter(|a| a.style != voxmar_engine::combat::Style::Ranged).collect();
+    let (mut time, mut taken, mut struck) = (0.0, 0.0, 0.0);
+    for attack in &moves {
+        let (windup, recovery) = (attack.windup.unwrap_or(feel.creature_windup), attack.recovery.unwrap_or(feel.creature_recovery));
+        let run = attack.charge.map_or(0.0, |c| c.seconds());
+        let circling = attack.circle.map_or(0.0, |c| c.seconds);
+        let turn = attack.every.max(windup + run + recovery + circling);
+        let accuracy = attack.accuracy.unwrap_or((feel.creature_accuracy * f32::from(creature.level)).round() as u16);
+        let answered = dodging && attack.heavy;
+        time += turn;
+        // Out of reach while it circles or runs; a dodge costs a swing's time.
+        struck += (turn - circling - run - if answered { weapon.cooldown } else { 0.0 }) * per_second;
+        if !answered {
+            taken += hit_chance(creature.level, accuracy, 3, 0) * f32::from(u16::from(attack.damage.0) + u16::from(attack.damage.1)) / 2.0;
+        }
+    }
+    let rounds = f32::from(creature.health) / struck;
+    Fight { seconds: rounds * time, health_left: 1.0 - rounds * taken / 24.0 }
+}
+
+/// Each leader beats a player who stands and trades blows with it, or nearly, and is beaten
+/// with health to spare by one who has learnt its trick; no fight drags.
+#[test]
+fn a_leader_is_lost_by_trading_blows_and_won_by_dodging_the_heavy_ones() {
+    let content = content();
+    let leaders: Vec<String> = content.creatures.iter().filter_map(|(_, c)| c.leader).map(|(id, _)| content.creatures.get(id).def.name.clone()).collect();
+    assert!(leaders.len() >= 4, "{leaders:?}");
+    let mut wrong = Vec::new();
+    for name in &leaders {
+        let creature = &content.creatures.get(content.creatures.id(name).unwrap()).def;
+        let (trading, dodging) = (against_a_leader(&content, name, false), against_a_leader(&content, name, true));
+        eprintln!("{name}: trading {:.0}% health left, dodging {:.0}%, {:.0} s", trading.health_left * 100.0, dodging.health_left * 100.0, dodging.seconds);
+        let heavy = creature.moves.iter().filter(|m| m.attack.heavy).collect::<Vec<_>>();
+        if heavy.is_empty() || heavy.iter().any(|m| m.attack.windup.unwrap_or(0.0) < 0.9 || m.attack.recovery.unwrap_or(0.0) < 1.0) {
+            wrong.push(format!("{name}: a heavy blow is told 0.9 s or more ahead and leaves it a second open"));
+        }
+        if trading.health_left > 0.25 || !(0.2..=0.85).contains(&dodging.health_left) || !(8.0..=32.0).contains(&dodging.seconds) {
+            wrong.push(format!("{name}: trading blows leaves {:.0}%, dodging {:.0}% after {:.0} s", trading.health_left * 100.0, dodging.health_left * 100.0, dodging.seconds));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn a_new_player_catches_a_fleeing_boar_at_a_sprint() {
     let content = content();

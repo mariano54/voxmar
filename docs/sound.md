@@ -44,6 +44,8 @@ asks for it, so that leaving it out fails the launch).
 | `died` | the player falls |
 | `fall.small`, `.medium`, `.large` | a creature finishes tipping over dead, by the volume of its body (under 0.12 and 1.2 cubic blocks) |
 | `tread.heavy`, `tread.huge` | a footfall of a creature over 1.2 and 3 cubic blocks, over the ground's own step |
+| `tree.creak.<size>` | a felled tree starts to go: its second log goes within half a second of the cut (`small` under 6 logs, `medium` under 12, `large`) |
+| `tree.crash.<size>` | its trunk gone, its crown comes down; the logs and leaves themselves are quiet |
 
 A creature's other steps are the ground's own (`Step`, or `Run` over 3.5 blocks a second), louder
 and lower for a heavier one.
@@ -73,8 +75,8 @@ little higher as the block nears giving; the break answers them.
 
 `click` and `item` (and `split`) are the taps of the set the player chose; the rest are their own:
 `hover` (the pointer comes onto a button; very soft), `open`, `close`, `tab` (straight from one
-screen to another), `quest_pick`, `quest_step` (an aim met with others to go), `discover` (a new
-journal entry), `refuse`, `fired`, and the jingles `quest_done`, `quest_claim`, `level_up`,
+screen to another), `quest_pick`, `quest_step` (an aim met with others to go), `discovery` and `find`
+(their moments on screen, `hud::celebrate`), `refuse`, `fired`, and the jingles `quest_done`, `quest_claim`, `level_up`,
 `level_milestone`, `capstone_done`.
 
 ## The mix (`sounds.ron`, `mix`)

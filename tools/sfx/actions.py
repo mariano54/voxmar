@@ -2,7 +2,7 @@
 the player's own body (`events`)."""
 
 from kit import *
-from dsp import hits
+from dsp import envelope, hits
 
 A = "base/sounds/"
 W = "base/sounds/work/"
@@ -517,3 +517,54 @@ def _(i, dice):
 def _(i, dice):
     chain = h([384894, 384902, 384894, 384902][i], i, 0.4)
     return layers((h(97167, i * 4 + 3, 0.24), -2), (chain, 0, 0.03), (h("rubberduck-rpg/chain_0%d" % (1 + i % 3), 0, 0.3), -5, 0.1), (h(KEN + "metalClick", 0, 0.14), -6, 0.27))
+
+
+# -- A tree brought down --------------------------------------------------------------------
+# It groans as it starts to go, and lands with its crown and all its weight: by its size.
+
+T = "base/sounds/tree/"
+
+
+def crash(source, before, length, speed=1.0):
+    """The loudest of a recorded fall, from `before` seconds ahead of it."""
+    sound = whole(fs(source))
+    top = int(envelope(sound, 0.05).argmax())
+    return fade(pitched(sound[max(top - seconds(before), 0) :][: seconds(length * speed)], speed), 0.03, length * 0.45)
+
+
+GROANS = [(139952, 0.1), (515313, 1.0), (515312, 0.4), (494071, 0.6)]
+
+
+def groan(i, length, speed):
+    source, start = GROANS[i % 4]
+    return fade(pitched(whole(fs(source), start, length * speed), speed), 0.02, 0.15)
+
+
+@clip(T + "creak_small", 3, like=(-16, -6, -4, -6, -10), even=0.5)
+def _(i, dice):
+    return layers((groan(i, 0.7, 1.3), 0), (h(164472, i, 0.3), -4, 0.05))
+
+
+@clip(T + "creak_medium", 3, like=(-11, -5, -4.5, -7, -11), even=0.5)
+def _(i, dice):
+    return layers((groan(i, 1.0, 1.0), 0), (h(249158, i, 0.4), -4, 0.04), (h(164472, i + 1, 0.3, 0.9), -7, 0.5))
+
+
+@clip(T + "creak_large", 3, like=(-7, -4, -5, -9, -14), even=0.5)
+def _(i, dice):
+    return layers((groan(i, 1.4, 0.75), 0), (h(249158, i, 0.5, 0.8), -3, 0.05), (h(177045, 0, 0.6, 0.8), -5, 0.6), (cut(222521, 1.0 + 2 * i, 1.2), -12, 0.1))
+
+
+@clip(T + "crash_small", 3, end=0.4, like=(-11, -6, -5, -6, -8), even=0.5)
+def _(i, dice):
+    return layers((crash([139952, 515312, 494071][i], 0.05, 0.9, 1.35), 0), (h(17125, i, 0.6), -4, 0.03), (thump(60, 140, 0.16), -7, 0.05))
+
+
+@clip(T + "crash_medium", 3, end=0.6, like=(-7, -5, -5, -7, -10), even=0.5)
+def _(i, dice):
+    return layers((crash([494071, 139952, 515313][i], 0.06, 1.5, 1.05), 0), (whole(fs(540278), 0.02, 1.1), -4, 0.04), (h(504626, 0, 0.5, 0.85), -5, 0.06), (thump(42, 110, 0.28), -3, 0.06), (h(354103, i, 0.3), -9, 0.3))
+
+
+@clip(T + "crash_large", 3, end=0.9, like=(-4.5, -4.5, -6, -9, -13), even=0.5)
+def _(i, dice):
+    return drive(layers((crash([494071, 515313, 494071][i], 0.08, 2.2, [0.8, 0.8, 0.72][i]), 0), (pitched(whole(fs(540278), 0.02, 1.1), 0.75), -4, 0.05), (h(504626, 0, 0.6, 0.65), -3, 0.08), (thump(30, 85, 0.5), 0, 0.08), (whole(fs(879272), 0, 0.5), -4, 0.08), (h(444007, i * 3, 0.6, 0.8), -8, 0.4)), 0.6)

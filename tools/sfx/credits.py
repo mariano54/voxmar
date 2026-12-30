@@ -25,6 +25,7 @@ PACKS = {
     "fantozzi-steps": ("Fantozzi's Footsteps (Grass/Sand & Stone)", "Fantozzi", f"{OGA}/content/fantozzis-footsteps-grasssand-stone", f"{OGA}/sites/default/files/Fantozzi-footsteps.7z"),
     "kenney-rpg": ("50 RPG sound effects", "Kenney (kenney.nl)", f"{OGA}/content/50-rpg-sound-effects", f"{OGA}/sites/default/files/RPGsounds_Kenney.zip"),
     "rubberduck-breaking": ("75 CC0 breaking / falling / hit sfx", "rubberduck", f"{OGA}/content/75-cc0-breaking-falling-hit-sfx", f"{OGA}/sites/default/files/sfx_breaking_and_falling.zip"),
+    "rubberduck-creature": ("80 CC0 creature SFX", "rubberduck", f"{OGA}/content/80-cc0-creature-sfx", f"{OGA}/sites/default/files/80-CC0-creature-SFX_0.zip"),
     "rubberduck-metalwood": ("100 CC0 metal and wood SFX", "rubberduck", f"{OGA}/content/100-cc0-metal-and-wood-sfx", f"{OGA}/sites/default/files/100-CC0-wood-metal-SFX.zip"),
     "rubberduck-rpg": ("80 CC0 RPG SFX", "rubberduck", f"{OGA}/content/80-cc0-rpg-sfx", f"{OGA}/sites/default/files/80-CC0-RPG-SFX_0.zip"),
     "rubberduck-water": ("40 CC0 water / splash / slime SFX", "rubberduck", f"{OGA}/content/40-cc0-water-splash-slime-sfx", f"{OGA}/sites/default/files/water-splash-slime-sfx.zip"),

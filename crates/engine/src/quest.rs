@@ -116,6 +116,11 @@ pub enum Goal {
     CraftNear(String, String, u32),
     /// Took this many creatures (one a trap catches, or `any`) from a sprung trap.
     Trapped(String, u32),
+    /// Dodged this many creatures' blows as they came down (a dash through one, not a step
+    /// out of its reach).
+    Dodged(u32),
+    /// Took this many creatures' blows on a raised guard, perfectly or not.
+    Blocked(u32),
     /// Finished this many quests of an age (`nomad`), its capstones among them: an age's
     /// rite asks for a share of its book. Counted by the registry (`QuestRegistry::measure`).
     QuestsDone(String, u32),
@@ -207,6 +212,11 @@ pub struct QuestDef {
     /// each opens while this one is open and has its title in brackets in `why`, load-checked.
     #[serde(default)]
     pub meanwhile: Vec<String>,
+    /// Quests to follow on screen in its place once it is done, first in order, whether they
+    /// wait on it or not: the way on for one who does what the tracker says (the interface's
+    /// follow-on). Load-checked to exist.
+    #[serde(default)]
+    pub then: Vec<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -408,6 +418,8 @@ impl Progress<'_> {
             Goal::Stocked(item, store, n) => (tally(&format!("stocked:{store}"), item), *n),
             Goal::CraftNear(item, near, n) => (tally(&format!("crafted_near:{near}"), item), *n),
             Goal::Trapped(creature, n) => (tally("trapped", creature), *n),
+            Goal::Dodged(n) => (tally("defended", "dodged"), *n),
+            Goal::Blocked(n) => (tally("defended", "blocked"), *n),
             // Counts of quests are the registry's, which knows each quest's age.
             Goal::QuestsDone(_, n) | Goal::Capstones(_, n) => (0, *n),
         }
@@ -507,7 +519,7 @@ impl QuestRegistry {
             for after in &mut quest.after {
                 *after = after.split('|').map(|n| if n.contains(':') { n.to_owned() } else { format!("{namespace}:{n}") }).collect::<Vec<_>>().join("|");
             }
-            for name in &mut quest.meanwhile {
+            for name in quest.meanwhile.iter_mut().chain(&mut quest.then) {
                 qualify(name);
             }
         }
@@ -568,6 +580,9 @@ impl QuestRegistry {
                 if !first.contains_key(name) {
                     return Err(RegistryError(format!("{source}: quest {} comes after `{name}`, which does not exist", quest.name)));
                 }
+            }
+            if let Some(name) = quest.then.iter().find(|name| !first.contains_key(name.as_str())) {
+                return Err(RegistryError(format!("{source}: quest {} is followed by `{name}` on screen, which does not exist", quest.name)));
             }
             // A rite opens a later age, and only one quest is an age's rite.
             if let Some(age) = &quest.opens {
@@ -759,7 +774,7 @@ impl QuestRegistry {
                         _ if name == "any" => {}
                         _ => return Err(refuse("kind on that page (only `any` there)", name)),
                     },
-                    Goal::Visit(_) | Goal::Discover(..) | Goal::Home => {}
+                    Goal::Visit(_) | Goal::Discover(..) | Goal::Home | Goal::Dodged(_) | Goal::Blocked(_) => {}
                     Goal::Met(name, _) if name == "Kinds" => {}
                     Goal::Met(name, _) => find(name, &event)?,
                     Goal::Dealt(name, line, _) => {

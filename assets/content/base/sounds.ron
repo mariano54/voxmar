@@ -264,6 +264,14 @@
         // A stroke while swimming, and climbing out, water running off.
         "swim": (sounds: ["sounds/swim_1.ogg", "sounds/swim_2.ogg", "sounds/swim_3.ogg", "sounds/swim_4.ogg", "sounds/swim_5.ogg", "sounds/swim_6.ogg"], volume: 0.6),
         "water_out": (sounds: ["sounds/water_out_1.ogg", "sounds/water_out_2.ogg", "sounds/water_out_3.ogg"], volume: 0.6),
+        // A tree brought down, by its size (under 6 logs, under 12, more): the groan of it starting
+        // to go, and its landing, crown and all.
+        "tree.creak.small": (sounds: ["sounds/tree/creak_small_1.ogg", "sounds/tree/creak_small_2.ogg", "sounds/tree/creak_small_3.ogg"], volume: 0.8, reach: 28),
+        "tree.creak.medium": (sounds: ["sounds/tree/creak_medium_1.ogg", "sounds/tree/creak_medium_2.ogg", "sounds/tree/creak_medium_3.ogg"], volume: 1.0, reach: 48),
+        "tree.creak.large": (sounds: ["sounds/tree/creak_large_1.ogg", "sounds/tree/creak_large_2.ogg", "sounds/tree/creak_large_3.ogg"], volume: 1.3, reach: 80),
+        "tree.crash.small": (sounds: ["sounds/tree/crash_small_1.ogg", "sounds/tree/crash_small_2.ogg", "sounds/tree/crash_small_3.ogg"], volume: 0.96, reach: 28),
+        "tree.crash.medium": (sounds: ["sounds/tree/crash_medium_1.ogg", "sounds/tree/crash_medium_2.ogg", "sounds/tree/crash_medium_3.ogg"], volume: 1.2, reach: 48),
+        "tree.crash.large": (sounds: ["sounds/tree/crash_large_1.ogg", "sounds/tree/crash_large_2.ogg", "sounds/tree/crash_large_3.ogg"], volume: 1.56, reach: 80),
         // A creature falling dead, as it hits the ground, by its size; and the weight of the
         // heaviest in each step, over the ground's own.
         "fall.small": (sounds: ["sounds/player/fall_small_1.ogg", "sounds/player/fall_small_2.ogg", "sounds/player/fall_small_3.ogg", "sounds/player/fall_small_4.ogg"], volume: 0.6, reach: 20),
@@ -546,8 +554,6 @@
         "quest_pick": (sounds: ["sounds/page_1.ogg", "sounds/page_2.ogg", "sounds/page_3.ogg", "sounds/page_4.ogg"], volume: 0.32),
         // An aim of a quest done, with others to go: a tick of the pen and a small note.
         "quest_step": (sounds: ["sounds/ui/quest_step_1.ogg", "sounds/ui/quest_step_2.ogg", "sounds/ui/quest_step_3.ogg"], volume: 0.36),
-        // Something new in the journal: a leaf turned and a glint.
-        "discover": (sounds: ["sounds/ui/discover_1.ogg", "sounds/ui/discover_2.ogg"], volume: 0.32),
         // Something tried and refused (a level lacking, a recipe short, a home that cannot
         // be): two soft knocks falling, a kind "no".
         "refuse": (sounds: ["sounds/refuse_1.ogg", "sounds/refuse_2.ogg", "sounds/refuse_3.ogg"], volume: 0.4),
@@ -556,6 +562,11 @@
         "level_up": (jingle: true),
         "level_milestone": (jingle: true),
         "capstone_done": (jingle: true),
+        // Somewhere or something new for the journal: three notes of a kalimba, quiet, as it
+        // comes often on a walk; and something found in ordinary work (finds.ron): a run of
+        // them falling into place, and a coin.
+        "discovery": (sounds: ["sounds/discovery_1.ogg", "sounds/discovery_2.ogg", "sounds/discovery_3.ogg"], volume: 0.4),
+        "find": (sounds: ["sounds/find_1.ogg", "sounds/find_2.ogg", "sounds/find_3.ogg"], volume: 0.5),
         // A firing the player set going finished while they were away (a clamp charred
         // through, a kiln gone cold): the last embers, an earthen settle and fired ware
         // ringing once as it cools.

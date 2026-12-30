@@ -24,8 +24,9 @@ use voxmar_engine::inventory::{WORN, WORN_SLOTS};
 
 /// Every event the game itself asks for: each must be listed, or the game does not start.
 /// (`equip` also by what is taken in hand, as [`resolve`] finds it.)
-pub const EVENTS: [&str; 15] = [
-    "equip", "stow", "armour.hide", "armour.metal", "swim", "water_out", "jump", "land_hard", "heartbeat", "died", "fall.small", "fall.medium", "fall.large", "tread.heavy", "tread.huge",
+pub const EVENTS: [&str; 21] = [
+    "equip", "stow", "armour.hide", "armour.metal", "swim", "water_out", "jump", "land_hard", "heartbeat", "died", "fall.small", "fall.medium", "fall.large", "tread.heavy", "tread.huge", "tree.creak.small", "tree.creak.medium",
+    "tree.creak.large", "tree.crash.small", "tree.crash.medium", "tree.crash.large",
 ];
 
 /// How one event sounds.
@@ -132,7 +133,7 @@ pub(super) fn build(app: &mut App) {
         .add_systems(Update, ((take_in_hand, dress, heartbeat), ask, play.in_set(Audible)).chain());
 }
 
-fn ask(mut events: MessageReader<Event>, mut asked: ResMut<EventsAsked>) {
+pub(super) fn ask(mut events: MessageReader<Event>, mut asked: ResMut<EventsAsked>) {
     for event in events.read() {
         *asked.0.entry(event.name.clone()).or_default() += 1;
     }

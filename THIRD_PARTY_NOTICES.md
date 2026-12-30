@@ -260,7 +260,6 @@ are its high-quality previews.
 | Ali_6868 | [Digging a Hole and Shovelling Soil/Dirt](https://freesound.org/s/384361/), [Digging a Hole and Shovelling Soil/Dirt 2](https://freesound.org/s/384362/), [Knight Right Footstep Forest/Grass 1 (With Chainmail)](https://freesound.org/s/384894/), [Knight Left Footstep Forest/Grass 4 (With Chainmail)](https://freesound.org/s/384902/) |
 | altfuture | [Wood Knocking](https://freesound.org/s/174635/) |
 | amholma | [Shower Curtain Slide](https://freesound.org/s/344363/), [Ocean Noise - Surf](https://freesound.org/s/372181/) |
-| anagar | [swallow water.wav](https://freesound.org/s/267932/) |
 | Andrew.soundscape | [robin song](https://freesound.org/s/671058/) |
 | AnemoneBlondie | [E.spring, country lane, robin song.wav](https://freesound.org/s/179505/) |
 | Anthousai | [paper - crumple 01.wav](https://freesound.org/s/398898/) |
@@ -269,7 +268,9 @@ are its high-quality previews.
 | aUREa | [Wooden Crank, Handle with rope, winding.wav](https://freesound.org/s/491705/) |
 | AurielPerson | [charcoal1.wav](https://freesound.org/s/362976/) |
 | barkenov | [Heavy Rain and gutter.WAV](https://freesound.org/s/640651/), [soft rain and gutter.WAV](https://freesound.org/s/640652/) |
+| bdunis4 | [Drinking.wav](https://freesound.org/s/271456/) |
 | bdvictor | [Wheat in the Wind](https://freesound.org/s/240914/) |
+| beatmad | [sizzling_frypan.WAV](https://freesound.org/s/201936/) |
 | BenjaminNelan | [Frying Pan Sizzle](https://freesound.org/s/353124/) |
 | Berwitz | [Watermill.wav](https://freesound.org/s/263583/) |
 | betterchinese | [Frog croaking sound effect](https://freesound.org/s/354132/) |
@@ -280,11 +281,12 @@ are its high-quality previews.
 | blukotek | [hammer v4.wav](https://freesound.org/s/337813/) |
 | BMacZero | [Bing1.wav](https://freesound.org/s/96132/) |
 | bolkmar | [FX - Swoosh - heavy (for swords, sticks, punches, etc)](https://freesound.org/s/451128/), [FX - Swoosh - Super Slow](https://freesound.org/s/475134/), [FX - Swoosh - Low Pitch](https://freesound.org/s/475135/) |
+| BonnyOrbit | [Light rain on street.wav](https://freesound.org/s/380651/) |
 | Borgory | [Chewing Crunch Cornflakes Knuspern Schnurpsen Eating Essen Munch](https://freesound.org/s/548367/) |
 | bowlingballout | [Cup and Saucer](https://freesound.org/s/568757/) |
 | BranndyBottle | [fishingreel_throw.wav](https://freesound.org/s/464697/) |
 | braqoon | [arrow_damage.wav](https://freesound.org/s/161098/) |
-| Breviceps | [Mud Splat](https://freesound.org/s/445109/), [Cartoon Splat](https://freesound.org/s/445117/), [Cartoon - Splat!](https://freesound.org/s/445118/), [Cartoon - Bat / Mouse Squeak](https://freesound.org/s/445958/), [Chicken clucking](https://freesound.org/s/456803/), [Hot Bubbling Mud](https://freesound.org/s/456806/), [Poultry shears](https://freesound.org/s/457038/), [Owl Hoot](https://freesound.org/s/465697/) |
+| Breviceps | [Mud Splat](https://freesound.org/s/445109/), [Cartoon Splat](https://freesound.org/s/445117/), [Cartoon - Splat!](https://freesound.org/s/445118/), [Cartoon - Bat / Mouse Squeak](https://freesound.org/s/445958/), [Chicken clucking](https://freesound.org/s/456803/), [Hot Bubbling Mud](https://freesound.org/s/456806/), [Poultry shears](https://freesound.org/s/457038/), [Owl Hoot](https://freesound.org/s/465697/), [Heavy Rain on  a tent](https://freesound.org/s/484724/) |
 | Bricklover | [Water Squelch](https://freesound.org/s/560953/), [Shovel - Sand/Gravel/Snow](https://freesound.org/s/560957/) |
 | brktkrgll | [Spectral Ghost Whisper Breeze Whoosh](https://freesound.org/s/856169/) |
 | bruno.auzet | [5 meters dive.wav](https://freesound.org/s/529794/) |
@@ -301,6 +303,7 @@ are its high-quality previews.
 | clif_creates | [Hard Candy / Bone Crunch](https://freesound.org/s/392883/) |
 | CmdRobot | [Clicking Engine Cooldown](https://freesound.org/s/539514/) |
 | cognito perceptu | [hammering 2.wav](https://freesound.org/s/17012/), [crunchy leaves.wav](https://freesound.org/s/17125/) |
+| Cornwallis89 | [Gravel/Sand Walking 1](https://freesound.org/s/244590/) |
 | craigsmith | [G56-22-Sandstorm.wav](https://freesound.org/s/438877/), [R17-45-Wood Carving.wav](https://freesound.org/s/481852/), [R22-41-Whittle Wood with Knife.wav](https://freesound.org/s/481889/), [R26-21-Metal Hand Tools on Stone.wav](https://freesound.org/s/487084/) |
 | CraigSnedeker | [Ripping Clothing](https://freesound.org/s/221680/) |
 | crashoverride6 | [Wind Gust](https://freesound.org/s/146932/) |
@@ -317,8 +320,10 @@ are its high-quality previews.
 | dhallcomposer | [Looping Gentle Wind Ambience on an Open Desert Plain.wav](https://freesound.org/s/697217/) |
 | dr19 | [Shovel_dirt.wav](https://freesound.org/s/353907/) |
 | dragonmin | [walk_indoor_barefoot.mp3](https://freesound.org/s/554592/) |
-| dslrguide | [Tiny Splash](https://freesound.org/s/321490/) |
+| dslrguide | [Scraping Stone](https://freesound.org/s/321488/), [Tiny Splash](https://freesound.org/s/321490/) |
+| dvdfu | [Kalimba C2](https://freesound.org/s/536550/) |
 | Dvideoguy | [Hammering.wav](https://freesound.org/s/207782/) |
+| ecfike | [A Tree Falling Down.wav](https://freesound.org/s/139952/) |
 | egomassive | [Chop.ogg](https://freesound.org/s/536736/), [Frog.ogg](https://freesound.org/s/536759/) |
 | Elanor1995 | [Tawny owl.wav](https://freesound.org/s/688869/) |
 | Electroviolence | [Dripping water](https://freesound.org/s/234554/) |
@@ -337,12 +342,13 @@ are its high-quality previews.
 | FocusBay | [Falling In Dirt.wav](https://freesound.org/s/210867/) |
 | fotoshop | [Fabric Rip.wav](https://freesound.org/s/93346/) |
 | Framing_Noise | [Hawk,Cry,Bird,Ext.wav](https://freesound.org/s/319619/) |
+| freefire66 | [My Sword Hit 1.wav.wav](https://freesound.org/s/175949/) |
 | freemaster2 | [Robin](https://freesound.org/s/402381/) |
 | Fugeni | [Empty Beer Bottles Clinking, Clanking.wav](https://freesound.org/s/416288/) |
 | GameAudio | [Click - Wooden 2](https://freesound.org/s/220196/), [Basic Click Wooden](https://freesound.org/s/220200/) |
 | Garuda1982 | [Meadow with many insects chirps atmo field recording](https://freesound.org/s/529573/) |
 | GaussTheWizard | [swing.mp3](https://freesound.org/s/367182/) |
-| giddster | [Raindrops on window sill 2](https://freesound.org/s/394935/) |
+| giddster | [Frying meat](https://freesound.org/s/387968/), [Raindrops on window sill 2](https://freesound.org/s/394935/) |
 | gladkiy | [breaking_glass_mirror_Rode_NTG3.wav](https://freesound.org/s/276938/), [Bako National Park, Borneo Island, Rain Forest Ambience daytime 01.10.2013 Roland R-26 OMNI Mics.wav](https://freesound.org/s/333225/) |
 | greysound | [FrogsAndCrickets_ExcerptA_JMA_24Bit_48k.wav](https://freesound.org/s/32654/) |
 | Gutek | [Snow removing.mp3](https://freesound.org/s/201888/) |
@@ -374,7 +380,7 @@ are its high-quality previews.
 | joedeshon | [squeak_01.wav](https://freesound.org/s/339184/) |
 | JoeDinesSound | [ARROW_SHOOT_SINGLE_03](https://freesound.org/s/534940/), [ARROW_WOOD_IMPACT_SINGLE_ARCHERY_01](https://freesound.org/s/534956/) |
 | Jofae | [Angry Pig Oinking](https://freesound.org/s/352698/) |
-| JohnBuhr | [Sword_Clash (3).wav](https://freesound.org/s/326803/), [Sword_Clash (9).wav](https://freesound.org/s/326867/) |
+| JohnBuhr | [Sword_Clash (9).wav](https://freesound.org/s/326867/) |
 | Johnny2810 | [cloth_rip.mp3](https://freesound.org/s/507756/) |
 | jpnien | [Wind strong JPN.wav](https://freesound.org/s/97397/) |
 | juancamiloorjuela | [Maraca Rolling](https://freesound.org/s/204658/) |
@@ -385,7 +391,7 @@ are its high-quality previews.
 | keweldog | [breeze.wav](https://freesound.org/s/181801/) |
 | Kingcornz | [Howling wolves](https://freesound.org/s/378334/) |
 | kingsrow | [Fire Crackling 01.wav](https://freesound.org/s/181563/) |
-| Kinoton | [Forest, Winter, Light Wind](https://freesound.org/s/352436/), [Clay Pottery Drop ’n’ Break](https://freesound.org/s/399080/), [Dark Cave Drone](https://freesound.org/s/421826/) |
+| Kinoton | [Forest, Winter, Light Wind](https://freesound.org/s/352436/), [Clay Pottery Drop ’n’ Break](https://freesound.org/s/399080/), [Dark Cave Drone](https://freesound.org/s/421826/), [Big Tree Fall in Forest](https://freesound.org/s/494071/) |
 | kvgarlic | [SummerNighthawkandInsects19August2014.wav](https://freesound.org/s/245393/), [HawkMP3VersionWinterJan22nd2017.mp3](https://freesound.org/s/377759/) |
 | kyles | [wood window shutter very stiff heavy creak on offmic.flac](https://freesound.org/s/450381/) |
 | LamaMakesMusic | [Wood_Bones_Break_Quick_Dry - 01.wav](https://freesound.org/s/403645/) |
@@ -406,6 +412,7 @@ are its high-quality previews.
 | Magdaadga | [walking the leaves](https://freesound.org/s/420390/) |
 | magnuswaker | [Meaty Splosh](https://freesound.org/s/528834/) |
 | mannhawks | [snow.wav](https://freesound.org/s/261615/) |
+| matt_beer | [timber tree falling 2](https://freesound.org/s/515312/), [timber tree falling 1](https://freesound.org/s/515313/) |
 | matthewHoldenSound | [OWI_Bow Srting 2.wav](https://freesound.org/s/542517/) |
 | Mediaman57 | [Stone,Block,Drag,Wood,Grind.wav](https://freesound.org/s/347149/) |
 | metrostock99 | [EARTHQUAKE OR DISTANT SPACE SHUTTLE RUMBLE.WAV](https://freesound.org/s/203281/) |
@@ -432,6 +439,7 @@ are its high-quality previews.
 | NoisyRedFox | [Pickaxe3](https://freesound.org/s/760567/) |
 | Noted451 | [Ocean Waves.wav](https://freesound.org/s/531015/) |
 | Nox_Sound | [Footsteps_Mountain_Boots_Mud_Mono.wav](https://freesound.org/s/548384/), [Foley_Impact_Stones_Strong_Debris_Stereo_DS.wav](https://freesound.org/s/554148/), [Foley_Natural_Water_Jump_Mono.wav](https://freesound.org/s/585744/), [Footsteps_Mountain_Boots_Snow_Walk_Mono.wav](https://freesound.org/s/613849/) |
+| odditonic | [Sip of coffee, swallow then "ah"](https://freesound.org/s/194808/) |
 | omerbhatti34 | [Arrow Impact](https://freesound.org/s/521552/) |
 | ondrosik | [water_wheel.wav](https://freesound.org/s/195324/) |
 | operative311 | [New Recording dig.m4a](https://freesound.org/s/703165/) |
@@ -448,7 +456,6 @@ are its high-quality previews.
 | pillonoise | [bees - a lot of them](https://freesound.org/s/353198/) |
 | PostProdDog | [Heavy stone door opens](https://freesound.org/s/578490/), [Heavy stone door opens 2](https://freesound.org/s/578491/) |
 | ProductionNow | [Bubbling Mud with Steam](https://freesound.org/s/352904/) |
-| pulswelle | [In the Tent - Rain](https://freesound.org/s/251233/) |
 | Q.K. | [Crows_02.wav](https://freesound.org/s/56234/), [Water_Drink.wav](https://freesound.org/s/56270/) |
 | Qat | [unsheath_sword.wav](https://freesound.org/s/107589/) |
 | qubodup | [Sticky Mouth Sounds](https://freesound.org/s/50943/), [Swosh Sword Swing](https://freesound.org/s/59992/), [Sword or Bullet Swish/Swosh 12.flac](https://freesound.org/s/59999/), [Fast Sword Swing Sound](https://freesound.org/s/60004/), [Swipe Whoosh](https://freesound.org/s/60007/), [swosh-22.flac](https://freesound.org/s/60009/), [Whoosh](https://freesound.org/s/60013/), [Swosh swoosh whoosh air sound, free, high quality](https://freesound.org/s/60026/), [Rattle Egg](https://freesound.org/s/171935/), [Jump Landing (remix MentalSanityOff's jumping 148796)](https://freesound.org/s/172960/), [Whip Sound](https://freesound.org/s/182577/), [Gathering Stone Resources.flac](https://freesound.org/s/184383/), [Creaking Metal Wire of Wooden Gate](https://freesound.org/s/861827/) |
@@ -468,7 +475,7 @@ are its high-quality previews.
 | RutgerMuller | [Curtains Opening or Closing.wav](https://freesound.org/s/51137/), [Curtains Opening or Closing 2.wav](https://freesound.org/s/51138/) |
 | ryancacophony | [creaky chair.wav](https://freesound.org/s/201992/) |
 | Ryding | [Skinnjacka.wav](https://freesound.org/s/97167/) |
-| Sadiquecat | [Esperaza market crowd binaural (France)](https://freesound.org/s/704777/) |
+| Sadiquecat | [Footsteps on light gravel path stride 1](https://freesound.org/s/688594/), [Footsteps on light gravel path stride 4](https://freesound.org/s/688596/) |
 | samararaine | [Bonfire Being Lit](https://freesound.org/s/186374/) |
 | SamsterBirdies | [Sword draw unsheathe](https://freesound.org/s/581594/) |
 | SamuelGremaud | [FIRE - 2](https://freesound.org/s/459392/) |
@@ -494,7 +501,7 @@ are its high-quality previews.
 | Stek59 | [Autumn wind and dry leaves.wav](https://freesound.org/s/457318/) |
 | steprock | [Treasure Chest Open](https://freesound.org/s/771164/) |
 | sterferny | [Stream.wav](https://freesound.org/s/382322/) |
-| straget | [Great Tit.wav](https://freesound.org/s/418102/) |
+| straget | [Going on a forest road gravel and grass.wav](https://freesound.org/s/411206/), [Great Tit.wav](https://freesound.org/s/418102/) |
 | strangy | [wind in the grass small town](https://freesound.org/s/176252/) |
 | sturmankin | [ceramic_17a_boots_walk.wav](https://freesound.org/s/272123/) |
 | SubwaySandwitch420 | [door knock](https://freesound.org/s/540770/) |
@@ -524,6 +531,7 @@ are its high-quality previews.
 | unkleceeg | [Chair creaking back and forth 01.wav](https://freesound.org/s/276473/) |
 | v23 | [Angry big dog barking - Far (d15).wav](https://freesound.org/s/440865/) |
 | ValentinPetiteau | [Cloth - heavy - shake - run - trouser.wav](https://freesound.org/s/624478/) |
+| venaportae | [rain in tent.wav](https://freesound.org/s/174874/) |
 | Veridiansunrise | [Log Split](https://freesound.org/s/177045/) |
 | vestibule-door | [heavy thumps on stone.wav](https://freesound.org/s/669719/) |
 | vibe_crc | [pouring_water_3.wav](https://freesound.org/s/51432/) |
@@ -549,6 +557,7 @@ are its high-quality previews.
 | Fantozzi's Footsteps (Grass/Sand & Stone) | Fantozzi | https://opengameart.org/content/fantozzis-footsteps-grasssand-stone |
 | 50 RPG sound effects | Kenney (kenney.nl) | https://opengameart.org/content/50-rpg-sound-effects |
 | 75 CC0 breaking / falling / hit sfx | rubberduck | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx |
+| 80 CC0 creature SFX | rubberduck | https://opengameart.org/content/80-cc0-creature-sfx |
 | 100 CC0 metal and wood SFX | rubberduck | https://opengameart.org/content/100-cc0-metal-and-wood-sfx |
 | 80 CC0 RPG SFX | rubberduck | https://opengameart.org/content/80-cc0-rpg-sfx |
 | 40 CC0 water / splash / slime SFX | rubberduck | https://opengameart.org/content/40-cc0-water-splash-slime-sfx |

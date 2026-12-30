@@ -106,10 +106,10 @@
     // when each plays.
     sounds: {
         // The air a weapon moves, loudest as its wind-up ends and the blow lands: a class's own
-        // (`swing.mace`), else the plain one, a sword's. `.overhead`, `.left` and `.right` after
-        // either for a stroke of its own.
+        // (`swing.mace`), else the plain one, a sword's. A stroke of its own has its name after
+        // (`swing.sword.overhead`; `.left`, `.right`), else is heard as its class's.
         "swing": (gain: 0.47, takes: ["sounds/combat/swing_sword_1.ogg", "sounds/combat/swing_sword_2.ogg", "sounds/combat/swing_sword_3.ogg", "sounds/combat/swing_sword_4.ogg", "sounds/combat/swing_sword_5.ogg", "sounds/combat/swing_sword_6.ogg"]),
-        "swing.overhead": (gain: 0.52, takes: ["sounds/combat/swing_sword_overhead_1.ogg", "sounds/combat/swing_sword_overhead_2.ogg", "sounds/combat/swing_sword_overhead_3.ogg"]),
+        "swing.sword.overhead": (gain: 0.52, takes: ["sounds/combat/swing_sword_overhead_1.ogg", "sounds/combat/swing_sword_overhead_2.ogg", "sounds/combat/swing_sword_overhead_3.ogg"]),
         "swing.fist": (gain: 0.34, takes: ["sounds/combat/swing_fist_1.ogg", "sounds/combat/swing_fist_2.ogg", "sounds/combat/swing_fist_3.ogg", "sounds/combat/swing_fist_4.ogg", "sounds/combat/swing_fist_5.ogg"]),
         "swing.dagger": (gain: 0.39, takes: ["sounds/combat/swing_dagger_1.ogg", "sounds/combat/swing_dagger_2.ogg", "sounds/combat/swing_dagger_3.ogg", "sounds/combat/swing_dagger_4.ogg", "sounds/combat/swing_dagger_5.ogg"]),
         "swing.spear": (gain: 0.44, takes: ["sounds/combat/swing_spear_1.ogg", "sounds/combat/swing_spear_2.ogg", "sounds/combat/swing_spear_3.ogg", "sounds/combat/swing_spear_4.ogg", "sounds/combat/swing_spear_5.ogg"]),
@@ -176,6 +176,14 @@
         "tell.growl": (gain: 0.62, takes: ["sounds/combat/tell_growl_1.ogg", "sounds/combat/tell_growl_2.ogg", "sounds/combat/tell_growl_3.ogg"]),
         "tell.draw": (gain: 0.55, takes: ["sounds/combat/tell_draw_1.ogg", "sounds/combat/tell_draw_2.ogg", "sounds/combat/tell_draw_3.ogg"]),
         "tell.hum": (gain: 0.57, takes: ["sounds/combat/tell_hum_1.ogg", "sounds/combat/tell_hum_2.ogg", "sounds/combat/tell_hum_3.ogg"]),
+        // The leaders': a great wolf gathering itself to spring, a crawler's nip, its rearing up
+        // and its spit, a dead warden's backhand and his heave from overhead.
+        "tell.spring": (gain: 0.8, takes: ["sounds/combat/tell_spring_1.ogg", "sounds/combat/tell_spring_2.ogg", "sounds/combat/tell_spring_3.ogg"]),
+        "tell.heave": (gain: 0.86, takes: ["sounds/combat/tell_heave_1.ogg", "sounds/combat/tell_heave_2.ogg", "sounds/combat/tell_heave_3.ogg"]),
+        "tell.moan": (gain: 0.62, takes: ["sounds/combat/tell_moan_1.ogg", "sounds/combat/tell_moan_2.ogg", "sounds/combat/tell_moan_3.ogg"]),
+        "tell.rear": (gain: 0.76, takes: ["sounds/combat/tell_rear_1.ogg", "sounds/combat/tell_rear_2.ogg", "sounds/combat/tell_rear_3.ogg"]),
+        "tell.nip": (gain: 0.6, takes: ["sounds/combat/tell_nip_1.ogg", "sounds/combat/tell_nip_2.ogg", "sounds/combat/tell_nip_3.ogg"]),
+        "tell.spit": (gain: 0.6, takes: ["sounds/combat/tell_spit_1.ogg", "sounds/combat/tell_spit_2.ogg", "sounds/combat/tell_spit_3.ogg"]),
         // Shots arriving (`shots`): a stone's smack into a body and its knock and skitter over the
         // ground; an arrow's thock into a body, and its thunk and quiver where it sticks.
         "shot.thud": (gain: 0.65, takes: ["sounds/combat/shot_thud_1.ogg", "sounds/combat/shot_thud_2.ogg", "sounds/combat/shot_thud_3.ogg", "sounds/combat/shot_thud_4.ogg"]),
@@ -186,14 +194,14 @@
     // What creatures are made of where a blow lands on them, for the sound over a hit
     // (`hit.<body>` above): flesh, if they are not here.
     struck: {
-        "hide": ["aurochs", "bison", "wild_boar", "wild_sow", "old_tusk", "brown_bear", "wild_horse", "camel", "mouflon", "mountain_goat", "reindeer", "red_deer", "white_stag", "gazelle", "capybara", "beaver", "badger", "wolf", "hound", "crocodile"],
-        "shell": ["tortoise", "shore_crab", "cave_crawler"],
+        "hide": ["aurochs", "bison", "wild_boar", "wild_sow", "old_tusk", "brown_bear", "wild_horse", "camel", "mouflon", "mountain_goat", "reindeer", "red_deer", "white_stag", "gazelle", "capybara", "beaver", "badger", "wolf", "scarred_wolf", "bristleback", "hound", "crocodile"],
+        "shell": ["tortoise", "shore_crab", "cave_crawler", "brood_crawler"],
         "stone": ["crystal_beetle"],
         "wood": ["rootmother"],
         "plant": ["sporeling", "scarecrow"],
         "spirit": ["wisp", "glimmer_moth", "frost_stag", "sunwing"],
         "slime": ["garden_snail", "lumen_snail"],
-        "bone": ["shambler"],
+        "bone": ["shambler", "hollow_warden"],
     },
     // How a creature's wind-up is told beyond its stance, by its name and its move's (its
     // name alone for its plain attack); every boss blow must have its own, and every other
@@ -219,6 +227,19 @@
         // Every other creature that strikes: its own, else its style's (`style.<style>`).
         // Only a boss's dips the music; these are fainter further off.
         "wolf": (sound: "tell.snarl", peak: 0.44, ducks: false),
+        // The leaders of packs, sounders, nests and the dead: their own blow as their kin's,
+        // the one no guard stops deeper and louder.
+        "scarred_wolf": (sound: "tell.snarl", peak: 0.44, ducks: false),
+        "scarred_wolf.spring": (sound: "tell.spring", peak: 0.6, ducks: false),
+        "scarred_wolf.bite": (sound: "tell.snarl", peak: 0.44, ducks: false),
+        "bristleback": (sound: "tell.gore", peak: 0.36, ducks: false),
+        "bristleback.charge": (sound: "tell.charge", peak: 0.62, ducks: false),
+        "bristleback.gore": (sound: "tell.gore", peak: 0.36, ducks: false),
+        "brood_crawler.slam": (sound: "tell.rear", peak: 0.6, ducks: false),
+        "brood_crawler.bite": (sound: "tell.nip", peak: 0.3, ducks: false),
+        "brood_crawler.spit": (sound: "tell.spit", peak: 0.45, ducks: false),
+        "hollow_warden.overhead": (sound: "tell.heave", peak: 0.66, ducks: false),
+        "hollow_warden.backhand": (sound: "tell.moan", peak: 0.3, ducks: false),
         "badger": (sound: "tell.hiss", peak: 0.3, ducks: false),
         "fox": (sound: "tell.yip", peak: 0.3, ducks: false),
         // A wild boar gores as Old Tusk does, smaller and further off.

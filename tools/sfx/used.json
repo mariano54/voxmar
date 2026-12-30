@@ -2422,6 +2422,15 @@
 "base/sounds/curtain_3.ogg": [
 "fs:51138"
 ],
+"base/sounds/discovery_1.ogg": [
+"fs:536550"
+],
+"base/sounds/discovery_2.ogg": [
+"fs:536550"
+],
+"base/sounds/discovery_3.ogg": [
+"fs:536550"
+],
 "base/sounds/door_1.ogg": [
 "fs:126041",
 "fs:168650",
@@ -2483,6 +2492,18 @@
 "fs:275015",
 "fs:548367",
 "fs:79240"
+],
+"base/sounds/find_1.ogg": [
+"fs:536550",
+"pack:rubberduck-rpg"
+],
+"base/sounds/find_2.ogg": [
+"fs:536550",
+"pack:rubberduck-rpg"
+],
+"base/sounds/find_3.ogg": [
+"fs:536550",
+"pack:rubberduck-rpg"
 ],
 "base/sounds/fire_catch_1.ogg": [
 "fs:186374",
@@ -3403,6 +3424,7 @@
 "fs:565700"
 ],
 "base/sounds/quest_claim_3.ogg": [
+"fs:17502",
 "fs:443334",
 "fs:452379",
 "fs:565700"
@@ -3644,6 +3666,102 @@
 "fs:384361",
 "pack:artisticdude-swishes"
 ],
+"base/sounds/tree/crash_large_1.ogg": [
+"fs:444007",
+"fs:494071",
+"fs:504626",
+"fs:540278",
+"fs:879272"
+],
+"base/sounds/tree/crash_large_2.ogg": [
+"fs:444007",
+"fs:504626",
+"fs:515313",
+"fs:540278",
+"fs:879272"
+],
+"base/sounds/tree/crash_large_3.ogg": [
+"fs:444007",
+"fs:494071",
+"fs:504626",
+"fs:540278",
+"fs:879272"
+],
+"base/sounds/tree/crash_medium_1.ogg": [
+"fs:354103",
+"fs:494071",
+"fs:504626",
+"fs:540278"
+],
+"base/sounds/tree/crash_medium_2.ogg": [
+"fs:139952",
+"fs:354103",
+"fs:504626",
+"fs:540278"
+],
+"base/sounds/tree/crash_medium_3.ogg": [
+"fs:354103",
+"fs:504626",
+"fs:515313",
+"fs:540278"
+],
+"base/sounds/tree/crash_small_1.ogg": [
+"fs:139952",
+"fs:17125"
+],
+"base/sounds/tree/crash_small_2.ogg": [
+"fs:17125",
+"fs:515312"
+],
+"base/sounds/tree/crash_small_3.ogg": [
+"fs:17125",
+"fs:494071"
+],
+"base/sounds/tree/creak_large_1.ogg": [
+"fs:139952",
+"fs:177045",
+"fs:222521",
+"fs:249158"
+],
+"base/sounds/tree/creak_large_2.ogg": [
+"fs:177045",
+"fs:222521",
+"fs:249158",
+"fs:515313"
+],
+"base/sounds/tree/creak_large_3.ogg": [
+"fs:177045",
+"fs:222521",
+"fs:249158",
+"fs:515312"
+],
+"base/sounds/tree/creak_medium_1.ogg": [
+"fs:139952",
+"fs:164472",
+"fs:249158"
+],
+"base/sounds/tree/creak_medium_2.ogg": [
+"fs:164472",
+"fs:249158",
+"fs:515313"
+],
+"base/sounds/tree/creak_medium_3.ogg": [
+"fs:164472",
+"fs:249158",
+"fs:515312"
+],
+"base/sounds/tree/creak_small_1.ogg": [
+"fs:139952",
+"fs:164472"
+],
+"base/sounds/tree/creak_small_2.ogg": [
+"fs:164472",
+"fs:515313"
+],
+"base/sounds/tree/creak_small_3.ogg": [
+"fs:164472",
+"fs:515312"
+],
 "base/sounds/ui/close_1.ogg": [
 "fs:220200",
 "pack:kenney-rpg"
@@ -3654,14 +3772,6 @@
 ],
 "base/sounds/ui/close_3.ogg": [
 "fs:220200",
-"pack:kenney-rpg"
-],
-"base/sounds/ui/discover_1.ogg": [
-"fs:452379",
-"pack:kenney-rpg"
-],
-"base/sounds/ui/discover_2.ogg": [
-"fs:452379",
 "pack:kenney-rpg"
 ],
 "base/sounds/ui/hover_1.ogg": [
@@ -5095,6 +5205,24 @@
 "fs:59999",
 "ours:base/sounds/creatures/wolf/alert_3.ogg"
 ],
+"core/sounds/combat/tell_heave_1.ogg": [
+"fs:321488",
+"fs:348241",
+"fs:475134",
+"ours:base/sounds/creatures/zombie/attack_1.ogg"
+],
+"core/sounds/combat/tell_heave_2.ogg": [
+"fs:321488",
+"fs:348244",
+"fs:451128",
+"ours:base/sounds/creatures/zombie/attack_2.ogg"
+],
+"core/sounds/combat/tell_heave_3.ogg": [
+"fs:321488",
+"fs:348243",
+"fs:367182",
+"ours:base/sounds/creatures/zombie/attack_1.ogg"
+],
 "core/sounds/combat/tell_hiss_1.ogg": [
 "fs:348241",
 "ours:base/sounds/creatures/badger/attack_1.ogg"
@@ -5140,6 +5268,54 @@
 "fs:367182",
 "fs:400653"
 ],
+"core/sounds/combat/tell_moan_1.ogg": [
+"fs:348241",
+"fs:451128",
+"ours:base/sounds/creatures/zombie/alert_1.ogg"
+],
+"core/sounds/combat/tell_moan_2.ogg": [
+"fs:348244",
+"fs:367182",
+"ours:base/sounds/creatures/zombie/alert_2.ogg"
+],
+"core/sounds/combat/tell_moan_3.ogg": [
+"fs:348243",
+"fs:475135",
+"ours:base/sounds/creatures/zombie/alert_1.ogg"
+],
+"core/sounds/combat/tell_nip_1.ogg": [
+"fs:348241",
+"fs:574752",
+"ours:base/sounds/creatures/insect/attack_1.ogg"
+],
+"core/sounds/combat/tell_nip_2.ogg": [
+"fs:348244",
+"fs:574752",
+"ours:base/sounds/creatures/insect/attack_2.ogg"
+],
+"core/sounds/combat/tell_nip_3.ogg": [
+"fs:348243",
+"fs:574752",
+"ours:base/sounds/creatures/insect/attack_1.ogg"
+],
+"core/sounds/combat/tell_rear_1.ogg": [
+"fs:348241",
+"fs:400653",
+"fs:693517",
+"ours:base/sounds/creatures/insect/alert_1.ogg"
+],
+"core/sounds/combat/tell_rear_2.ogg": [
+"fs:348244",
+"fs:400653",
+"fs:693517",
+"ours:base/sounds/creatures/insect/alert_2.ogg"
+],
+"core/sounds/combat/tell_rear_3.ogg": [
+"fs:348243",
+"fs:400653",
+"fs:693517",
+"ours:base/sounds/creatures/insect/alert_3.ogg"
+],
 "core/sounds/combat/tell_roar_1.ogg": [
 "fs:348241",
 "ours:base/sounds/creatures/bear/attack_1.ogg"
@@ -5165,6 +5341,36 @@
 "core/sounds/combat/tell_snarl_3.ogg": [
 "fs:348243",
 "fs:574752",
+"ours:base/sounds/creatures/wolf/attack_3.ogg"
+],
+"core/sounds/combat/tell_spit_1.ogg": [
+"fs:60026",
+"pack:rubberduck-creature"
+],
+"core/sounds/combat/tell_spit_2.ogg": [
+"fs:60013",
+"pack:rubberduck-creature"
+],
+"core/sounds/combat/tell_spit_3.ogg": [
+"fs:59992",
+"pack:rubberduck-creature"
+],
+"core/sounds/combat/tell_spring_1.ogg": [
+"fs:348241",
+"fs:384361",
+"fs:475134",
+"ours:base/sounds/creatures/wolf/attack_1.ogg"
+],
+"core/sounds/combat/tell_spring_2.ogg": [
+"fs:348244",
+"fs:384361",
+"fs:451128",
+"ours:base/sounds/creatures/wolf/attack_2.ogg"
+],
+"core/sounds/combat/tell_spring_3.ogg": [
+"fs:348243",
+"fs:367182",
+"fs:384361",
 "ours:base/sounds/creatures/wolf/attack_3.ogg"
 ],
 "core/sounds/combat/tell_thrash_1.ogg": [
