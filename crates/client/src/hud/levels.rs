@@ -80,9 +80,11 @@ fn label(
     mut plate: Query<(&mut Node, &mut Visibility), With<LevelLabel>>,
     mut words: Query<(&mut Text, &mut TextColor), With<LevelText>>,
     mut health: Query<&mut Node, (With<LevelHealth>, Without<LevelLabel>)>,
+    boss: Res<super::boss::BossFight>,
 ) {
     let Ok((mut node, mut visibility)) = plate.single_mut() else { return };
-    let Some((kind, feet, now)) = pointed(&ui, &player, &launch, &creatures, &world) else {
+    let Some((kind, feet, now)) = pointed(&ui, &player, &launch, &creatures, &world).filter(|(kind, ..)| !(boss.on() && launch.content.creatures.get(*kind).def.boss)) else {
+        // (A boss fought has its name and health across the top of the screen.)
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };

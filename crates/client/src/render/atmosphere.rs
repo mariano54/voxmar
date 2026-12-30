@@ -66,6 +66,9 @@ const GROUND_FOG_REACH: f32 = 160.0;
 /// by e every `FOG_HEIGHT` blocks above that.
 const FOG_BELOW_EYE: f32 = 16.0;
 const FOG_HEIGHT: f32 = 120.0;
+/// What falling rain and snow hang in the air thins much sooner, so the cloud it falls from
+/// shows its shape overhead rather than one grey.
+const RAIN_HEIGHT: f32 = 30.0;
 /// How far one sees in clear air, in blocks (as `Weather::visibility`).
 const CLEAR_VISIBILITY: f32 = 3030.0;
 /// Volumetric light: how far its rays reach, in blocks, how many steps they take, how
@@ -119,6 +122,8 @@ pub struct Atmosphere {
     pub afterglow: Vec4,
     /// Where the lamps' colours lie (`lamps`).
     pub lamps: Vec4,
+    /// Lightning lighting the land: the way to it, and how brightly.
+    pub strike: Vec4,
 }
 
 impl Default for Atmosphere {
@@ -240,6 +245,7 @@ impl Atmosphere {
                 held: Vec4::ZERO,
                 afterglow: Vec4::ZERO,
                 lamps: Vec4::ZERO,
+                strike: Vec4::ZERO,
             };
         }
 
@@ -267,6 +273,8 @@ impl Atmosphere {
             fog_color = fog_color.lerp(sand * luminance(fog_color) / luminance(sand).max(1e-4), dust.sqrt());
         }
         let weather_fog = weather_extinction(weather) * pack.fog * mist_share;
+        // How much of it is what falls, rather than fog or dust.
+        let falling = (weather.precipitation - weather.fog.max(weather.dust)).clamp(0.0, 1.0).sqrt();
         let ground_fog = weather.ground_fog.clamp(0.0, 1.0) * GROUND_FOG * pack.mist * mist_share;
 
         let rays = quality.volumetric_light && pack.rays > 0.0;
@@ -280,7 +288,7 @@ impl Atmosphere {
             haze_shape: Vec4::new(HAZE_BASE, HAZE_HEIGHT, view_distance * EDGE_FADE, view_distance),
             glow: light.glow.extend(if rays { RAY_REACH } else { 0.0 }),
             fog: fog_color.extend(weather_fog),
-            fog_shape: Vec4::new(eye_height - FOG_BELOW_EYE, FOG_HEIGHT, SEA_LEVEL, if quality.shadows.taps() > 1 { pack.contact_shade } else { 0.0 }),
+            fog_shape: Vec4::new(eye_height - FOG_BELOW_EYE, FOG_HEIGHT + (RAIN_HEIGHT - FOG_HEIGHT) * falling, SEA_LEVEL, if quality.shadows.taps() > 1 { pack.contact_shade } else { 0.0 }),
             mist: Vec4::new(ground_fog, weather.fog_top, GROUND_FOG_THINNING, if ground_fog > 0.0 { GROUND_FOG_REACH } else { 0.0 }),
             rays: Vec4::new(if rays { pack.rays } else { 0.0 }, RAY_STEPS, RAY_ISOTROPIC, clear_air),
             clouds: Vec4::ZERO,
@@ -303,6 +311,7 @@ impl Atmosphere {
             held: Vec4::ZERO,
             afterglow: light.afterglow.extend(0.0),
             lamps: Vec4::ZERO,
+            strike: Vec4::ZERO,
         }
     }
 
@@ -365,10 +374,10 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
 /// dust, and falling rain and snow, so that at `Weather::visibility` (ground fog aside,
 /// which lies in its own layer) about 2% of what lies there still shows. Rain murks the air
 /// more than that function counts it for gameplay, as in the hiking video: a downpour
-/// leaves about 150 blocks of view, steady rain about a kilometre, drizzle most of it.
+/// leaves about 280 blocks of view, steady rain about a kilometre, drizzle most of it.
 pub fn weather_extinction(weather: &Weather) -> f32 {
-    let rain = 0.8 * smoothstep(0.0, 1.0, weather.precipitation) * (1.0 - weather.snow);
-    let falling = 0.6 * weather.precipitation * (0.35 + 0.65 * weather.snow);
+    let rain = 0.71 * smoothstep(0.0, 1.0, weather.precipitation) * (1.0 - weather.snow);
+    let falling = 0.5 * weather.precipitation * (0.35 + 0.65 * weather.snow);
     let murk = (weather.fog + 0.8 * weather.dust + falling.max(rain)).clamp(0.0, 1.0);
     let visibility = 3000.0 * (1.0 - murk) * (1.0 - murk) + 30.0;
     (3.912 / visibility - 3.912 / CLEAR_VISIBILITY).max(0.0)
@@ -412,7 +421,7 @@ fn write_buffer(atmosphere: Res<Atmosphere>, buffer: Res<AtmosphereBuffer>, queu
         return;
     }
     *last = Some(*atmosphere);
-    let mut bytes = [0u8; 384];
+    let mut bytes = [0u8; 400];
     debug_assert_eq!(bytes.len() as u64, Atmosphere::min_size().get());
     let mut uniform = encase::UniformBuffer::new(bytes.as_mut_slice());
     uniform.write(atmosphere.as_ref()).expect("the atmosphere fits a uniform");
@@ -434,9 +443,9 @@ mod tests {
         // Ground fog lies in its own layer and does not thicken the air everywhere.
         let ground = Weather { ground_fog: 1.0, fog_top: 80.0, ..Weather::NONE };
         assert_eq!(weather_extinction(&ground), 0.0);
-        // A downpour closes the view to about 150 blocks.
+        // A downpour closes the view to about 280 blocks.
         let downpour = Weather { precipitation: 1.0, ..Weather::NONE };
-        let through = (-(weather_extinction(&downpour) + clear) * 150.0).exp();
+        let through = (-(weather_extinction(&downpour) + clear) * 280.0).exp();
         assert!((0.01..0.05).contains(&through), "{through}");
     }
 

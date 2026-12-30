@@ -67,7 +67,7 @@ fn composer() -> Composer {
     for dir in bevy_sources() {
         wgsl_files(&dir.join("src"), &mut modules);
     }
-    wgsl_files(Path::new(RENDER), &mut modules);
+    wgsl_files(&Path::new(RENDER).join(".."), &mut modules);
     modules.retain(|(_, source)| source.contains("#define_import_path"));
     let mut composer = Composer::default();
     // A module goes in once every module it imports has: added in rounds until none is left
@@ -117,4 +117,44 @@ fn the_terrain_shader_composes_and_validates_for_every_pass() {
         }
     }
     assert!(failures.is_empty(), "voxel.wgsl does not compile:\n{}", failures.join("\n"));
+}
+
+/// The other shaders drawn with the terrain's lighting or over it, each as its pipeline builds
+/// it: one that does not compile is only logged when it is first drawn, and what it draws is
+/// simply missing (a meadow once lost its grass blades so).
+#[test]
+fn the_shaders_around_the_terrain_compose_and_validate() {
+    let mut composer = composer();
+    let lit: &[&str] = &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES"];
+    // As Bevy sets for a skinned mesh with normals and a skin's coordinates.
+    let body: &[&str] = &["DISTANCE_FOG", "VERTEX_OUTPUT_INSTANCE_INDEX", "VERTEX_POSITIONS", "VERTEX_NORMALS", "VERTEX_UVS", "VERTEX_UVS_A", "VERTEX_UVS_B", "SKINNED"];
+    let shaders: [(&str, &[&str]); 16] = [
+        ("voxel.wgsl", lit),
+        ("voxel.wgsl", &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES", "CUTOUT", "FRINGE"]),
+        ("voxel.wgsl", &["DISTANCE_FOG", "CLOUD_MAP", "NOISE_TEXTURES", "TRANSLUCENT"]),
+        ("grass.wgsl", lit),
+        ("lod.wgsl", lit),
+        ("items.wgsl", lit),
+        ("models.wgsl", lit),
+        ("particles.wgsl", lit),
+        ("volumetric.wgsl", &["MARCH", "CLOUD_MAP", "NOISE_TEXTURES"]),
+        ("volumetric.wgsl", &["ACCUMULATE", "MULTISAMPLED"]),
+        ("volumetric.wgsl", &["COMPOSITE"]),
+        ("sky.wgsl", &["DISTANCE_FOG"]),
+        ("precipitation.wgsl", &["DISTANCE_FOG"]),
+        ("../creature_skin.wgsl", body),
+        ("../creature_rig.wgsl", body),
+        ("../person.wgsl", body),
+    ];
+    let mut failures = Vec::new();
+    for (name, on) in shaders {
+        let source = std::fs::read_to_string(format!("{RENDER}/{name}")).unwrap();
+        let mut defs: HashMap<String, ShaderDefValue> = on.iter().map(|d| (d.to_string(), ShaderDefValue::Bool(true))).collect();
+        defs.insert("AVAILABLE_STORAGE_BUFFER_BINDINGS".into(), ShaderDefValue::UInt(8));
+        defs.insert("MATERIAL_BIND_GROUP".into(), ShaderDefValue::UInt(3));
+        if let Err(error) = composer.make_naga_module(NagaModuleDescriptor { source: &source, file_path: name, shader_defs: defs, ..Default::default() }) {
+            failures.push(format!("{name} {on:?}: {}", error.emit_to_string(&composer)));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

@@ -3,6 +3,8 @@
 //! A world is a directory:
 //! - `world.ron`: name, seed, game mode, creation and last-played times, the generator
 //!   that made it, the world's age and the time of day and how fast it runs.
+//! - `world.ron.bak`: a copy of it as last written, which a damaged one is restored from
+//!   ([`WorldSave::restore_meta`]).
 //! - `columns/<x>.<z>.bin`: each column players have edited, as zlib-compressed postcard
 //!   together with the names of the blocks it uses, so saves survive content changes that
 //!   renumber blocks. Untouched columns are not stored: generation recreates them exactly.
@@ -48,6 +50,8 @@ use voxmar_engine::world::{COLUMN_AREA, Column};
 use voxmar_worldgen::Overworld;
 
 const META_FILE: &str = "world.ron";
+/// A copy of `world.ron` as last written, kept to restore it from.
+const META_BACKUP: &str = "world.ron.bak";
 /// Kept creatures (tamed or bred).
 const CREATURES_FILE: &str = "creatures.ron";
 const ITEMS_FILE: &str = "items.ron";
@@ -740,14 +744,51 @@ impl WorldSave {
     }
 
     pub fn read_meta(&self) -> io::Result<WorldMeta> {
-        let path = self.dir.join(META_FILE);
+        self.read_meta_from(META_FILE)
+    }
+
+    /// What the copy of `world.ron` kept beside it says.
+    pub fn read_backup(&self) -> io::Result<WorldMeta> {
+        self.read_meta_from(META_BACKUP)
+    }
+
+    fn read_meta_from(&self, file: &str) -> io::Result<WorldMeta> {
+        let path = self.dir.join(file);
         let source = std::fs::read_to_string(&path)?;
         ron::from_str(&source).map_err(|e| invalid(&path, e))
     }
 
+    /// Writes `world.ron`, then its copy: only once the first is in place, so the copy is
+    /// never of a save that did not count.
     pub fn write_meta(&self, meta: &WorldMeta) -> io::Result<()> {
         let text = ron::ser::to_string_pretty(meta, ron::ser::PrettyConfig::default()).map_err(io::Error::other)?;
-        write_atomic(&self.dir.join(META_FILE), text.as_bytes())
+        write_atomic(&self.dir.join(META_FILE), text.as_bytes())?;
+        if let Err(e) = write_atomic(&self.dir.join(META_BACKUP), text.as_bytes()) {
+            tracing::warn!("could not keep a copy of {}: {e}", self.dir.join(META_FILE).display());
+        }
+        Ok(())
+    }
+
+    /// Puts the copy of `world.ron` back in its place; the damaged one, if there is one, is
+    /// kept beside it. Refused while the world is being played, or if `world.ron` is whole.
+    pub fn restore_meta(&self) -> io::Result<WorldMeta> {
+        let _lock = lock(&self.dir)?;
+        if self.read_meta().is_ok() {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} is not damaged", self.dir.join(META_FILE).display())));
+        }
+        let meta = self.read_backup()?;
+        let path = self.dir.join(META_FILE);
+        if path.exists() {
+            let aside = set_aside(&path)?;
+            tracing::info!("the damaged {} is kept as {}", path.display(), aside.display());
+        }
+        self.write_meta(&meta)?;
+        Ok(meta)
+    }
+
+    /// Whether land was ever saved here, whatever became of `world.ron`.
+    pub fn has_land(&self) -> bool {
+        self.dir.join("columns").is_dir()
     }
 
     fn column_path(&self, pos: ColumnPos) -> PathBuf {
@@ -1244,6 +1285,8 @@ pub struct ListedWorld {
     pub save: WorldSave,
     /// What its `world.ron` says, or why it cannot be read.
     pub meta: io::Result<WorldMeta>,
+    /// For a damaged one, what the copy of its `world.ron` says, if that is whole.
+    pub backup: Option<WorldMeta>,
     /// When it was last played, in seconds since the Unix epoch; for a damaged one, when it
     /// was last written.
     pub played: u64,
@@ -1252,9 +1295,9 @@ pub struct ListedWorld {
 impl ListedWorld {
     /// Its name, or its directory's when that is all there is to call it by.
     pub fn name(&self) -> String {
-        match &self.meta {
-            Ok(meta) => meta.name.clone(),
-            Err(_) => self.save.dir().file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
+        match self.meta.as_ref().ok().or(self.backup.as_ref()) {
+            Some(meta) => meta.name.clone(),
+            None => self.save.dir().file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default(),
         }
     }
 }
@@ -1267,7 +1310,7 @@ pub fn list_worlds(root: &Path) -> Vec<ListedWorld> {
         .flatten()
         .flatten()
         .map(|entry| WorldSave::new(entry.path()))
-        .filter(|save| save.dir().join(META_FILE).exists() || save.dir().join("columns").is_dir())
+        .filter(|save| save.dir().join(META_FILE).exists() || save.has_land())
         .map(|save| {
             let meta = save.read_meta();
             let played = match &meta {
@@ -1279,7 +1322,8 @@ pub fn list_worlds(root: &Path) -> Vec<ListedWorld> {
                     at.ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |since| since.as_secs())
                 }
             };
-            ListedWorld { save, meta, played }
+            let backup = if meta.is_err() { save.read_backup().ok() } else { None };
+            ListedWorld { save, meta, backup, played }
         })
         .collect();
     worlds.sort_by_cached_key(|world| (std::cmp::Reverse(world.played), world.name()));
@@ -1890,6 +1934,7 @@ mod tests {
         // One cut short and one whose `world.ron` is gone are still there, first as the last
         // written, and say they are damaged.
         std::fs::write(root.join("new").join(META_FILE), "(name: \"new\", se").unwrap();
+        std::fs::remove_file(root.join("new").join(META_BACKUP)).unwrap();
         std::fs::remove_file(root.join("old").join(META_FILE)).unwrap();
         std::fs::create_dir_all(root.join("old/columns")).unwrap();
         let listed = list_worlds(&root);
@@ -1898,7 +1943,40 @@ mod tests {
             assert_eq!(world.meta.is_ok(), world.name() == "middle", "{world:?}");
         }
         assert_eq!(names()[2], "middle");
+        assert_eq!(listed.iter().filter(|world| world.backup.is_some()).map(ListedWorld::name).collect::<Vec<_>>(), ["old"], "the one whose copy is whole can be restored");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A damaged `world.ron` comes back from the copy of the last save, is kept beside it,
+    /// and neither a whole one nor a world being played is touched.
+    #[test]
+    fn a_damaged_world_is_restored_from_its_copy() {
+        let dir = temp_dir("restore");
+        let save = WorldSave::new(&dir);
+        let mut meta = WorldMeta::new("Kept", 7, GameMode::Survival);
+        save.create(&meta).unwrap();
+        save.begin(1);
+        (meta.generation, meta.time) = (1, 4000);
+        assert!(save.commit(&meta).unwrap());
+        assert_eq!(save.restore_meta().unwrap_err().kind(), io::ErrorKind::AlreadyExists, "a whole one is left alone");
+
+        let damaged = "(name: \"Kept\", se";
+        std::fs::write(dir.join(META_FILE), damaged).unwrap();
+        let held = lock(&dir).unwrap();
+        assert!(AlreadyPlayed::is(&save.restore_meta().unwrap_err()));
+        drop(held);
+        assert_eq!(save.restore_meta().unwrap(), meta, "as it was last saved");
+        assert_eq!(save.read_meta().unwrap(), meta);
+        let kept = std::fs::read_dir(&dir).unwrap().flatten().find(|e| e.file_name().to_string_lossy().contains("corrupt")).expect("the damaged one is kept");
+        assert_eq!(std::fs::read_to_string(kept.path()).unwrap(), damaged);
+
+        // One gone altogether comes back too; with no copy there is nothing to restore.
+        std::fs::remove_file(dir.join(META_FILE)).unwrap();
+        assert_eq!(save.restore_meta().unwrap(), meta);
+        std::fs::remove_file(dir.join(META_FILE)).unwrap();
+        std::fs::remove_file(dir.join(META_BACKUP)).unwrap();
+        assert_eq!(save.restore_meta().unwrap_err().kind(), io::ErrorKind::NotFound);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Where drops pop is seen by every client, so it is drawn from a key made one way

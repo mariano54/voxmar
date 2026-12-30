@@ -22,6 +22,7 @@ use crate::menu::Screen;
 use crate::music::MusicCategories;
 use crate::ui::skin::{InterfaceFont, PX, Piece};
 use crate::ui::sound::{Silent, UiSounds};
+use crate::ui::UiSizes;
 use crate::ui::presence::{Presence, Wanted};
 use crate::ui::widgets::{
     ACCENT, BODY, ButtonStyle, GOLD, LARGE, MUTED, Pressed, SCRIM, SOFT, ScrollList, Selected, TEXT, UiFont, button_row, panel, screen,
@@ -62,7 +63,7 @@ impl Plugin for SettingsPlugin {
                     click_dropdowns,
                     hover_options,
                     sync_controls.run_if(
-                        resource_changed::<Settings>.or_eager(resource_changed::<Rebinding>).or_eager(resource_changed::<Locale>),
+                        resource_changed::<Settings>.or_eager(resource_changed::<Rebinding>).or_eager(resource_changed::<Locale>).or_eager(resource_changed::<UiSizes>),
                     ),
                     show_menu,
                 )
@@ -198,7 +199,8 @@ pub struct Settings {
     pub language: String,
 }
 
-/// The sizes the interface can be drawn at, in percent. Steps of a quarter keep the pixel
+/// The sizes the interface may be asked for at, in percent, of which a window offers those it
+/// can draw (`ui::UiSizes`). Steps of a quarter keep the pixel
 /// art whole on a Retina screen (each art pixel a whole number of the screen's).
 pub const UI_SCALES: [i32; 7] = [0, 50, 75, 100, 125, 150, 200];
 
@@ -825,14 +827,15 @@ impl Choice {
         }
     }
 
-    fn text(self, settings: &Settings, packs: &ShaderPacks, locale: &Locale) -> String {
+    fn text(self, settings: &Settings, packs: &ShaderPacks, sizes: &UiSizes, locale: &Locale) -> String {
         let words = |key: &str| locale.get(key).to_owned();
         match self {
             Choice::FarDetail => words(settings.far_detail.key()),
             // Fonts are named in lang, and shader packs too where a language names them.
             Choice::Font => words(settings.font.key()),
-            Choice::UiScale if settings.ui_scale == 0 => words("settings.ui_scale.auto"),
-            Choice::UiScale => format!("{}%", settings.ui_scale),
+            // The size drawn, not the one asked for: another window may draw it otherwise.
+            Choice::UiScale if settings.ui_scale == 0 => locale.format("settings.ui_scale.auto", &[("size", &sizes.auto)]),
+            Choice::UiScale => format!("{}%", nearest(&sizes.all, settings.ui_scale)),
             Choice::UiSounds => words(settings.ui_sounds.key()),
             Choice::AntiAliasing => words(settings.anti_aliasing.key()),
             Choice::ShaderPack => {
@@ -848,7 +851,7 @@ impl Choice {
     }
 
     /// Moves to the next option, or the previous one.
-    fn step(self, settings: &mut Settings, packs: &ShaderPacks, locale: &Locale, forward: bool) {
+    fn step(self, settings: &mut Settings, packs: &ShaderPacks, sizes: &UiSizes, locale: &Locale, forward: bool) {
         match self {
             Choice::Language => {
                 let codes: Vec<&str> = locale.languages.iter().map(|language| language.code.as_str()).collect();
@@ -856,7 +859,11 @@ impl Choice {
             }
             Choice::FarDetail => settings.far_detail = cycle(&FarDetail::ALL, settings.far_detail, forward),
             Choice::Font => settings.font = cycle(&InterfaceFont::ALL, settings.font, forward),
-            Choice::UiScale => settings.ui_scale = cycle(&UI_SCALES, nearest(&UI_SCALES, settings.ui_scale), forward),
+            Choice::UiScale => {
+                let steps: Vec<i32> = std::iter::once(0).chain(sizes.all.iter().copied()).collect();
+                let now = if settings.ui_scale == 0 { 0 } else { nearest(&sizes.all, settings.ui_scale) };
+                settings.ui_scale = cycle(&steps, now, forward);
+            }
             Choice::UiSounds => settings.ui_sounds = cycle(&UiSounds::ALL, settings.ui_sounds, forward),
             Choice::AntiAliasing => settings.anti_aliasing = cycle(&AntiAliasing::ALL, settings.anti_aliasing, forward),
             Choice::ShaderPack => {
@@ -1652,7 +1659,7 @@ fn click_switches(mut settings: ResMut<Settings>, switches: Query<(&Switch, &Int
 /// A click steps a choice forward; a right click (or Control-click) steps it back.
 fn click_choices(
     mut settings: ResMut<Settings>,
-    packs: Res<ShaderPacks>,
+    (packs, sizes): (Res<ShaderPacks>, Res<UiSizes>),
     locale: Res<Locale>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -1663,7 +1670,7 @@ fn click_choices(
         let pressed = *interaction == Interaction::Pressed && mouse.just_pressed(MouseButton::Left);
         if pressed || (back_click && *interaction == Interaction::Hovered) {
             let control = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
-            choice.0.step(&mut settings, &packs, &locale, pressed && !control);
+            choice.0.step(&mut settings, &packs, &sizes, &locale, pressed && !control);
         }
     }
 }
@@ -1805,7 +1812,7 @@ fn sync_controls(
     dropdowns: Query<(Entity, &DropdownValue)>,
     window: Query<&Window, With<PrimaryWindow>>,
     rebinding: Res<Rebinding>,
-    packs: Res<ShaderPacks>,
+    (packs, sizes): (Res<ShaderPacks>, Res<UiSizes>),
     locale: Res<Locale>,
 ) {
     // Choice, key and dropdown buttons show their value as one text, replaced when it
@@ -1821,7 +1828,7 @@ fn sync_controls(
         }
     }
     for (entity, choice) in &choices {
-        show(entity, format!("◂ {} ▸", choice.0.text(&settings, &packs, &locale)), TEXT);
+        show(entity, format!("◂ {} ▸", choice.0.text(&settings, &packs, &sizes, &locale)), TEXT);
     }
     let size = window.single().ok().map(|w| w.physical_size());
     for (entity, dropdown) in &dropdowns {

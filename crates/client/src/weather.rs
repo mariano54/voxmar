@@ -409,6 +409,15 @@ impl ClientWeather {
         flashes.sum::<f32>().min(1.0)
     }
 
+    /// Where the brightest lightning now lights the land from (the middle of its bolt, or its
+    /// place in the cloud) and how brightly, 0..1.
+    pub fn strike(&self) -> Option<(Vec3, f32)> {
+        let bright = |s: &Strike| if s.cloud { 0.5 } else { 1.0 } * pulses(s.age) / (1.0 + (s.distance / 400.0).powi(2));
+        let brightest = self.strikes.iter().max_by(|a, b| bright(a).total_cmp(&bright(b)))?;
+        let rise = if brightest.cloud { 0.0 } else { 110.0 };
+        Some((brightest.at + Vec3::Y * rise, bright(brightest).min(1.0))).filter(|(_, bright)| *bright > 0.003)
+    }
+
     /// Flashes within clouds now, for lighting the clouds from inside: where (in the cloud,
     /// about 160 blocks over the ground) and how bright, 0..1. For the renderer; see
     /// docs/weather-effects.md.
@@ -594,7 +603,11 @@ fn forced(table: &WeatherTable, name: &str) -> Option<Weather> {
     };
     let preset = table.preset(name)?;
     let preset = preset.at(intensity.unwrap_or(preset.intensity));
-    Some(table.force(&preset, &FAIR, voxmar_worldgen::SEA_LEVEL as f32))
+    let mut weather = table.force(&preset, &FAIR, voxmar_worldgen::SEA_LEVEL as f32);
+    // As it is once it has gone on a while: the ground wet, or the snow lying.
+    weather.wetness = weather.wetness.max((2.0 * weather.precipitation).min(1.0) * (1.0 - weather.snow));
+    weather.snow_cover = weather.snow_cover.max((2.0 * weather.precipitation).min(1.0) * weather.snow);
+    Some(weather)
 }
 
 #[cfg(test)]

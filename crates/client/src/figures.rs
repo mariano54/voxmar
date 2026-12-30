@@ -1,36 +1,36 @@
-//! Other players, drawn as people (`player_look.ron`): the same boxes as a villager, skinned,
-//! painted and lit as creatures are (`creatures::SkinMaterial`), in colours their name gives
-//! them, so a friend looks the same every time they come. Each follows where the server says
-//! they are, eased in; legs and arms swing with the ground covered, the head looks up and
-//! down as they do, and what is in their hand is held in their right fist, drawn as dropped
-//! items are (`render::items`, held still). Their fight is shown as the server has it
-//! (`PlayerView::fight`): a swing raised through its wind-up and brought down as it lands, the
-//! guard held up, a bow or sling drawn with both arms.
+//! Other players, drawn as people (`people`, docs/models.md): a body of their own by their
+//! name (`people.ron`'s `player`), wearing what they wear, with what is in their hand held in
+//! their right fist. Each follows where the server says they are, eased in, and moves as they
+//! do (`creature_anim`): walking, running, leaping, falling, swimming, climbing, sitting,
+//! their head turned where they look. Their fight is shown as the server has it
+//! (`PlayerView::fight`): each class of weapon's own blow, wound up as long as it winds and
+//! struck as it lands, the guard held behind a shield or the weapon, a bow drawn and loosed.
 
 use bevy::camera::visibility::NoFrustumCulling;
-use bevy::light::NotShadowCaster;
-use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::math::Affine3A;
+use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::prelude::*;
-use bevy::render::render_resource::Buffer;
-use bevy::tasks::{Task, block_on, futures_lite::future};
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
-use voxmar_engine::creature::skin::{self, Marking};
-use voxmar_engine::creature::{self, BodyDef, Part, Role, Swing};
+use voxmar_engine::block::{BlockId, BlockRegistry};
+use voxmar_engine::combat::CombatRegistry;
 use voxmar_engine::content::ContentFile;
-use voxmar_protocol::PlayerId;
+use voxmar_engine::creature::people::PersonLook;
+use voxmar_engine::creature::pose::Local;
+use voxmar_protocol::{FightView, PlayerId, PlayerView, WORN_SEEN};
 
 use crate::breaking::sky_light;
+use crate::creature_anim::{Animator, Blow, Frame};
 use crate::creature_rig::BodyLight;
-use crate::creatures::{CreatureSkin, SkinFrame, SkinMaterial, SpeciesBody};
 use crate::drops::block_light;
-use crate::menu::Screen;
-use crate::net::RemotePlayers;
 use crate::held::Catalog;
 use crate::held::book::Grip;
+use crate::menu::Screen;
+use crate::net::RemotePlayers;
+use crate::people::{Dressed, PersonMaterial, Wardrobe};
 use crate::render::items::{ItemModel, ItemModels, Shape};
-use crate::render::models::{ModelInstance, ModelInstances, Place};
+use crate::render::models::{ModelBank, ModelInstance, ModelInstances, Place};
+use crate::session::Launch;
 use crate::world::ClientWorld;
 
 pub const FILE: &str = "player_look.ron";
@@ -39,62 +39,26 @@ pub const FILE: &str = "player_look.ron";
 /// (a teleport) rather than eased toward it.
 const SNAP: f32 = 8.0;
 
-/// Where the right fist closes, from its shoulder, in the arm's frame.
-const FIST: Vec3 = Vec3::new(0.0, -0.5, -0.04);
+/// How much larger than in a player's own view a modelled thing is in another's hand.
+const HELD_SCALE: f32 = 1.4;
 
-/// How other players look and move (`player_look.ron`).
+/// How other players are shown moving (`player_look.ron`); how they look is `people.ron`'s.
 #[derive(Resource, Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlayerLook {
-    pub body: BodyDef,
-    pub skins: Vec<[u8; 3]>,
-    pub shirts: Vec<[u8; 3]>,
-    pub trousers: Vec<[u8; 3]>,
-    pub hair: Vec<[u8; 3]>,
     pub follow: f32,
     pub turn: f32,
-    pub stride: f32,
-    pub swing: f32,
-    pub full_pace: f32,
+    /// How much of their look up and down their head takes, and the most of it (degrees).
     pub look: f32,
     pub look_most: f32,
-    pub carry: f32,
-    pub carry_swing: f32,
-    pub hand: Hand,
-    pub fight: FightLook,
-}
-
-/// How a player's fight is shown (`player_look.ron`): the right arm's angles (degrees
-/// forward of hanging), the strike's seconds, how far what is held turns across the body on
-/// guard, both arms drawing a shot, and how fast the arms ease between poses.
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FightLook {
-    pub raise: f32,
+    /// Seconds a blow is brought down and gathered in from, after it lands.
     pub strike: f32,
-    pub follow: f32,
-    pub guard: f32,
-    pub guard_turn: f32,
-    pub draw: f32,
-    pub ease: f32,
-}
-
-/// What is in a player's hand: where its middle sits from their right shoulder, in the
-/// arm's frame; how it is turned there (degrees about x, y and z, in that order); and its
-/// width, flat or a block.
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Hand {
-    pub at: (f32, f32, f32),
-    pub turn: (f32, f32, f32),
+    /// Seconds after a fight they stand ready for more.
+    pub wary: f32,
+    /// How wide what is in their hand is drawn: flat things, and blocks.
     pub flat: f32,
     pub block: f32,
 }
-
-/// The colour indices each player's own replace: shirt, trousers and hair (`player_look.ron`).
-const SHIRT: usize = 0;
-const TROUSERS: usize = 1;
-const HAIR: usize = 3;
 
 impl PlayerLook {
     /// Reads every package's file in order, the last one giving the look, and refuses one
@@ -110,137 +74,192 @@ impl PlayerLook {
     }
 
     pub fn check(&self) -> Result<(), String> {
-        let parts = self.parts();
-        let colours = self.body.colours.len();
-        if let Some(part) = parts.iter().find(|p| p.colour as usize >= colours) {
-            return Err(format!("a {:?} box takes colour {}, of {colours}", part.role, part.colour));
-        }
-        if colours <= HAIR {
-            return Err(format!("the body needs {} colours (shirt, trousers, belt, hair), not {colours}", HAIR + 1));
-        }
-        if !parts.iter().any(|p| p.role == Role::Head) {
-            return Err("the body has no head".into());
-        }
-        if !parts.iter().any(|p| p.role == Role::Leg && matches!(p.swing, Swing::Leg { .. })) {
-            return Err("the body has no legs that swing".into());
-        }
-        if !parts.iter().any(|p| right_arm(p) && p.role == Role::Arm) {
-            return Err("the body has no right arm (an Arm box right of the middle, +x) to hold things in".into());
-        }
-        for (name, list) in [("skins", &self.skins), ("shirts", &self.shirts), ("trousers", &self.trousers), ("hair", &self.hair)] {
-            if list.is_empty() {
-                return Err(format!("`{name}` is empty"));
-            }
-        }
         let numbers = [
             ("follow", self.follow, 1.0, 60.0),
             ("turn", self.turn, 1.0, 60.0),
-            ("stride", self.stride, 0.5, 5.0),
-            ("swing", self.swing, 0.0, 80.0),
-            ("full_pace", self.full_pace, 0.5, 20.0),
             ("look", self.look, 0.0, 1.0),
             ("look_most", self.look_most, 0.0, 90.0),
-            ("carry", self.carry, -45.0, 90.0),
-            ("carry_swing", self.carry_swing, 0.0, 1.0),
-            ("hand.flat", self.hand.flat, 0.05, 1.5),
-            ("hand.block", self.hand.block, 0.05, 1.5),
-            ("fight.raise", self.fight.raise, 0.0, 200.0),
-            ("fight.strike", self.fight.strike, -45.0, 180.0),
-            ("fight.follow", self.fight.follow, 0.02, 1.0),
-            ("fight.guard", self.fight.guard, 0.0, 180.0),
-            ("fight.guard_turn", self.fight.guard_turn, -180.0, 180.0),
-            ("fight.draw", self.fight.draw, 0.0, 180.0),
-            ("fight.ease", self.fight.ease, 1.0, 60.0),
+            ("strike", self.strike, 0.1, 2.0),
+            ("wary", self.wary, 0.0, 60.0),
+            ("flat", self.flat, 0.05, 1.5),
+            ("block", self.block, 0.05, 1.5),
         ];
         for (name, value, least, most) in numbers {
             if !(least..=most).contains(&value) {
                 return Err(format!("`{name}` must be {least} to {most}, not {value}"));
             }
         }
-        let (x, y, z) = self.hand.at;
-        if !(x.is_finite() && y.is_finite() && z.is_finite()) || Vec3::new(x, y, z).length() > 2.0 {
-            return Err(format!("`hand.at` must be within 2 blocks of the shoulder, not {:?}", self.hand.at));
-        }
         Ok(())
     }
+}
 
-    /// The body's boxes.
-    pub fn parts(&self) -> Vec<Part> {
-        self.body.model.parts(self.body.scale)
+/// The clips a player's fight and ways of getting about are shown by.
+#[derive(Clone, Debug, Default)]
+struct Clips {
+    /// By a weapon class's name; a sword's second blow comes back the other way.
+    blows: FxHashMap<String, Vec<usize>>,
+    other: Option<usize>,
+    draw: Option<usize>,
+    loose: Option<usize>,
+    ready: Option<usize>,
+    guard: Option<usize>,
+    guard_weapon: Option<usize>,
+    guard_long: Option<usize>,
+    jump: Option<usize>,
+    fall: Option<usize>,
+    land: Option<usize>,
+    dodge: Option<usize>,
+    swim: Option<usize>,
+    tread: Option<usize>,
+    climb: Option<usize>,
+    sit: Option<usize>,
+    hold: Option<usize>,
+}
+
+impl Clips {
+    fn of(wardrobe: &Wardrobe) -> Self {
+        let clip = |name: &str| wardrobe.clip(name);
+        let blows = [("fist", &["punch"][..]), ("dagger", &["stab"]), ("sword", &["slash", "slash_back"]), ("axe", &["chop_down"]), ("mace", &["chop_down"]), ("spear", &["thrust"]), ("sling", &["sling"])];
+        Self {
+            blows: blows.into_iter().map(|(class, clips)| (class.to_owned(), clips.iter().filter_map(|c| clip(c)).collect())).collect(),
+            other: clip("slash"),
+            draw: clip("draw"),
+            loose: clip("loose"),
+            ready: clip("ready"),
+            guard: clip("guard"),
+            guard_weapon: clip("guard_weapon"),
+            guard_long: clip("guard_spear"),
+            jump: clip("jump"),
+            fall: clip("fall"),
+            land: clip("land"),
+            dodge: clip("dodge"),
+            swim: clip("swim"),
+            tread: clip("tread"),
+            climb: clip("climb"),
+            sit: clip("sit"),
+            hold: clip("hold"),
+        }
     }
 
-    /// One of `list`, by `name` and `salt`.
-    fn pick(name: &str, list: &[[u8; 3]], salt: u64) -> [u8; 3] {
-        list[(creature::mix(name_hash(name), salt) % list.len() as u64) as usize]
-    }
-
-    /// The colours of `name`'s skin and shirt, which their own hands show them.
-    pub fn skin_and_shirt(&self, name: &str) -> ([u8; 3], [u8; 3]) {
-        (Self::pick(name, &self.skins, 4), Self::pick(name, &self.shirts, 1))
-    }
-
-    /// The body `name` is drawn with: their skin, shirt, trousers and hair.
-    pub fn body_of(&self, name: &str) -> BodyDef {
-        let (skin, shirt) = self.skin_and_shirt(name);
-        let mut body = self.body.clone();
-        body.colours[SHIRT] = shirt;
-        body.colours[TROUSERS] = Self::pick(name, &self.trousers, 2);
-        body.colours[HAIR] = Self::pick(name, &self.hair, 3);
-        body.skin.markings.push(Marking::Hood { colour: skin });
-        body
+    /// The clip for the `count`-th blow of `class`.
+    fn blow(&self, class: &str, count: u8) -> Option<usize> {
+        match self.blows.get(class).filter(|clips| !clips.is_empty()) {
+            Some(clips) => Some(clips[usize::from(count) % clips.len()]),
+            None => self.other,
+        }
     }
 }
 
-/// A name's own number, the same on every machine.
-fn name_hash(name: &str) -> u64 {
-    name.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3))
+/// A swing as the figure shows it.
+#[derive(Clone, Debug, Default)]
+struct Fighting {
+    /// The swing under way as last told (seconds into it), and as run on since.
+    told: Option<f32>,
+    into: f32,
+    /// The blows counted as last seen, and seconds since the last one landed, with its clip.
+    struck: u8,
+    striking: Option<(usize, f32)>,
+    /// Seconds since a shot was loosed, and since any of it.
+    loosed: Option<f32>,
+    since: f32,
+    /// How far a bow is drawn, eased, and the guard up.
+    drawing: f32,
+    guarding: f32,
 }
 
-/// Whether a box is of the right arm: what holds things.
-fn right_arm(part: &Part) -> bool {
-    matches!(part.role, Role::Arm | Role::Neck) && part.pivot.x > 0.0
+/// What a figure's fight is this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Show {
+    blow: Option<(usize, Blow)>,
+    /// A stance held with its time in the clip, if it is not the clip's own.
+    stance: Option<(usize, Option<f32>)>,
 }
 
-/// Whether a box is of the left arm or its hand.
-fn left_arm(part: &Part) -> bool {
-    matches!(part.role, Role::Arm | Role::Neck) && part.pivot.x < 0.0
+impl Fighting {
+    /// Runs on by `dt` from what the server last told: the swing's seconds run on between
+    /// messages, and a blow counted is struck.
+    fn frame(&mut self, view: &FightView, class: &str, shield: bool, clips: &Clips, draws: impl Fn(usize) -> f32, strike: f32, wary: f32, dt: f32) -> Show {
+        match view.swing {
+            Some(swing) if self.told != Some(swing.into) => (self.told, self.into) = (Some(swing.into), swing.into),
+            Some(_) => self.into += dt,
+            None => self.told = None,
+        }
+        self.since += dt;
+        if view.swing.is_some() || view.guard {
+            self.since = 0.0;
+        }
+        let bow = class == "bow";
+        if view.struck != self.struck {
+            self.struck = view.struck;
+            self.since = 0.0;
+            // The blow counted is the one wound up before it was.
+            if bow {
+                self.loosed = Some(0.0);
+            } else {
+                self.striking = clips.blow(class, view.struck.wrapping_sub(1)).map(|clip| (clip, 0.0));
+            }
+        } else if let Some((_, t)) = self.striking.as_mut() {
+            *t += dt;
+        }
+        self.striking = self.striking.filter(|(_, t)| *t < strike);
+        self.loosed = self.loosed.map(|t| t + dt).filter(|t| *t < 0.7);
+        let ease = 1.0 - (-14.0 * dt).exp();
+        // The string comes back with the hand, over the whole of the wind-up.
+        let wound = view.swing.map_or(0.0, |swing| (self.into / swing.windup.max(1e-3)).clamp(0.0, 1.0));
+        self.drawing += (if bow { wound } else { 0.0 } - self.drawing) * ease;
+        self.guarding += (f32::from(u8::from(view.guard && view.swing.is_none())) - self.guarding) * ease;
+        // A swing begun takes over from the last blow's gathering in.
+        if view.swing.is_some() && self.into >= 0.0 {
+            if bow {
+                return Show { stance: clips.draw.map(|clip| (clip, Some(wound * draws(clip)))), ..Default::default() };
+            }
+            if self.striking.is_none_or(|(_, t)| t > 0.18) {
+                return Show { blow: clips.blow(class, view.struck).map(|clip| (clip, Blow::Winding(wound))), ..Default::default() };
+            }
+        }
+        if let Some((clip, since)) = self.striking {
+            return Show { blow: Some((clip, Blow::Struck { since, recovery: strike })), ..Default::default() };
+        }
+        if let Some(t) = self.loosed {
+            return Show { stance: clips.loose.map(|clip| (clip, Some(t))), ..Default::default() };
+        }
+        let stance = if view.guard {
+            if shield { clips.guard } else if class == "spear" { clips.guard_long } else { clips.guard_weapon }
+        } else if self.since < wary {
+            clips.ready
+        } else {
+            None
+        };
+        Show { stance: stance.map(|clip| (clip, None)), ..Default::default() }
+    }
 }
 
 /// One other player as drawn.
 struct Figure {
     root: Entity,
-    joints: Vec<(Entity, Part)>,
-    material: Handle<SkinMaterial>,
-    painting: Option<Task<Image>>,
-    skin: Handle<Image>,
-    /// The name its skin is painted from, and a skin being painted again from a name told
-    /// since (one first seen nameless), worn once done.
-    painted: String,
-    repainting: Option<Task<Image>>,
+    body: Entity,
+    bones: Vec<Entity>,
+    material: Handle<PersonMaterial>,
+    made: Dressed,
+    animator: Animator,
+    /// What they were dressed from: their name as told, and what they wear.
+    name: String,
+    worn: [Option<BlockId>; WORN_SEEN],
     position: Vec3,
     yaw: f32,
     pitch: f32,
-    /// Strides taken, and how fast they go (blocks a second), eased.
-    stride: f32,
+    /// How fast they go over the ground and up, eased, the way they go against the way they
+    /// face, and how fast they turn.
     pace: f32,
-    /// What it shows now, for the gate: the right arm's swing (radians), the left leg's,
-    /// and where the middle of what is in its hand is.
-    arm: f32,
-    leg: f32,
-    head: f32,
+    rise: f32,
+    drift: f32,
+    spin: f32,
+    /// Seconds off the ground, and since they came down on it or darted aside.
+    aloft: f32,
+    landed: Option<f32>,
+    darted: Option<f32>,
+    fight: Fighting,
     held_at: Option<Vec3>,
-    /// The right arm's fight pose (degrees), eased, and the guard's share of the turn of what
-    /// is held, eased; the left arm's draw, eased.
-    pose: f32,
-    guarding: f32,
-    drawing: f32,
-    left: f32,
-    /// The swing under way as last told (seconds into it), and as run on since; the blows
-    /// counted as last seen, and seconds since the last one landed while it is brought down.
-    told: Option<f32>,
-    into: f32,
-    struck: u8,
-    striking: Option<f32>,
 }
 
 /// Other players as drawn, by id.
@@ -248,8 +267,8 @@ struct Figure {
 pub struct Figures {
     /// The gate's fixed step of their time each frame, in place of the frame's.
     pub step: Option<f32>,
-    body: Option<SpeciesBody>,
-    blank: Option<Handle<Image>>,
+    clips: Option<Clips>,
+    warmed: bool,
     shown: FxHashMap<PlayerId, Figure>,
 }
 
@@ -257,52 +276,53 @@ pub struct Figures {
 #[derive(Clone, Copy, Debug)]
 pub struct FigureRead {
     pub position: Vec3,
-    pub yaw: f32,
-    /// Whether its skin is painted and it is drawn.
-    pub painted: bool,
-    pub joints: usize,
-    /// How far its right arm and its left leg are swung from hanging, radians (forward
-    /// positive).
+    pub bones: usize,
+    /// How far its right arm (from the shoulder to the hand) and its left thigh are swung
+    /// from hanging, radians, forward positive; and its left arm.
     pub arm: f32,
     pub leg: f32,
-    /// How far its head is tilted up (positive) or down, radians.
-    pub head: f32,
-    /// Where the middle of what is in its hand is drawn, if anything is.
-    pub held_at: Option<Vec3>,
-    /// How far its left arm is swung from hanging, radians, and how far what it holds is
-    /// turned across its body for the guard, 0 to 1.
     pub left: f32,
+    /// How far its face is tilted up (positive) or down, radians.
+    pub head: f32,
+    /// Where its right hand is, and the middle of what is in it, if anything is.
+    pub hand: Vec3,
+    pub held_at: Option<Vec3>,
+    /// How far its guard is up and a bow drawn, 0 to 1, and whether a blow is being struck.
     pub guarding: f32,
-    /// Whether a blow it landed is being brought down.
+    pub drawing: f32,
     pub striking: bool,
 }
 
 impl Figures {
-    /// The joint its head turns on, for the gate to read its transform.
-    pub fn head_joint(&self, id: PlayerId) -> Option<Entity> {
-        self.shown.get(&id)?.joints.iter().find(|(_, part)| part.swing == Swing::Head).map(|(joint, _)| *joint)
-    }
-
     /// Where another player's body is drawn, once it is (what the eye sees of them, eased
     /// behind where the server says they are).
     pub fn drawn_at(&self, id: PlayerId) -> Option<Vec3> {
-        self.shown.get(&id).filter(|f| f.painting.is_none()).map(|f| f.position)
+        self.shown.get(&id).map(|f| f.position)
     }
 
     pub fn read(&self, id: PlayerId) -> Option<FigureRead> {
         let f = self.shown.get(&id)?;
+        let rig = &f.made.rig;
+        let at = |name: &str| rig.bone(name).and_then(|i| f.animator.placed.get(i)).copied().unwrap_or_default();
+        let swung = |from: &str, to: &str| {
+            let d = at(to).place - at(from).place;
+            (-d.z).atan2(-d.y)
+        };
+        let head = rig.bone("head")?;
+        let face = f.animator.placed.get(head)?.turn * rig.bones[head].inverse_bind.to_scale_rotation_translation().1 * Vec3::NEG_Z;
+        let turn = Quat::from_rotation_y(f.yaw + f.drift);
         Some(FigureRead {
             position: f.position,
-            yaw: f.yaw,
-            painted: f.painting.is_none(),
-            joints: f.joints.len(),
-            arm: f.arm,
-            leg: f.leg,
-            head: f.head,
+            bones: f.bones.len(),
+            arm: swung("arm_r", "hand_r"),
+            leg: swung("thigh_l", "shin_l"),
+            left: swung("arm_l", "hand_l"),
+            head: face.y.clamp(-1.0, 1.0).asin(),
+            hand: f.position + turn * at("grip_r").place * f.made.size,
             held_at: f.held_at,
-            left: f.left,
-            guarding: f.guarding,
-            striking: f.striking.is_some(),
+            guarding: f.fight.guarding,
+            drawing: f.fight.drawing,
+            striking: f.fight.striking.is_some(),
         })
     }
 }
@@ -313,35 +333,55 @@ impl Plugin for FiguresPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Figures>()
             .add_systems(Update, show.after(crate::drops::shelf_things).run_if(in_state(Screen::InGame)))
-            .add_systems(OnExit(Screen::InGame), |mut figures: ResMut<Figures>, mut skins: ResMut<Assets<SkinMaterial>>, mut images: ResMut<Assets<Image>>| {
+            .add_systems(OnExit(Screen::InGame), |mut figures: ResMut<Figures>, mut made: Made| {
                 for (_, figure) in figures.shown.drain() {
-                    forget(&figure, &mut skins, &mut images);
+                    made.forget(&figure);
                 }
-                // The warm figure went with the world: the next world builds the body, and
-                // with it a warm figure of its own.
-                figures.body = None;
+                // The warm figure went with the world: the next world makes one of its own.
+                figures.warmed = false;
             });
     }
 }
 
-/// Lets a figure's material and painted skin go (the blank one all share stays).
-fn forget(figure: &Figure, skins: &mut Assets<SkinMaterial>, images: &mut Assets<Image>) {
-    skins.remove(&figure.material);
-    if figure.painting.is_none() {
-        images.remove(&figure.skin);
+/// The things that have models of their own, as people hold them.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct Things<'w> {
+    catalog: Res<'w, Catalog>,
+    pub bank: Res<'w, ModelBank>,
+    launch: Res<'w, Launch>,
+}
+
+impl Things<'_> {
+    /// How `item` is drawn in a hand closed at some place (by `grip`), its holder so large,
+    /// if it has a model; and whether it is a bow, which the left hand holds.
+    pub fn held(&self, item: BlockId) -> Option<(impl Fn(Local, f32) -> ModelInstance + use<>, bool)> {
+        let (model, palette) = self.catalog.of(item)?;
+        let bow = class_of(&self.launch.content.combat, Some(item)) == "bow";
+        // Its tip away along the haft and its edge down, or a bow's upper limb up and its
+        // arrow away.
+        let gripped = if bow { Grip { at: [0.0; 3], tip: [0.0, 1.0, 0.0], edge: [0.0, 0.0, 1.0] } } else { Grip { at: [0.0; 3], tip: [0.0, 0.0, 1.0], edge: [0.0, -1.0, 0.0] } };
+        let turn = gripped.frame().turn;
+        let place = move |at: Local, size: f32| Place::World(Affine3A::from_scale_rotation_translation(Vec3::splat(HELD_SCALE * size), at.turn * turn, at.place));
+        Some((move |at, size| ModelInstance { model, palette, place: place(at, size), poses: (0, 1), blend: 0.0, light: [15, 0], flash: 0.0 }, bow))
     }
 }
 
-/// The name to paint a figure's skin from again, if the name told now is not the one it
-/// was painted from: a figure first seen without a name is painted from the empty name's
-/// look, and from its own once the name comes. No name told keeps the skin.
-fn repaint_for<'a>(painted: &str, told: Option<&'a str>) -> Option<&'a str> {
-    told.filter(|name| *name != painted)
+/// What figures are made of.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct Made<'w> {
+    meshes: ResMut<'w, Assets<Mesh>>,
+    binds: ResMut<'w, Assets<SkinnedMeshInverseBindposes>>,
+    materials: ResMut<'w, Assets<PersonMaterial>>,
+    images: ResMut<'w, Assets<Image>>,
 }
 
-/// The turn about x by `degrees`.
-fn about_x(degrees: f32) -> Quat {
-    Quat::from_rotation_x(degrees.to_radians())
+impl Made<'_> {
+    /// Lets go of what was made for one figure.
+    fn forget(&mut self, figure: &Figure) {
+        self.materials.remove(&figure.material);
+        self.meshes.remove(&figure.made.mesh);
+        self.binds.remove(&figure.made.binds);
+    }
 }
 
 /// Eases `from` toward `to` at `rate` a second, the short way round.
@@ -356,235 +396,181 @@ fn ease_pitch(from: f32, to: f32, rate: f32, dt: f32) -> f32 {
     from + (to - from) * (1.0 - (-rate * dt).exp())
 }
 
-#[allow(clippy::too_many_arguments)]
 /// Where a figure at `from` is after `dt` seconds following the server's `to` at `rate`,
-/// and how far it walked: from more than `SNAP` off it is there at once, and a snap (a
+/// and how it moved: from more than `SNAP` off it is there at once, and a snap (a
 /// respawn, a teleport) is no step, so it swings no limb.
-fn follow(from: Vec3, to: Vec3, rate: f32, dt: f32) -> (Vec3, f32) {
+fn follow(from: Vec3, to: Vec3, rate: f32, dt: f32) -> (Vec3, Vec3) {
     if from.distance(to) > SNAP {
-        return (to, 0.0);
+        return (to, Vec3::ZERO);
     }
     let at = from.lerp(to, 1.0 - (-rate * dt).exp());
-    (at, (at - from).with_y(0.0).length())
+    (at, at - from)
 }
 
-/// Spawns a figure's root at `at`, a joint per part and its skinned body (which casts no
-/// shadow): the root, the joints and the body.
-fn spawn_figure(commands: &mut Commands, body: &SpeciesBody, parts: &[Part], material: Handle<SkinMaterial>, at: Vec3, visibility: Visibility) -> (Entity, Vec<(Entity, Part)>, Entity) {
-    let root = commands.spawn((Transform::from_translation(at), visibility, DespawnOnExit(Screen::InGame))).id();
-    let joints: Vec<(Entity, Part)> = parts.iter().map(|&part| (commands.spawn((Transform::from_translation(part.pivot), ChildOf(root))).id(), part)).collect();
-    let skinned = SkinnedMesh { inverse_bindposes: body.binds.clone(), joints: joints.iter().map(|(e, _)| *e).collect() };
-    let mesh = commands.spawn((Mesh3d(body.mesh.clone()), MeshMaterial3d(material), skinned, Transform::default(), Visibility::default(), NotShadowCaster, ChildOf(root))).id();
-    (root, joints, mesh)
+/// Which way the legs go under a body going `way` (level, in its own frame): the turn of the
+/// body toward that way, radians to its left, and whether it steps backwards.
+fn stepping(way: Vec3) -> (f32, bool) {
+    let angle = (-way.x).atan2(-way.z);
+    let half = std::f32::consts::FRAC_PI_2 + 0.25;
+    if angle.abs() > half { ((angle.abs() - std::f32::consts::PI) * angle.signum(), true) } else { (angle, false) }
 }
 
-/// A figure's material: unlit, its skin painted through `body`'s volume, `skin` till then.
-fn figure_material(body: &SpeciesBody, skin: Handle<Image>, atmosphere: Buffer) -> SkinMaterial {
-    let size = Vec3::from_array(body.dims.map(|n| n as f32)) / skin::TEXELS;
-    let frame = SkinFrame { origin: body.origin.extend(skin::TEXELS), size: size.extend(0.0) };
-    SkinMaterial { base: StandardMaterial { unlit: true, ..default() }, extension: CreatureSkin { skin, frame, atmosphere, light: BodyLight::new(15, 0, false) } }
+/// The look of the player `name`, wearing the items `worn`.
+pub fn look_of(wardrobe: &Wardrobe, blocks: &BlockRegistry, name: &str, worn: &[Option<BlockId>]) -> PersonLook {
+    wardrobe.people.player(name, worn.iter().flatten().map(|&item| blocks.def(item).name.as_str()))
 }
 
+/// The class `held` is wielded as, by its name.
+fn class_of(combat: &CombatRegistry, held: Option<BlockId>) -> &str {
+    combat.wielded(held, |_| u8::MAX).class.and_then(|class| combat.classes().get(class)).map_or("fist", |class| class.name.as_str())
+}
+
+/// Spawns a figure's root at `at`, a joint for each bone and its skinned body: the root, the
+/// joints and the body.
+fn spawn_figure(commands: &mut Commands, made: &Dressed, material: Handle<PersonMaterial>, at: Vec3) -> (Entity, Vec<Entity>, Entity) {
+    let root = commands.spawn((Transform::from_translation(at), Visibility::Inherited, DespawnOnExit(Screen::InGame))).id();
+    let bones: Vec<Entity> = made.rig.bones.iter().map(|_| commands.spawn((Transform::default(), ChildOf(root))).id()).collect();
+    let skinned = SkinnedMesh { inverse_bindposes: made.binds.clone(), joints: bones.clone() };
+    let body = commands.spawn((Mesh3d(made.mesh.clone()), MeshMaterial3d(material), skinned, Transform::default(), Visibility::default(), ChildOf(root))).id();
+    (root, bones, body)
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn show(
     mut commands: Commands,
     time: Res<Time>,
     look: Res<PlayerLook>,
+    launch: Res<Launch>,
     remote: Res<RemotePlayers>,
     world: Res<ClientWorld>,
     pieces: Option<Res<crate::render::particles::TexturePieces>>,
-    atmosphere: Res<crate::render::atmosphere::SharedAtmosphere>,
+    (lamps, atmosphere): (Res<crate::render::lamps::Lamps>, Res<crate::render::atmosphere::SharedAtmosphere>),
+    mut wardrobe: ResMut<Wardrobe>,
     mut figures: ResMut<Figures>,
-    (mut models, mut modelled, catalog): (ResMut<ItemModels>, ResMut<ModelInstances>, Res<Catalog>),
-    mut assets: (ResMut<Assets<Mesh>>, ResMut<Assets<SkinnedMeshInverseBindposes>>, ResMut<Assets<SkinMaterial>>, ResMut<Assets<Image>>),
+    (mut models, mut modelled, things): (ResMut<ItemModels>, ResMut<ModelInstances>, Things),
+    mut made: Made,
     mut transforms: Query<&mut Transform>,
-    mut visible: Query<&mut Visibility>,
 ) {
-    let (meshes, binds, skins, images) = (&mut assets.0, &mut assets.1, &mut assets.2, &mut assets.3);
     let Some(atmosphere) = atmosphere.get() else { return };
     let dt = figures.step.unwrap_or(time.delta_secs());
     let figures = &mut *figures;
+    let (blocks, combat) = (&launch.content.blocks, &launch.content.combat);
     // Gone players' figures go.
     figures.shown.retain(|&id, figure| {
         let here = remote.views().any(|view| view.id == id);
         if !here {
             commands.entity(figure.root).despawn();
-            forget(figure, skins, images);
+            made.forget(figure);
         }
         here
     });
-    let parts = look.parts();
-    let blank = figures.blank.get_or_insert_with(|| images.add(crate::creatures::blank_skin())).clone();
-    let body = figures.body.get_or_insert_with(|| {
-        let body = crate::creatures::species_body(&look.body.model, &parts, meshes, binds);
-        // A figure drawn as another player's is, joints and all, kept a speck at the eye
-        // from the world's load (`render::warm`): its pipelines compile now, not when
-        // another player first comes into view.
-        let material = skins.add(figure_material(&body, blank.clone(), atmosphere.clone()));
-        let (root, _, mesh) = spawn_figure(&mut commands, &body, &parts, material, Vec3::ZERO, Visibility::Inherited);
-        commands.entity(mesh).insert(NoFrustumCulling);
+    let clips = &*figures.clips.get_or_insert_with(|| Clips::of(&wardrobe));
+    let mut dress = |name: &str, worn: &[Option<BlockId>], made: &mut Made| {
+        let look = look_of(&wardrobe, blocks, name, worn);
+        let dressed = wardrobe.dress(&look, &mut made.meshes, &mut made.binds);
+        let material = wardrobe.material(&look, &mut made.images, &atmosphere);
+        (dressed, made.materials.add(material))
+    };
+    if !figures.warmed {
+        // A figure drawn as another player's is, kept a speck at the eye from the world's
+        // load (`render::warm`): its pipelines compile now, not when another player or a
+        // villager first comes into view.
+        figures.warmed = true;
+        let (dressed, material) = dress("", &[], &mut made);
+        let (root, _, body) = spawn_figure(&mut commands, &dressed, material, Vec3::ZERO);
+        commands.entity(body).insert(NoFrustumCulling);
         crate::render::warm::at_eye(&mut commands, root);
-        body
-    });
-    let hand = look.hand;
+    }
     for view in remote.views() {
+        let name = view.name.as_deref().unwrap_or_default();
         let figure = figures.shown.entry(view.id).or_insert_with(|| {
-            let material = skins.add(figure_material(body, blank.clone(), atmosphere.clone()));
-            let (root, joints, _) = spawn_figure(&mut commands, body, &parts, material.clone(), view.position, Visibility::Hidden);
-            let name = view.name.as_deref().unwrap_or_default();
-            let seed = name_hash(name) as u32;
-            let painting = Some(crate::creatures::paint_skin(look.body_of(name), parts.clone(), body, seed, false));
+            let (dressed, material) = dress(name, &view.worn, &mut made);
+            let (root, bones, body) = spawn_figure(&mut commands, &dressed, material.clone(), view.position);
+            let animator = Animator::new(&dressed.rig, &dressed.moves, voxmar_engine::creature::people::name_hash(name) as u32, false);
             Figure {
                 root,
-                joints,
+                body,
+                bones,
                 material,
-                painting,
-                skin: blank.clone(),
-                painted: name.to_string(),
-                repainting: None,
+                made: dressed,
+                animator,
+                name: name.to_owned(),
+                worn: view.worn,
                 position: view.position,
                 yaw: view.yaw,
                 pitch: view.pitch,
-                stride: 0.0,
                 pace: 0.0,
-                arm: 0.0,
-                leg: 0.0,
-                head: 0.0,
+                rise: 0.0,
+                drift: 0.0,
+                spin: 0.0,
+                aloft: 0.0,
+                landed: None,
+                darted: None,
+                fight: Fighting { struck: view.fight.struck, since: f32::MAX, ..Default::default() },
                 held_at: None,
-                pose: look.carry,
-                guarding: 0.0,
-                drawing: 0.0,
-                left: 0.0,
-                told: None,
-                into: 0.0,
-                struck: view.fight.struck,
-                striking: None,
             }
         });
-        // A name told after the figure was first painted (one seen nameless): painted again
-        // from it, the old skin worn till the new one is done.
-        if let Some(name) = repaint_for(&figure.painted, view.name.as_deref()) {
-            figure.painted = name.to_string();
-            figure.repainting = Some(crate::creatures::paint_skin(look.body_of(name), parts.clone(), body, name_hash(name) as u32, false));
-        }
-        if figure.painting.is_none()
-            && let Some(task) = figure.repainting.as_mut()
-            && let Some(image) = block_on(future::poll_once(task))
-        {
-            figure.repainting = None;
-            images.remove(&figure.skin);
-            figure.skin = images.add(image);
-            if let Some(mut material) = skins.get_mut(&figure.material) {
-                material.extension.skin = figure.skin.clone();
+        // Something put on or taken off, or a name told since: dressed again, moving on as
+        // they were.
+        let renamed = view.name.as_deref().is_some_and(|name| name != figure.name);
+        if renamed || view.worn != figure.worn {
+            if renamed {
+                figure.name = name.to_owned();
             }
-        }
-        // Its skin, once painted; till then it is not drawn.
-        if let Some(task) = figure.painting.as_mut()
-            && let Some(image) = block_on(future::poll_once(task))
-        {
-            figure.painting = None;
-            figure.skin = images.add(image);
-            if let Some(mut material) = skins.get_mut(&figure.material) {
-                material.extension.skin = figure.skin.clone();
+            figure.worn = view.worn;
+            let (dressed, material) = dress(&figure.name, &view.worn, &mut made);
+            made.forget(figure);
+            let skinned = SkinnedMesh { inverse_bindposes: dressed.binds.clone(), joints: figure.bones.clone() };
+            commands.entity(figure.body).insert((Mesh3d(dressed.mesh.clone()), MeshMaterial3d(material.clone()), skinned));
+            if dressed.rig.fit != figure.made.rig.fit {
+                figure.animator = Animator::new(&dressed.rig, &dressed.moves, voxmar_engine::creature::people::name_hash(&figure.name) as u32, false);
             }
-            if let Ok(mut visibility) = visible.get_mut(figure.root) {
-                *visibility = Visibility::Inherited;
-            }
+            (figure.made, figure.material) = (dressed, material);
         }
-        // Where it is: eased toward what the server says, or there at once from far off.
-        let moved;
-        (figure.position, moved) = follow(figure.position, view.position, look.follow, dt);
-        figure.yaw = ease_angle(figure.yaw, view.yaw, look.turn, dt);
-        figure.pitch = ease_pitch(figure.pitch, view.pitch, look.turn, dt);
-        if dt > 0.0 {
-            figure.pace += (moved / dt - figure.pace) * (1.0 - (-10.0 * dt).exp());
+        advance(figure, view, &look, clips, &world, combat, dt);
+        let turn = Quat::from_rotation_y(figure.yaw + figure.drift);
+        let root = Transform { translation: figure.position, rotation: turn, scale: Vec3::splat(figure.made.size) };
+        if dt > 0.0 && figure.aloft == 0.0 {
+            let Figure { animator, made, .. } = figure;
+            animator.plant(&made.rig, &root, dt);
         }
-        figure.stride += moved / look.stride;
-        let going = (figure.pace / look.full_pace).clamp(0.0, 1.0);
-        let rotation = Quat::from_rotation_y(figure.yaw);
         if let Ok(mut transform) = transforms.get_mut(figure.root) {
-            *transform = Transform::from_translation(figure.position).with_rotation(rotation);
+            *transform = root;
         }
-        // The fight, as the server tells it.
-        let fight = fight_pose(figure, &view.fight, &look, view.held.is_some(), dt);
-        // Each joint: legs and arms swing with the stride, the right arm held forward with
-        // something in it (or in its fight pose), the left drawing a shot, the head looks up
-        // and down.
-        let holding = view.held.is_some();
-        let head = (figure.pitch.to_degrees() * look.look).clamp(-look.look_most, look.look_most);
-        let mut arm_turn = Quat::IDENTITY;
-        let mut shoulder = Vec3::ZERO;
-        for &(joint, part) in &figure.joints {
-            let turn = match part.swing {
-                Swing::Leg { phase, .. } => {
-                    let swing = look.swing * going * ((figure.stride + phase) * std::f32::consts::TAU).sin();
-                    // An arm and its hand (each on the shoulder's pivot) turn as one.
-                    if right_arm(&part) {
-                        let walking = if holding { look.carry + swing * look.carry_swing } else { swing };
-                        walking * (1.0 - fight.share) + fight.right * fight.share
-                    } else if left_arm(&part) {
-                        swing * (1.0 - figure.drawing) + look.fight.draw * figure.drawing
-                    } else {
-                        swing
-                    }
-                }
-                Swing::Head => head,
-                _ => 0.0,
-            };
-            let q = about_x(turn);
-            if right_arm(&part) && part.role == Role::Arm {
-                (arm_turn, shoulder) = (q, part.pivot);
-                figure.arm = turn.to_radians();
-            }
-            if part.role == Role::Leg && part.pivot.x < 0.0 {
-                figure.leg = turn.to_radians();
-            }
-            if left_arm(&part) && part.role == Role::Arm {
-                figure.left = turn.to_radians();
-            }
-            if part.swing == Swing::Head {
-                figure.head = turn.to_radians();
-            }
-            if let Ok(mut transform) = transforms.get_mut(joint) {
-                *transform = Transform::from_translation(part.pivot).with_rotation(q);
+        for (bone, at) in figure.bones.iter().zip(&figure.animator.placed) {
+            if let Ok(mut transform) = transforms.get_mut(*bone) {
+                *transform = Transform { translation: at.place, rotation: at.turn, scale: Vec3::splat(at.size) };
             }
         }
         // Lit as the ground it stands on, as creatures are.
         let cell = (figure.position + Vec3::Y * 0.5).floor().as_ivec3();
         let (sky, block) = (sky_light(&world, cell), block_light(&world, cell));
-        let lit = BodyLight::new(sky, block, false);
-        if skins.get(&figure.material).is_some_and(|m| m.extension.light != lit)
-            && let Some(mut material) = skins.get_mut(&figure.material)
+        let lit = BodyLight::new(sky, block, false).by_lamp(&lamps, figure.position);
+        if made.materials.get(&figure.material).is_some_and(|m| m.extension.light != lit)
+            && let Some(mut material) = made.materials.get_mut(&figure.material)
         {
             material.extension.light = lit;
         }
-        // What is in the hand, held still in the right fist.
+        // What is in the hand, held still in the right fist (a bow in the left, as it is
+        // drawn).
         figure.held_at = None;
-        let Some(item) = view.held.filter(|_| figure.painting.is_none()) else { continue };
-        let (x, y, z) = hand.at;
-        let held = rotation * arm_turn;
-        let center = figure.position + rotation * shoulder + held * Vec3::new(x, y, z);
-        let (tx, ty, tz) = hand.turn;
-        let across = Quat::from_rotation_z((look.fight.guard_turn * figure.guarding).to_radians());
-        let turn = held * across * Quat::from_euler(EulerRot::XYZ, tx.to_radians(), ty.to_radians(), tz.to_radians());
-        // A thing with a model of its own is gripped by it, its tip ahead and a little up and
-        // its edge the way the arm strikes.
-        if let Some((model, palette)) = catalog.of(item) {
-            let grip = Grip { at: [0.0; 3], tip: [0.0, 0.3, 1.0], edge: [0.0, -1.0, 0.3] }.frame();
-            let at = figure.position + rotation * shoulder + held * FIST;
-            figure.held_at = Some(at);
-            modelled.0.push(ModelInstance {
-                model,
-                palette,
-                place: Place::World(Affine3A::from_scale_rotation_translation(Vec3::splat(1.1), held * across * grip.turn, at)),
-                poses: (0, 1),
-                blend: figure.drawing,
-                light: [sky, block],
-                flash: 0.0,
-            });
+        let Some(item) = view.held else { continue };
+        let thing = things.held(item);
+        let Some(grip) = grip(figure, if thing.as_ref().is_some_and(|(_, bow)| *bow) { "grip_l" } else { "grip_r" }) else { continue };
+        if let Some((instance, _)) = thing {
+            let at = Local { turn: root.rotation * grip.turn, place: root.transform_point(grip.place), size: 1.0 };
+            figure.held_at = Some(at.place);
+            modelled.0.push(ModelInstance { blend: figure.fight.drawing, light: [sky, block], ..instance(at, figure.made.size) });
             continue;
         }
-        let looks = crate::drops::look_of(&world, pieces.as_deref(), item, center.floor().as_ivec3());
-        let size = if looks.shape == Shape::Sprite { hand.flat } else { hand.block };
+        let looks = crate::drops::look_of(&world, pieces.as_deref(), item, figure.position.floor().as_ivec3());
+        let flat = looks.shape == Shape::Sprite;
+        let size = if flat { look.flat } else { look.block };
+        // An icon's thing runs from its lower left to its upper right: turned to lie along
+        // the haft, held a little above its foot.
+        let frame = root.rotation * grip.turn;
+        let (reach, across) = if flat { (Vec3::new(0.0, 0.0, -size * 0.34), Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) * Quat::from_rotation_z(-std::f32::consts::FRAC_PI_4)) } else { (Vec3::new(0.0, 0.0, -size * 0.5), Quat::IDENTITY) };
+        let center = root.transform_point(grip.place) + frame * reach;
         figure.held_at = Some(center);
         // At the front: the drops before it are cut to what is drawn (`drops::show`, nearest
         // first), and what a player holds is never the one left out.
@@ -599,70 +585,124 @@ pub(crate) fn show(
             tint: looks.tint,
             light: [sky, block],
             held: None,
-            posed: Some(turn.to_scaled_axis()),
+            posed: Some((frame * across).to_scaled_axis()),
         });
     }
 }
 
-/// A figure's right arm this frame from its fight: the angle (degrees) and how much of the
-/// arm it takes over from walking, 0 to 1.
-struct FightPose {
-    right: f32,
-    share: f32,
+/// Where a hand closes, in the figure's own space, turned so that a haft in it runs along −Z
+/// and its edge looks down (−Y).
+fn grip(figure: &Figure, name: &str) -> Option<Local> {
+    let rig = &figure.made.rig;
+    let bone = rig.bone(name)?;
+    let at = *figure.animator.placed.get(bone)?;
+    Some(Local { turn: at.turn * rig.bones[bone].inverse_bind.to_scale_rotation_translation().1, ..at })
 }
 
-/// Runs a figure's fight on by `dt` from what the server last told (`view`): the swing's
-/// seconds run on between messages, a blow counted starts the strike, and the arms ease
-/// toward the pose of the moment.
-fn fight_pose(figure: &mut Figure, view: &voxmar_protocol::FightView, look: &PlayerLook, holding: bool, dt: f32) -> FightPose {
-    let fight = look.fight;
-    let ease = 1.0 - (-fight.ease * dt).exp();
-    // The swing's seconds: as told when a new word comes, run on by the frame till then.
-    match view.swing {
-        Some(swing) if figure.told != Some(swing.into) => (figure.told, figure.into) = (Some(swing.into), swing.into),
-        Some(_) => figure.into += dt,
-        None => figure.told = None,
+/// Moves a figure on by `dt` toward what the server says of it: where it is, and what it does.
+fn advance(figure: &mut Figure, view: &PlayerView, look: &PlayerLook, clips: &Clips, world: &ClientWorld, combat: &CombatRegistry, dt: f32) {
+    let moved;
+    (figure.position, moved) = follow(figure.position, view.position, look.follow, dt);
+    let before = figure.yaw;
+    figure.yaw = ease_angle(figure.yaw, view.yaw, look.turn, dt);
+    figure.pitch = ease_pitch(figure.pitch, view.pitch, look.turn, dt);
+    let level = moved.with_y(0.0);
+    if dt > 0.0 {
+        let ease = 1.0 - (-10.0 * dt).exp();
+        figure.pace += (level.length() / dt - figure.pace) * ease;
+        figure.rise += (moved.y / dt - figure.rise) * ease;
+        let turned = (figure.yaw - before + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        figure.spin += (turned / dt - figure.spin) * ease;
     }
-    // A blow landed is brought down; a shot loosed is let go from the draw.
-    if view.struck != figure.struck {
-        figure.struck = view.struck;
-        figure.striking = (figure.drawing < 0.5).then_some(0.0);
+    let facing = Quat::from_rotation_y(figure.yaw);
+    let (way, backing) = if figure.pace > 0.4 && level.length() > 1e-5 { stepping(facing.inverse() * level) } else { (0.0, false) };
+    let class = class_of(combat, view.held);
+    let shield = view.worn[WORN_SEEN - 1].is_some();
+    let rig = figure.made.rig.clone();
+    let fight = figure.fight.frame(&view.fight, class, shield, clips, |clip| rig.clips[clip].meta.drawn.unwrap_or(rig.clips[clip].seconds), look.strike, look.wary, dt);
+    // Striking, they face what they strike; else their legs go the way they go.
+    let to = if fight.blow.is_some() { 0.0 } else { way };
+    figure.drift += (to - figure.drift) * (1.0 - (-9.0 * dt).exp());
+
+    // What is about their feet.
+    let at = |up: f32| (figure.position + Vec3::Y * up).floor().as_ivec3();
+    let info = |cell| world.block(cell).map(|b| world.registry.info(b));
+    let wet = |up: f32| info(at(up)).is_some_and(|i| i.fluid.is_some());
+    let climbs = info(at(0.1)).is_some_and(|i| i.climbable);
+    let seated = [0.1, -0.4].into_iter().any(|up| world.block(at(up)).is_some_and(|b| world.registry.def(b).has_tag("seat")));
+    let stands = [(0.0, 0.0), (0.28, 0.28), (-0.28, 0.28), (0.28, -0.28), (-0.28, -0.28)].into_iter().any(|(x, z)| world.is_solid((figure.position + Vec3::new(x, -0.12, z)).floor().as_ivec3()));
+    let air = !stands && !climbs && !wet(0.3);
+    let fell = figure.aloft;
+    figure.aloft = if air { figure.aloft + dt } else { 0.0 };
+    if fell > 0.25 && !air {
+        figure.landed = Some(0.0);
     }
-    let rest = if holding { look.carry } else { 0.0 };
-    let shot = view.swing.is_some_and(|s| s.shot);
-    figure.drawing += (f32::from(shot) - figure.drawing) * ease;
-    figure.guarding += (f32::from(view.guard && view.swing.is_none()) - figure.guarding) * ease;
-    // Brought down through the strike, straight from the raise; then eased back.
-    if let Some(t) = figure.striking.as_mut() {
-        *t += dt;
-        let done = (*t / fight.follow).clamp(0.0, 1.0);
-        if done < 1.0 {
-            figure.pose = fight.raise + (fight.strike - fight.raise) * done;
-            return FightPose { right: figure.pose, share: 1.0 };
+    if figure.pace > DARTS && !air && figure.darted.is_none_or(|t| t > 0.6) {
+        figure.darted = Some(0.0);
+    }
+    let seconds = |clip: Option<usize>| clip.map_or(0.0, |c| rig.clips[c].seconds);
+    figure.landed = figure.landed.map(|t| t + dt).filter(|t| *t < seconds(clips.land) && figure.pace < 2.0);
+    figure.darted = figure.darted.map(|t| t + dt).filter(|t| *t < 1.0);
+    let still = figure.pace < 0.35;
+    let (mut act, mut act_time) = (None, None);
+    if wet(0.3) && wet(0.9) {
+        act = if figure.pace > 0.5 { clips.swim } else { clips.tread };
+    } else if climbs && !stands {
+        act = clips.climb;
+    } else if figure.aloft > 0.07 {
+        act = if figure.rise > -1.5 && figure.aloft < 0.6 { clips.jump } else { clips.fall };
+    } else if figure.darted.is_some_and(|t| t < seconds(clips.dodge)) {
+        act = clips.dodge;
+    } else if still && seated {
+        act = clips.sit;
+    } else if figure.landed.is_some() {
+        act = clips.land;
+    }
+    // A stance is the whole body's standing, and only the arms' over anything else.
+    let mut over = None;
+    if let Some((clip, time)) = fight.stance {
+        if act.is_none() && still {
+            (act, act_time) = (Some(clip), time);
+        } else if Some(clip) != clips.ready {
+            over = Some((clip, time));
         }
-        figure.striking = None;
     }
-    let target = match view.swing {
-        Some(swing) if swing.shot => fight.draw,
-        Some(swing) if figure.into >= 0.0 => {
-            let wound = (figure.into / swing.windup.max(1e-3)).clamp(0.0, 1.0);
-            rest + (fight.raise - rest) * wound * wound * (3.0 - 2.0 * wound)
-        }
-        _ if view.guard => fight.guard,
-        _ => rest,
+    // Something in the hand is held up before them, unless they run.
+    if over.is_none() && fight.blow.is_none() && act.is_none() && view.held.is_some() && figure.pace < 3.0 {
+        over = clips.hold.map(|clip| (clip, None));
+    }
+    let pitch = (figure.pitch * look.look).clamp(-look.look_most.to_radians(), look.look_most.to_radians());
+    let frame = Frame {
+        dt,
+        scale: figure.made.size,
+        pace: if backing { -figure.pace } else { figure.pace },
+        went: if backing { -level.length() } else { level.length() },
+        spin: if still { figure.spin } else { 0.0 },
+        blow: fight.blow,
+        look: (-figure.drift, pitch),
+        act: act.map(|clip| (clip, act_time)),
+        over,
+        ..Default::default()
     };
-    figure.pose += (target - figure.pose) * ease;
-    let share = if view.swing.is_some() || view.guard { 1.0 } else { ((figure.pose - rest).abs() / 10.0).min(1.0) };
-    FightPose { right: figure.pose, share }
+    let moves = figure.made.moves.clone();
+    figure.animator.frame(&rig, &moves, &frame);
 }
+
+/// Faster than any run, blocks a second: a dodge.
+const DARTS: f32 = 8.0;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use voxmar_protocol::SwingView;
 
-    fn shipped() -> PlayerLook {
-        let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/content/base/", "player_look.ron")).unwrap();
-        PlayerLook::load(&[ContentFile { package: "base".into(), name: FILE.into(), source }]).unwrap()
+    fn shipped() -> (PlayerLook, Wardrobe) {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let files: Vec<ContentFile> = [FILE, voxmar_engine::creature::people::FILE]
+            .into_iter()
+            .map(|name| ContentFile { package: "base".into(), name: name.into(), source: std::fs::read_to_string(assets.join("content/base").join(name)).unwrap() })
+            .collect();
+        (PlayerLook::load(&files).unwrap(), Wardrobe::load(&assets, &files).unwrap())
     }
 
     /// A remote player who respawns or is teleported is drawn there at once, and the jump
@@ -671,9 +711,9 @@ mod tests {
     fn a_teleported_figure_is_there_at_once_without_a_step() {
         let from = Vec3::ZERO;
         let (at, moved) = follow(from, Vec3::new(SNAP + 40.0, 0.0, 0.0), 12.0, 1.0 / 60.0);
-        assert_eq!((at, moved), (Vec3::new(SNAP + 40.0, 0.0, 0.0), 0.0), "a snap swings no limb");
+        assert_eq!((at, moved), (Vec3::new(SNAP + 40.0, 0.0, 0.0), Vec3::ZERO), "a snap swings no limb");
         let (at, moved) = follow(from, Vec3::new(1.0, 0.0, 0.0), 12.0, 1.0 / 60.0);
-        assert!(moved > 0.0 && (moved - at.x).abs() < 1e-6, "a walk is a step: {moved} to {at}");
+        assert!(moved.x > 0.0 && moved == at, "a walk is a step: {moved} to {at}");
     }
 
     /// A look from all but straight down to all but straight up passes the level, never
@@ -692,88 +732,36 @@ mod tests {
 
     #[test]
     fn the_shipped_look_loads_and_a_broken_one_is_refused() {
-        let look = shipped();
-        let mut broken = look.clone();
-        broken.shirts.clear();
-        assert!(broken.check().unwrap_err().contains("shirts"));
-        let mut broken = look.clone();
-        broken.body.colours.truncate(2);
-        assert!(broken.check().is_err());
-        let mut broken = look.clone();
-        broken.stride = 0.0;
-        assert!(broken.check().unwrap_err().contains("stride"));
-        let mut broken = look;
-        if let creature::Model::Boxes(boxes) = &mut broken.body.model {
-            boxes.retain(|b| b.role != Role::Arm);
+        let (look, _) = shipped();
+        for (name, low) in [("follow", 0.0), ("look_most", -1.0), ("strike", 0.0), ("flat", 9.0)] {
+            let mut broken = look.clone();
+            *match name {
+                "follow" => &mut broken.follow,
+                "look_most" => &mut broken.look_most,
+                "strike" => &mut broken.strike,
+                _ => &mut broken.flat,
+            } = low;
+            assert!(broken.check().is_err_and(|e| e.contains(&format!("`{name}`"))), "{name} {low} passed");
         }
-        assert!(broken.check().unwrap_err().contains("right arm"));
     }
 
-    /// Each fight number out of its range, either side, is refused by name.
+    /// Sidestepping turns the legs the way they go; backing off they step backwards.
     #[test]
-    fn a_fight_look_out_of_range_is_refused() {
-        let look = shipped();
-        let cases: [(&str, fn(&mut PlayerLook) -> &mut f32, f32, f32); 7] = [
-            ("fight.raise", |l| &mut l.fight.raise, -1.0, 201.0),
-            ("fight.strike", |l| &mut l.fight.strike, -46.0, 181.0),
-            ("fight.follow", |l| &mut l.fight.follow, 0.01, 1.1),
-            ("fight.guard", |l| &mut l.fight.guard, -1.0, 181.0),
-            ("fight.guard_turn", |l| &mut l.fight.guard_turn, -181.0, 181.0),
-            ("fight.draw", |l| &mut l.fight.draw, -1.0, 181.0),
-            ("fight.ease", |l| &mut l.fight.ease, 0.5, 61.0),
-        ];
-        for (name, field, low, high) in cases {
-            for value in [low, high] {
-                let mut broken = look.clone();
-                *field(&mut broken) = value;
-                assert!(broken.check().is_err_and(|e| e.contains(&format!("`{name}`"))), "{name} {value} passed");
-            }
-        }
+    fn legs_go_the_way_the_body_goes() {
+        let (ahead, back) = stepping(Vec3::NEG_Z);
+        assert!(ahead.abs() < 1e-3 && !back);
+        let (left, back) = stepping(Vec3::NEG_X);
+        assert!((left - std::f32::consts::FRAC_PI_2).abs() < 1e-3 && !back, "to its left: {left}");
+        let (off, back) = stepping(Vec3::Z);
+        assert!(off.abs() < 1e-3 && back, "backing off: {off}");
     }
 
-    /// A figure first seen without a name is painted again once its name is told, and
-    /// only then: the same name told again, or none, keeps the skin.
-    #[test]
-    fn a_figure_first_seen_nameless_is_painted_again_by_name() {
-        assert_eq!(repaint_for("", Some("Bob")), Some("Bob"));
-        assert_eq!(repaint_for("Bob", Some("Bob")), None);
-        assert_eq!(repaint_for("Bob", None), None);
-        assert_eq!(repaint_for("", None), None);
-    }
+    const DT: f32 = 1.0 / 60.0;
 
-    fn standing(look: &PlayerLook) -> Figure {
-        Figure {
-            root: Entity::PLACEHOLDER,
-            joints: Vec::new(),
-            material: Handle::default(),
-            painting: None,
-            skin: Handle::default(),
-            painted: String::new(),
-            repainting: None,
-            position: Vec3::ZERO,
-            yaw: 0.0,
-            pitch: 0.0,
-            stride: 0.0,
-            pace: 0.0,
-            arm: 0.0,
-            leg: 0.0,
-            head: 0.0,
-            held_at: None,
-            pose: look.carry,
-            guarding: 0.0,
-            drawing: 0.0,
-            left: 0.0,
-            told: None,
-            into: 0.0,
-            struck: 0,
-            striking: None,
-        }
-    }
-
-    /// Runs `frames` frames of 1/60 s, the server telling `view` at each twentieth of a
-    /// second (its ticks), the swing's seconds moved on by that much each time.
-    fn run(figure: &mut Figure, look: &PlayerLook, view: &mut voxmar_protocol::FightView, frames: u32) -> f32 {
-        let mut pose = 0.0;
+    /// Runs `frames` frames, the server telling `view` at each twentieth of a second (its
+    /// ticks), the swing's seconds moved on by that much each time.
+    fn run(fight: &mut Fighting, clips: &Clips, class: &str, shield: bool, view: &mut FightView, frames: u32) -> Show {
+        let mut show = Show::default();
         for frame in 0..frames {
             if frame % 3 == 0
                 && frame > 0
@@ -781,59 +769,63 @@ mod tests {
             {
                 swing.into += 0.05;
             }
-            pose = fight_pose(figure, view, look, true, 1.0 / 60.0).right;
+            show = fight.frame(view, class, shield, clips, |_| 0.9, 0.5, 4.0, DT);
         }
-        pose
+        show
     }
 
-    /// A swing told by the server raises the arm through its wind-up; its blow, counted,
-    /// brings it down through the strike in `follow` seconds; then it eases back to the
-    /// carry.
+    /// A swing told by the server winds up the weapon's own blow as long as it winds up; its
+    /// blow, counted, strikes; and once that is gathered in they stand ready a while.
     #[test]
-    fn a_swing_is_raised_through_its_windup_and_brought_down_as_it_lands() {
-        let look = shipped();
-        let fight = look.fight;
-        let mut figure = standing(&look);
-        let mut view = voxmar_protocol::FightView { swing: Some(voxmar_protocol::SwingView { into: 0.0, windup: 0.4, shot: false }), struck: 0, guard: false };
-        let raised = run(&mut figure, &look, &mut view, 24);
-        assert!(raised > look.carry + (fight.raise - look.carry) * 0.8, "wound up, the arm was at {raised}, {} wanted", fight.raise);
-        view = voxmar_protocol::FightView { swing: None, struck: 1, guard: false };
-        let first = fight_pose(&mut figure, &view, &look, true, 1.0 / 60.0).right;
-        assert!(figure.striking.is_some() && first < raised, "the blow did not start down: {first}");
-        let frames = (fight.follow * 60.0).ceil() as u32;
-        let down = (0..frames).map(|_| fight_pose(&mut figure, &view, &look, true, 1.0 / 60.0).right).fold(f32::MAX, f32::min);
-        assert!((down - fight.strike).abs() < 15.0, "brought down to {down}, {} wanted", fight.strike);
-        let rest = run(&mut figure, &look, &mut view, 60);
-        assert!(figure.striking.is_none() && (rest - look.carry).abs() < 1.0, "after the blow the arm rested at {rest}, {} wanted", look.carry);
+    fn a_swing_winds_up_and_strikes_as_the_server_has_it() {
+        let (_, wardrobe) = shipped();
+        let clips = Clips::of(&wardrobe);
+        let mut fight = Fighting { since: f32::MAX, ..Default::default() };
+        for (class, name) in [("sword", "slash"), ("axe", "chop_down"), ("spear", "thrust"), ("dagger", "stab"), ("fist", "punch")] {
+            let before = fight.struck;
+            let mut view = FightView { swing: Some(SwingView { into: 0.0, windup: 0.4, shot: false }), struck: before, guard: false };
+            let wound = run(&mut fight, &clips, class, false, &mut view, 24);
+            let Some((clip, Blow::Winding(share))) = wound.blow else { panic!("{class}: wound up it shows {wound:?}") };
+            assert!(share > 0.85 && share <= 1.0, "{class}: wound up {share}");
+            if class != "sword" {
+                assert_eq!(wardrobe.rig.clips[clip].name, name);
+            }
+            view = FightView { swing: None, struck: before.wrapping_add(1), guard: false };
+            let hit = run(&mut fight, &clips, class, false, &mut view, 1);
+            assert!(matches!(hit.blow, Some((c, Blow::Struck { since, .. })) if c == clip && since == 0.0), "{class}: its blow shows {hit:?}");
+            let after = run(&mut fight, &clips, class, false, &mut view, 45);
+            assert_eq!(after, Show { stance: clips.ready.map(|c| (c, None)), ..Default::default() }, "{class}: after its blow");
+        }
+        let mut view = FightView { struck: fight.struck, ..Default::default() };
+        let rest = run(&mut fight, &clips, "sword", false, &mut view, 60 * 5);
+        assert_eq!(rest, Show::default(), "the fight long over");
     }
 
-    /// The guard holds the arm up with what is in it turned across; a shot draws both arms
-    /// out, and loosing it brings nothing down.
+    /// A sword's blows come from one side and then the other.
+    #[test]
+    fn a_swords_second_blow_comes_back() {
+        let (_, wardrobe) = shipped();
+        let clips = Clips::of(&wardrobe);
+        assert_ne!(clips.blow("sword", 0), clips.blow("sword", 1));
+        assert_eq!(clips.blow("sword", 0), clips.blow("sword", 2));
+    }
+
+    /// The guard is held as told, behind a shield if there is one; a bow is drawn over its
+    /// wind-up, and loosing it strikes nothing down.
     #[test]
     fn a_guard_and_a_draw_are_held_as_told() {
-        let look = shipped();
-        let fight = look.fight;
-        let mut figure = standing(&look);
-        let mut view = voxmar_protocol::FightView { swing: None, struck: 0, guard: true };
-        let guard = run(&mut figure, &look, &mut view, 30);
-        assert!((guard - fight.guard).abs() < 2.0 && figure.guarding > 0.95, "guarding, the arm at {guard} turned {}", figure.guarding);
-        view = voxmar_protocol::FightView { swing: Some(voxmar_protocol::SwingView { into: 0.0, windup: 0.6, shot: true }), struck: 0, guard: false };
-        let drawn = run(&mut figure, &look, &mut view, 30);
-        assert!((drawn - fight.draw).abs() < 2.0 && figure.drawing > 0.95 && figure.guarding < 0.05, "drawing, the arm at {drawn}, drawn {}", figure.drawing);
-        view = voxmar_protocol::FightView { swing: None, struck: 1, guard: false };
-        fight_pose(&mut figure, &view, &look, true, 1.0 / 60.0);
-        assert!(figure.striking.is_none(), "a shot loosed was struck down like a blow");
-    }
-
-    /// A name always gives the same look, and names differ.
-    #[test]
-    fn a_name_gives_its_own_look_every_time() {
-        let look = shipped();
-        let (ada, again, bo) = (look.body_of("Ada"), look.body_of("Ada"), look.body_of("Bo"));
-        assert_eq!(ada.colours, again.colours);
-        let names = ["Ada", "Bo", "Cy", "Di", "Ed", "Flo", "Gus", "Hal"];
-        let shirts: std::collections::HashSet<[u8; 3]> = names.iter().map(|n| look.body_of(n).colours[SHIRT]).collect();
-        assert!(shirts.len() >= 3, "eight names wore only {} shirts", shirts.len());
-        assert!(bo.skin.markings.iter().any(|m| matches!(m, Marking::Hood { .. })), "no skin colour on the face");
+        let (_, wardrobe) = shipped();
+        let clips = Clips::of(&wardrobe);
+        let mut fight = Fighting::default();
+        let mut view = FightView { guard: true, ..Default::default() };
+        assert_eq!(run(&mut fight, &clips, "sword", false, &mut view, 30).stance, clips.guard_weapon.map(|c| (c, None)));
+        assert_eq!(run(&mut fight, &clips, "sword", true, &mut view, 30).stance, clips.guard.map(|c| (c, None)));
+        assert!(fight.guarding > 0.95);
+        view = FightView { swing: Some(SwingView { into: 0.0, windup: 0.5, shot: true }), struck: 0, guard: false };
+        let drawn = run(&mut fight, &clips, "bow", false, &mut view, 40);
+        assert!(drawn.stance.is_some_and(|(c, t)| Some(c) == clips.draw && t == Some(0.9)) && fight.drawing > 0.95, "drawing: {drawn:?}");
+        view = FightView { swing: None, struck: 1, guard: false };
+        let loosed = run(&mut fight, &clips, "bow", false, &mut view, 1);
+        assert!(loosed.blow.is_none() && loosed.stance.is_some_and(|(c, _)| Some(c) == clips.loose), "a shot loosed: {loosed:?}");
     }
 }

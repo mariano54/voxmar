@@ -11,6 +11,7 @@ thickness, floating, and the empty hand three cubes.
 | --- | --- |
 | A weapon or tool | its own model, in the hand; the left hand on a spear's shaft too, a bow in the left and the right on its string with an arrow |
 | A block | a small cube on the open palm |
+| A drink | its icon, tipped up at the mouth a swallow at a time as it is drunk (`drink`) |
 | Any other item | its icon given thickness, between finger and thumb; the icon's near-black ring takes a deep shade of what it borders, so nothing held has a black border (`unringed` in `items.wgsl`) |
 | Nothing | both bare hands: the right at rest, the left up as they fight |
 | A shield worn | on the left arm, unless what is held takes both hands |
@@ -77,6 +78,11 @@ Keys before it are shares of the wind-up, after it seconds.
 - **Blows follow one another.** A sword slashes to the left, and holds there, ready, until its
   next beat has passed; the next blow comes back from there; the one that spends the pips is a cleave from
   overhead. Left alone the hand goes back to rest and starts over.
+- **A blow is heard the way it goes.** A clip's `heard` (`left`, `right`, `overhead`) names its sound,
+  `swing.sword.left` (docs/sound.md); a flourish's is louder and lower.
+- **Its ribbon** (`render/trails.wgsl`) is a bright line along the far end's path with a breath of air
+  under it, a crescent that thins to nothing behind, in the colour of the metal that swings, a
+  flourish's gold.
 - **A blow drags.** Going through a creature it slows (`bite`) until the server answers, at most
   0.035 s; then the hit-stop holds it.
 - **A stroke at a block meets its tap** (`Target::next_tap`, three a second): the sound, the chips and the
@@ -103,9 +109,19 @@ shipped file to this).
 - `VOXMAR_HELD_PREVIEW=DIR cargo test -p voxmar_client held_sheets -- --ignored` (with
   `VOXMAR_HELD_ONLY=sword,bow`) writes contact sheets of every stance, blow and stroke without a
   GPU, through the same maths and models.
-- In the game: `--capture OUT --hold iron_sword --command "/give iron_sword" --press left --repeat
+- In the game, a whole fight: `--capture OUT --clip 4 --play "0.1 left, 0.63 left, 1.5 right 0.8, 2.6
+  dodge-left, 3 parry 5"` with `--face-creature` (README.md, "Client flags"; `parry` raises the guard
+  just before the nearest creature's blow). It keeps to the clock, and says at its end if it could not.
+- Or simply: `--capture OUT --hold iron_sword --command "/give iron_sword" --press left --repeat
   --clip 2.4`.
 - The gate's `held` step shoots the empty hand, a sword and a block in the open and a sword in a
   sealed box; the `weapon` and `strike` steps watch the first swing and the first punch in the hand
   on a fixed 1/60 s clock (`HeldClock`): nearest their blow within a frame of the wind-up, back to
   rest, answered by the server, and drawn with every model of the hands.
+
+## Where it is on screen
+
+At rest a hand holding something, with its sleeve, takes the lower right: from about 62% of the
+width and 50% of the height to the corner, at 16:10 (a blade reaches up to 30% of the height at
+about 65% of the width). A shield, a bow or the empty left hand takes the lower left as far as 22% of
+the width, below 70% of the height. The interface's lasting panels belong elsewhere.

@@ -283,7 +283,7 @@ impl Player {
     }
 
     pub fn view(&self) -> PlayerView {
-        PlayerView { id: self.id, name: Some(self.name.clone()), position: self.position, yaw: self.yaw, pitch: self.pitch, held: self.held(), fight: Default::default() }
+        PlayerView { id: self.id, name: Some(self.name.clone()), position: self.position, yaw: self.yaw, pitch: self.pitch, held: self.held(), worn: std::array::from_fn(|i| self.inventory.worn[i].map(|stack| stack.item)), fight: Default::default() }
     }
 
     pub fn aabb(&self) -> Aabb {
@@ -593,6 +593,7 @@ impl Server {
         let name = self.canonical_name(name, saved.is_some());
         // Back in play: they are saved with the players from now on.
         self.leavers.remove(&crate::player_key(&name));
+        self.count_leavers();
         // A new player gets the starting kit, but an address gets only so many in a while
         // (`survival.ron`), so fresh names do not farm it.
         let kit = saved.is_none() && self.players[&id].connection.peer().is_none_or(|address| self.grant_kit(address));

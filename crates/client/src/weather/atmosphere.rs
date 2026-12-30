@@ -18,7 +18,7 @@ use bevy::prelude::*;
 use crossbeam_channel::{Receiver, bounded};
 use voxmar_engine::weather::{AirTuning, pcg};
 use voxmar_protocol::TICKS_PER_DAY;
-use voxmar_worldgen::{DayTime, Motion, Overworld, ParticleDef, WeatherWhen, WorldContent};
+use voxmar_worldgen::{DayTime, Motion, Overworld, ParticleDef, WeatherWhen};
 
 use super::{ClientWeather, WeatherReady};
 use crate::ambience::Surroundings;
@@ -179,6 +179,16 @@ impl ClientAtmosphere {
     }
 }
 
+/// Does `work` off the main thread, on a thread of its own rather than a streaming worker's:
+/// the loading cover waits for the land's air, which behind a whole view of land queued to be
+/// made came up to a second and a half after the ground had.
+fn aside(work: impl FnOnce() + Send + 'static) {
+    if let Err(e) = std::thread::Builder::new().name("air".into()).spawn(work) {
+        // What waits for it sees its sender gone.
+        tracing::error!("cannot sample the air: {e}");
+    }
+}
+
 /// Builds the world's generator off the main thread once the server has said which world
 /// it is.
 fn prepare(mut air: ResMut<ClientAtmosphere>, launch: Res<Launch>) {
@@ -197,9 +207,10 @@ fn prepare(mut air: ResMut<ClientAtmosphere>, launch: Res<Launch>) {
     let (Some(seed), None) = (air.seed, &air.generator) else { return };
     let content = launch.content.clone();
     let (sender, receiver) = bounded(1);
-    rayon::spawn(move || match WorldContent::load(&content) {
-        Ok(world) => {
-            let _ = sender.send(Overworld::shared(seed, &content, &world));
+    // The server's own, where it runs in this game.
+    aside(move || match Overworld::shared_loading(seed, &content) {
+        Ok(generator) => {
+            let _ = sender.send(generator);
         }
         Err(e) => tracing::error!("cannot sample the air: {e}"),
     });
@@ -234,7 +245,7 @@ fn sample(time: Res<Time>, mut air: ResMut<ClientAtmosphere>, player: Res<LocalP
         let at = player.position.floor().as_ivec3();
         let generator = generator.clone();
         let (sender, receiver) = bounded(1);
-        rayon::spawn(move || {
+        aside(move || {
             let sampled = generator.atmosphere_at(at.x, at.z);
             let sets = generator.particle_sets();
             let _ = sender.send(Air {

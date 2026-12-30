@@ -123,10 +123,48 @@ fn play_reel(time: Res<Time>, mut layers: Query<(&ReelLayer, &mut ImageNode)>) {
 const NEAR: i32 = 2;
 const SETTLE: f32 = 0.4;
 
+/// When the cover went up and each thing it waits for first came, for the log: what a slow
+/// join was waiting on. By the clock on the wall, not the game's: that one counts a frame as
+/// a quarter of a second at most, and a join's longest frames are what there is to see.
+#[derive(Default)]
+struct Reached {
+    cover: Option<Entity>,
+    up: f32,
+    joined: Option<f32>,
+    ground: Option<f32>,
+    weather: Option<f32>,
+    frames: u32,
+    longest: f32,
+}
+
+impl Reached {
+    fn note(&mut self, cover: Entity, now: f32, frame: f32, joined: bool, ground: bool, weather: bool) {
+        if self.cover != Some(cover) {
+            *self = Self { cover: Some(cover), up: now, ..Self::default() };
+        } else {
+            self.frames += 1;
+            self.longest = self.longest.max(frame);
+        }
+        for (at, come) in [(&mut self.joined, joined), (&mut self.ground, ground), (&mut self.weather, weather)] {
+            if come {
+                at.get_or_insert(now);
+            }
+        }
+    }
+
+    fn told(&self, now: f32) -> String {
+        let after = |at: Option<f32>| at.map_or("never".to_owned(), |at| format!("{:.1} s", at - self.up));
+        let (joined, ground, weather) = (after(self.joined), after(self.ground), after(self.weather));
+        let (frames, longest) = (self.frames, self.longest * 1000.0);
+        format!("loading: in the world after {:.1} s (joined {joined}, ground {ground}, weather {weather}; {frames} frames, the longest {longest:.0} ms)", now - self.up)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn update(
     mut commands: Commands,
     time: Res<Time>,
+    real: Res<Time<Real>>,
     net: Res<Net>,
     player: Res<LocalPlayer>,
     world: Res<ClientWorld>,
@@ -138,6 +176,7 @@ fn update(
     hold: Option<Res<HoldCover>>,
     weather_ready: Res<crate::weather::WeatherReady>,
     mut ready_since: Local<Option<f32>>,
+    mut reached: Local<Reached>,
 ) {
     let Ok(cover) = cover.single() else { return };
     // Ready when the ground around the player is built (every column within NEAR of theirs)
@@ -149,10 +188,12 @@ fn update(
     let built = player.joined && near.into_iter().all(|column| world.voxels.contains(column)) && world.stats.chunk_entities > 0;
     let weather = weather_ready.0;
     let now = time.elapsed_secs();
+    reached.note(cover, real.elapsed_secs(), real.delta_secs(), player.joined, built, weather);
     if !(built && weather) {
         *ready_since = None;
     } else if hold.is_none() && now - *ready_since.get_or_insert(now) > SETTLE {
         commands.entity(cover).despawn();
+        info!("{}", reached.told(real.elapsed_secs()));
         return;
     }
     let (heading, message) = match (player.joined, net.is_remote(), built) {

@@ -18,8 +18,10 @@
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let texel = textureSampleLevel(skin, skin_sampler, in.uv, 0.0).rgb;
-    // The face's own normal (y grows downward on the screen, so this way round).
-    let normal = normalize(cross(dpdy(in.world_position.xyz), dpdx(in.world_position.xyz)));
+    // The face's own normal: the mesh is flat, each face with corners of its own. (Worked out
+    // from how the position changes over the screen it is too coarse a number a thousand
+    // blocks from the origin, and speckles.)
+    let normal = normalize(in.world_normal);
     let color = vec4<f32>(lit_body(atmosphere, body, texel, in.world_position.xyz, normal), 1.0);
     pbr_input.material.base_color = color;
     var out: FragmentOutput;

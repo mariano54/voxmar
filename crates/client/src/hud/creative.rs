@@ -286,7 +286,7 @@ pub(super) fn spawn(root: &mut ChildSpawnerCommands, font: &Handle<Font>) {
 
 /// How tall the window stands in creative mode, where it holds every item there is: past
 /// the inventory's, which else sets it.
-const TALL: f32 = 264.0 * PX;
+const TALL: f32 = 251.0 * PX;
 
 /// Reads every item's names once the game's content is there.
 fn index(launch: Res<Launch>, viewer: Res<super::recipes::RecipeViewer>, mut catalogue: ResMut<Catalogue>) {

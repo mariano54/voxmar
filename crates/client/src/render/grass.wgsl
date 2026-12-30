@@ -7,7 +7,7 @@
 // shadows, which at this size nobody misses.
 
 #import bevy_pbr::mesh_view_bindings::{view, globals}
-#import voxmar::lighting::{shade_normal, apply_fog, grass_patch}
+#import voxmar::lighting::{shade_normal, apply_fog, grass_patch, atmosphere, snow_on, SNOW}
 #import voxmar::wind::{sway, parting, wind_strength}
 
 @group(2) @binding(2) var<storage, read> chunk_origins: array<vec4<i32>>;
@@ -132,7 +132,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let texel = floor(in.blade.xy * TEXELS);
     let up = saturate((texel.y + 0.5) / (max(in.blade.z, 0.01) * TEXELS));
     let grain = fract(sin(dot(texel + vec2(in.blade.z * 97.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453);
-    let albedo = in.albedo * mix(0.42, 0.95, up) * mix(0.78, 1.14, grain);
+    var albedo = in.albedo * mix(0.42, 0.95, up) * mix(0.78, 1.14, grain);
+    // Darker wet, and under snow only the blades' tips stand out of it, themselves whitened.
+    albedo *= 1.0 - 0.25 * atmosphere.ground.x * smoothstep(0.7, 1.0, in.light.x);
+    if atmosphere.ground.z > 0.0 {
+        albedo = mix(albedo, SNOW * mix(0.8, 1.0, grain), snow_on(in.shadow_at, vec3(0.0, 1.0, 0.0)) * smoothstep(0.7, 1.0, in.light.x) * smoothstep(0.95, 0.35, up));
+    }
     let color = shade_normal(albedo, in.shadow_at, normalize(in.normal), 0.92, in.light.x, in.light.y, 1.0, true, true);
     return vec4(apply_fog(color, in.world_position), 1.0);
 }

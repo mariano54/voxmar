@@ -29,8 +29,8 @@ pub fn stage() -> Stage {
     let content = voxmar_server::load_content(&assets()).unwrap();
     let mut bank = ModelBank::default();
     let catalog = Catalog::load(&handling, &content.blocks, &mut bank, |name| std::fs::read(assets().join(MODELS).join(format!("{name}.glb"))).ok());
-    let look = PlayerLook::load(&content.files).unwrap();
-    let palette = bank.palette(handling.palette("hand", &own_colours(&look, "Player")));
+    let people = People::load(&content.files).unwrap();
+    let palette = bank.palette(handling.palette("hand", &own_colours(&people, "Player")));
     Stage { handling, bank, catalog, content, palette }
 }
 
@@ -385,4 +385,28 @@ fn light_follows_and_swings_and_whiffs_are_seen_once() {
     assert!(motion.swing_began(Some(1.0)) && !motion.swing_began(Some(1.0)) && !motion.swing_began(None) && motion.swing_began(Some(1.6)));
     assert!(motion.whiff_began(1) && !motion.whiff_began(1));
     assert_eq!((motion.dodge_began(Some(Vec3::NEG_X), Vec3::X), motion.dodge_began(Some(Vec3::NEG_X), Vec3::X)), (Some(-1.0), None));
+}
+
+/// Every blow that says how it is heard goes that way, by where its edge is just after it
+/// lands; and a weapon that swings both ways says so.
+#[test]
+fn a_blow_is_heard_going_the_way_it_goes() {
+    let handling = shipped();
+    for kind in handling.all_kinds() {
+        let moves = handling.moves_of(kind);
+        for (n, clip) in moves.attack.iter().chain([&moves.flourish]).enumerate() {
+            let Some(heard) = clip.heard.as_deref() else { continue };
+            let far = |t: f32| clip.keys.iter().find(|k| k.t >= t).map(|k| k.frame().point(Vec3::Y * 0.5)).unwrap();
+            let goes = far(0.01) - far(0.0);
+            let right = match heard {
+                "left" => goes.x < -0.05,
+                "right" => goes.x > 0.05,
+                "overhead" => goes.y < -0.05,
+                other => panic!("{}'s blow {} is heard as `{other}`", kind.tag, n + 1),
+            };
+            assert!(right, "{}'s blow {} is heard going {heard}, and goes {goes}", kind.tag, n + 1);
+        }
+    }
+    let sword = handling.all_kinds().find(|k| k.tag == "sword").unwrap();
+    assert_eq!(handling.moves_of(sword).attack.iter().map(|c| c.heard.as_deref()).collect::<Vec<_>>(), [Some("left"), Some("right")]);
 }

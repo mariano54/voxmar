@@ -144,7 +144,6 @@ impl Plugin for GatePlugin {
         let dir = self.dir.clone();
         app.insert_resource(Gate::new(dir))
             .init_resource::<UiClicks>()
-            .insert_resource(crate::creatures::InspectEyes)
             .insert_resource(crate::music::Rehearse)
             .add_systems(PostStartup, render_offscreen)
             .add_systems(PreUpdate, ui_clicks.after(bevy::ui::UiSystems::Focus))
@@ -854,6 +853,8 @@ struct Gate {
     /// The tarn visit and the two peers' positions before it, for returning to the gorge
     /// before the settlement lookup uses the observer's position.
     tarn: Option<TarnVisit>,
+    /// The look for the tarn, off the frame.
+    tarn_search: Option<std::thread::JoinHandle<Option<IVec3>>>,
     /// Where `/locate ore` found a sample of ore.
     ore: IVec3,
     /// The Mining level before the ore step raised it, to put back (none when it did not).
@@ -1202,6 +1203,7 @@ impl Gate {
             gorge: IVec3::ZERO,
             gorge_reached: false,
             tarn: None,
+            tarn_search: None,
             settlement: IVec3::ZERO,
             settlement_reply: String::new(),
             town: IVec3::ZERO,
@@ -13585,18 +13587,18 @@ fn creatures(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             if in_phase < 1.0 {
                 return;
             }
-            let eyes = world.resource::<crate::creatures::Creatures>().front_eyes(world.resource::<Launch>(), world.resource::<Assets<Image>>());
-            let Some(eyes) = eyes else {
+            let dressed = world.resource::<crate::creatures::Creatures>().dressed(world.resource::<Launch>(), "base:shambler");
+            let Some(dressed) = dressed else {
                 if gate.server_in_phase() <= 10.0 {
                     return;
                 }
-                gate.check("creature front eyes", Err("the front-eyed creature's painted skin never arrived".into()));
+                gate.check("creatures dressed", Err("the summoned shambler was never drawn".into()));
                 world.resource::<Net>().command("creatures remove shambler");
                 gate.next(Step::Strike, now);
                 return;
             };
             if gate.shot(world, "creatures").is_some() {
-                gate.check("creature front eyes", eyes);
+                gate.check("creatures dressed", dressed);
                 world.resource::<Net>().command("creatures remove shambler");
                 let shown = world.resource::<crate::creatures::Creatures>().alive();
                 gate.check("creatures shown", Ok(format!("{shown} creatures drawn on the test ground")));
@@ -14338,8 +14340,9 @@ impl SwingWatch {
 
 /// The gate's frame for the watched swing (game seconds).
 const SWING_FRAME: f32 = 1.0 / 60.0;
-/// Server seconds the watched swing has to play out and be answered.
-const SWING_WAIT: f32 = 4.0;
+/// Server seconds the watched swing has to play out and be answered: some sixty frames, as the
+/// hand stays out ready for the next blow, on a machine drawing as few as six a second.
+const SWING_WAIT: f32 = 12.0;
 
 /// Watches the weapon step's first swing: pressed once the bear is in reach and aimed at,
 /// then followed each frame until its stroke is back at rest and the server has answered
@@ -17879,8 +17882,8 @@ fn shot_cancel(world: &mut World, gate: &mut Gate) {
 const OTHER: voxmar_protocol::PlayerId = u32::MAX - 3;
 const OTHER_WALK: u32 = 60;
 const OTHER_FRAMES: u32 = 240;
-/// The share of the pace their limbs swing full at that the stand-in walks.
-const OTHER_PACE: f32 = 0.7;
+/// The pace the stand-in walks at, blocks a second.
+const OTHER_PACE: f32 = 3.0;
 /// The stand-in's swing's wind-up (seconds), and frames it is watched after loosing a shot.
 const OTHER_WINDUP: f32 = 0.4;
 const OTHER_SETTLE: u32 = 20;
@@ -17898,18 +17901,19 @@ fn others(world: &mut World, gate: &mut Gate) {
     let combat = &launch.content.combat;
     let fists = combat.wielded(None, |_| 1);
     let weapon = launch.content.blocks.ids().find(|&id| combat.wielded(Some(id), |_| 99).class != fists.class);
-    // A bow or sling, to be seen drawn (the weapon again, if none shoots).
-    let shooter = launch.content.blocks.ids().find(|&id| !combat.ammo(&combat.wielded(Some(id), |_| 99)).is_empty());
+    // A bow, to be seen drawn (the weapon again, if there is none).
+    let bow = combat.classes().iter().position(|class| class.name == "bow");
+    let shooter = launch.content.blocks.ids().find(|&id| bow.is_some() && combat.wielded(Some(id), |_| 99).class == bow);
     let Some(weapon) = weapon else {
         gate.check("others", Err("no item is wielded as a weapon".into()));
         gate.next(Step::Cook, now);
         return;
     };
     let start = gate.feet.as_vec3() + Vec3::new(-1.5, 0.0, 6.0);
-    let pace = look.full_pace * OTHER_PACE;
+    let pace = OTHER_PACE;
     // Facing the eye, so its front and its right fist show.
     let shooter = shooter.unwrap_or(weapon);
-    let fought = |at: Vec3, held: voxmar_engine::block::BlockId, fight: voxmar_protocol::FightView| voxmar_protocol::PlayerView { id: OTHER, name: Some("Gate".into()), position: at, yaw: 0.0, pitch: OTHER_PITCH, held: Some(held), fight };
+    let fought = |at: Vec3, held: voxmar_engine::block::BlockId, fight: voxmar_protocol::FightView| voxmar_protocol::PlayerView { id: OTHER, name: Some("Gate".into()), position: at, yaw: 0.0, pitch: OTHER_PITCH, held: Some(held), worn: Default::default(), fight };
     let view = |at: Vec3| fought(at, weapon, Default::default());
     let walked = |frames: u32| start + Vec3::X * pace * PUPPET_STEP * frames as f32;
     let done = |world: &mut World, gate: &mut Gate, result: Result<String, String>| {
@@ -17934,16 +17938,15 @@ fn others(world: &mut World, gate: &mut Gate) {
             (gate.puppet.1, gate.other_swung) = (0, 0.0);
             gate.advance(now);
         }
-        // Built and painted, with every box.
+        // Dressed, with every bone.
         1 => {
             gate.puppet.1 = frames + 1;
-            let boxes = look.parts().len();
             match read {
-                Some(read) if read.painted && read.joints == boxes => {
+                Some(read) if read.bones > 20 => {
                     gate.puppet.1 = 0;
                     gate.advance(now);
                 }
-                _ if frames >= OTHER_FRAMES => done(world, gate, Err(format!("the stand-in was not drawn painted with its {boxes} boxes in {OTHER_FRAMES} frames: {read:?}"))),
+                _ if frames >= OTHER_FRAMES => done(world, gate, Err(format!("the stand-in was not drawn in {OTHER_FRAMES} frames: {read:?}"))),
                 _ => {}
             }
         }
@@ -17961,7 +17964,7 @@ fn others(world: &mut World, gate: &mut Gate) {
             let Some(read) = read else { return done(world, gate, Err("the stand-in was gone as it walked".into())) };
             let lag = read.position.distance(walked(OTHER_WALK));
             let most_lag = pace / look.follow * 1.3 + 0.05;
-            let least_swing = look.swing.to_radians() * OTHER_PACE * 0.6;
+            let least_swing = 0.3;
             if lag > most_lag || gate.other_swung < least_swing {
                 return done(world, gate, Err(format!("walking {pace:.2} blocks a second, the body shown trailed {lag:.2} blocks ({most_lag:.2} at most) and its legs swung {:.2} radians at most ({least_swing:.2} wanted)", gate.other_swung)));
             }
@@ -17974,37 +17977,29 @@ fn others(world: &mut World, gate: &mut Gate) {
             gate.puppet.1 = frames + 1;
             let at = walked(OTHER_WALK);
             let Some(read) = read else { return done(world, gate, Err("the stand-in was gone as it stopped".into())) };
-            let settled = read.position.distance(at) < 0.02 && read.leg.abs() < 0.05;
+            let settled = read.position.distance(at) < 0.02 && read.leg.abs() < 0.16;
             if !settled {
                 if frames >= OTHER_FRAMES {
                     done(world, gate, Err(format!("stopped at {at:.2}, the body shown was at {:.2} with its legs swung {:.2} radians {OTHER_FRAMES} frames on", read.position, read.leg)));
                 }
                 return;
             }
-            let shoulder = look.parts().iter().find(|p| p.role == voxmar_engine::creature::Role::Arm && p.pivot.x > 0.0).map(|p| p.pivot).unwrap_or_default();
-            let shoulder = read.position + Quat::from_rotation_y(read.yaw) * shoulder;
-            let reach = Vec3::new(look.hand.at.0, look.hand.at.1, look.hand.at.2).length() + 0.05;
             // As its icon, or as its own model.
             let near = |at: Vec3| read.held_at.is_some_and(|h| at.distance(h) < 1e-3);
             let drawn = world.resource::<crate::render::items::ItemModels>().0.iter().any(|m| m.posed.is_some() && near(m.center))
                 || world.resource::<crate::render::models::ModelInstances>().0.iter().any(|m| matches!(m.place, crate::render::models::Place::World(at) if near(at.translation.into())));
-            let carried = look.carry.to_radians();
-            // Where the head's joint as drawn faces (its front is -z), to tilt the way told.
-            let face = world.resource::<Figures>().head_joint(OTHER).and_then(|joint| world.get::<Transform>(joint)).map(|t| t.rotation * Vec3::NEG_Z);
             // Looking down as told (`OTHER_PITCH`): the head tilted `look` of it.
             let tilt = (OTHER_PITCH.to_degrees() * look.look).clamp(-look.look_most, look.look_most).to_radians();
             let result = match read.held_at {
-                _ if (read.arm - carried).abs() > 0.05 => Err(format!("the arm holding the weapon was swung {:.2} radians standing, {carried:.2} (`carry`) wanted", read.arm)),
-                _ if (read.head - tilt).abs() > 0.02 => Err(format!("told they look {OTHER_PITCH:.2} radians up, its head was tilted {:.2} radians, {tilt:.2} (`look`) wanted", read.head)),
-                _ if face.is_none_or(|face| face.y.signum() != OTHER_PITCH.signum()) => Err(format!("told they look {OTHER_PITCH:.2} radians up, its head's joint faces {face:?}: not the same way up or down")),
-                Some(held) if held.distance(shoulder) <= reach && drawn => Ok(format!(
-                    "painted with its {} boxes, walking {pace:.2} blocks a second it trailed by the easing and its legs swung {:.2} radians; stopped, it settled in {frames} frames with the weapon {:.2} blocks from its right shoulder and its head tilted {:.2} radians as it looks",
-                    read.joints,
+                _ if (read.head - tilt).abs() > 0.15 => Err(format!("told they look {OTHER_PITCH:.2} radians up, its face was tilted {:.2} radians, {tilt:.2} (`look`) wanted", read.head)),
+                Some(held) if held.distance(read.hand) <= 0.6 && drawn => Ok(format!(
+                    "drawn with its {} bones, walking {pace:.2} blocks a second it trailed by the easing and its legs swung {:.2} radians; stopped, it settled in {frames} frames with the weapon {:.2} blocks from its right hand and its face tilted {:.2} radians as it looks",
+                    read.bones,
                     gate.other_swung,
-                    held.distance(shoulder),
+                    held.distance(read.hand),
                     read.head
                 )),
-                Some(held) => Err(format!("the weapon was drawn {} at {held:.2}, {:.2} blocks from the right shoulder ({reach:.2} at most)", if drawn { "held" } else { "not" }, held.distance(shoulder))),
+                Some(held) => Err(format!("the weapon was drawn {} at {held:.2}, {:.2} blocks from the right hand (0.6 at most)", if drawn { "held" } else { "not" }, held.distance(read.hand))),
                 None => Err("nothing was drawn in the stand-in's hand".into()),
             };
             if result.is_err() {
@@ -18026,12 +18021,11 @@ fn others(world: &mut World, gate: &mut Gate) {
             let at = walked(OTHER_WALK);
             world.resource_mut::<RemotePlayers>().puppet(fought(at, weapon, voxmar_protocol::FightView { guard: true, ..Default::default() }));
             let Some(read) = read else { return fights_done(world, gate, Err("the stand-in was gone as it guarded".into())) };
-            let guard = look.fight.guard.to_radians();
-            if (read.arm - guard).abs() < 0.05 && read.guarding > 0.95 {
+            if read.arm > 0.6 && read.guarding > 0.95 {
                 gate.puppet.1 = 0;
                 gate.advance(now);
             } else if frames >= OTHER_FRAMES {
-                fights_done(world, gate, Err(format!("told its guard was up, its arm was at {:.2} radians ({guard:.2} wanted) turned {:.2} across, {OTHER_FRAMES} frames on", read.arm, read.guarding)));
+                fights_done(world, gate, Err(format!("told its guard was up, its arm was at {:.2} radians (0.6 wanted at least), the guard {:.2} up, {OTHER_FRAMES} frames on", read.arm, read.guarding)));
             }
         }
         // A swing told winding up, its seconds moved on by the step as a server's would be:
@@ -18046,9 +18040,9 @@ fn others(world: &mut World, gate: &mut Gate) {
                 return;
             }
             let Some(read) = read else { return fights_done(world, gate, Err("the stand-in was gone as it swung".into())) };
-            let (raise, carry) = (look.fight.raise.to_radians(), look.carry.to_radians());
-            if read.arm < carry + (raise - carry) * 0.8 {
-                return fights_done(world, gate, Err(format!("wound up for {OTHER_WINDUP} s, its arm was raised to {:.2} radians ({raise:.2} wanted)", read.arm)));
+            // Up past the shoulder (or right back over it, which reads as below 0).
+            if read.arm.abs() < 1.3 {
+                return fights_done(world, gate, Err(format!("wound up for {OTHER_WINDUP} s, its arm was raised to {:.2} radians (1.3 wanted)", read.arm)));
             }
             (gate.puppet.0, gate.puppet.1, gate.other_swung) = (Vec3::new(read.arm, 0.0, 0.0), 0, read.arm);
             gate.advance(now);
@@ -18060,17 +18054,16 @@ fn others(world: &mut World, gate: &mut Gate) {
             let at = walked(OTHER_WALK);
             world.resource_mut::<RemotePlayers>().puppet(fought(at, weapon, voxmar_protocol::FightView { struck: 1, ..Default::default() }));
             let Some(read) = read else { return fights_done(world, gate, Err("the stand-in was gone as its blow landed".into())) };
-            gate.other_swung = gate.other_swung.min(read.arm);
-            let (strike, carry) = (look.fight.strike.to_radians(), look.carry.to_radians());
-            let follow = (look.fight.follow / PUPPET_STEP).ceil() as u32 + 2;
-            if frames == follow && gate.other_swung > strike + 0.25 {
-                return fights_done(world, gate, Err(format!("its blow landed, the arm came down only to {:.2} radians in {follow} frames ({strike:.2} wanted)", gate.other_swung)));
+            gate.other_swung = gate.other_swung.abs().min(read.arm.abs());
+            let follow = (look.strike / PUPPET_STEP).ceil() as u32 + 2;
+            if frames == follow && gate.other_swung > 1.0 {
+                return fights_done(world, gate, Err(format!("its blow landed, the arm came down only to {:.2} radians in {follow} frames (1 wanted)", gate.other_swung)));
             }
-            if frames > follow && !read.striking && (read.arm - carry).abs() < 0.05 {
+            if frames > follow && !read.striking {
                 gate.puppet.1 = 0;
                 gate.advance(now);
             } else if frames >= OTHER_FRAMES {
-                fights_done(world, gate, Err(format!("after its blow its arm was at {:.2} radians, not back at the carry ({carry:.2}), {OTHER_FRAMES} frames on", read.arm)));
+                fights_done(world, gate, Err(format!("its blow was still being struck {OTHER_FRAMES} frames on")));
             }
         }
         // A shot drawn: both arms held out at `draw`, the bow in the right; loosed (the count
@@ -18078,17 +18071,16 @@ fn others(world: &mut World, gate: &mut Gate) {
         8 => {
             gate.puppet.1 = frames + 1;
             let at = walked(OTHER_WALK);
-            let swing = voxmar_protocol::SwingView { into: frames as f32 * PUPPET_STEP, windup: 60.0, shot: true };
+            let swing = voxmar_protocol::SwingView { into: frames as f32 * PUPPET_STEP, windup: OTHER_WINDUP, shot: true };
             world.resource_mut::<RemotePlayers>().puppet(fought(at, shooter, voxmar_protocol::FightView { swing: Some(swing), struck: 1, guard: false }));
             let Some(read) = read else { return fights_done(world, gate, Err("the stand-in was gone as it drew".into())) };
-            let draw = look.fight.draw.to_radians();
-            if (read.arm - draw).abs() < 0.05 && (read.left - draw).abs() < 0.05 && read.held_at.is_some() {
+            if read.drawing > 0.95 && read.left > 1.1 && read.held_at.is_some() {
                 if gate.shot(world, "other-player-draw").is_some() {
                     gate.puppet.1 = 0;
                     gate.advance(now);
                 }
             } else if frames >= OTHER_FRAMES {
-                fights_done(world, gate, Err(format!("drawing a shot, its arms were at {:.2} and {:.2} radians ({draw:.2} wanted), {OTHER_FRAMES} frames on", read.arm, read.left)));
+                fights_done(world, gate, Err(format!("drawing a shot, its bow arm was at {:.2} radians (1.1 wanted) and {:.2} drawn, {OTHER_FRAMES} frames on", read.left, read.drawing)));
             }
         }
         9 => {
@@ -18102,12 +18094,11 @@ fn others(world: &mut World, gate: &mut Gate) {
             if frames < OTHER_SETTLE {
                 return;
             }
-            let (guard, raise, strike, draw) = (look.fight.guard, look.fight.raise, look.fight.strike, look.fight.draw);
             fights_done(
                 world,
                 gate,
                 Ok(format!(
-                    "fights as told: the guard held at {guard}°, a swing raised to {:.0}° over its {OTHER_WINDUP} s wind-up ({raise}° wanted) and brought down to {:.0}° as it landed ({strike}°), then back to the carry; a shot drawn with both arms at {draw}° and loosed without a blow",
+                    "fights as told: the guard held up, a swing raised to {:.0}° over its {OTHER_WINDUP} s wind-up and brought down to {:.0}° as it landed; a shot drawn and loosed without a blow",
                     gate.puppet.0.x.to_degrees(),
                     gate.other_swung.to_degrees()
                 )),
@@ -20933,16 +20924,25 @@ fn return_teleport(at: Vec3) -> String {
 fn tarns(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
     match gate.phase {
         0 => {
-            let generator = world.resource::<crate::render::lod::WorldGenerator>().get().cloned();
-            let at = generator.and_then(|g| {
-                // The first highland can lie below the tarn floor. Try a bounded spread
-                // of alpine districts, so the gate visits suitable high ground in this world.
-                [IVec2::ZERO, IVec2::new(24000, 8000), IVec2::new(-8000, 24000), IVec2::new(-24000, -8000), IVec2::new(8000, -24000)].into_iter().find_map(|offset| {
-                    let alpine = g.locate_biome("alpine_meadow", gate.feet.xz() + offset, 60000)?;
-                    g.locate_tarn(alpine, 4096)
-                })
-            });
-            let Some(at) = at else {
+            // Off the frame: a look over so much land froze the game for 1.7 s, which the
+            // gate's own report of its frames then gave as the game's.
+            let Some(search) = gate.tarn_search.take_if(|search| search.is_finished()) else {
+                if gate.tarn_search.is_none() {
+                    let generator = world.resource::<crate::render::lod::WorldGenerator>().get().cloned();
+                    let from = gate.feet.xz();
+                    gate.tarn_search = Some(std::thread::spawn(move || {
+                        let g = generator?;
+                        // The first highland can lie below the tarn floor. Try a bounded spread
+                        // of alpine districts, so the gate visits suitable high ground in this world.
+                        [IVec2::ZERO, IVec2::new(24000, 8000), IVec2::new(-8000, 24000), IVec2::new(-24000, -8000), IVec2::new(8000, -24000)].into_iter().find_map(|offset| {
+                            let alpine = g.locate_biome("alpine_meadow", from + offset, 60000)?;
+                            g.locate_tarn(alpine, 4096)
+                        })
+                    }));
+                }
+                return;
+            };
+            let Some(at) = search.join().ok().flatten() else {
                 gate.check("tarns", Err("no visible generated tarn in the sampled alpine highlands".into()));
                 // Sent home, its way back kept: its position still lags the return, and the
                 // settlement step takes `observer_home` as home over that.

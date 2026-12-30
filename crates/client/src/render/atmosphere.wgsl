@@ -88,6 +88,8 @@ struct Atmosphere {
     // The colours of the light of the lamps around (render/lamps.rs). xyz: the corner of the
     // box they are kept for, w: its cells' side in blocks, 0 with none to colour.
     lamps: vec4<f32>,
+    // Lightning lighting the land: xyz the way to it, w how brightly, 0..1.
+    strike: vec4<f32>,
 };
 
 // At full dusk or dawn, how much more red, green and blue the side of the sky towards the
@@ -118,6 +120,77 @@ fn dusk_glow(a: Atmosphere, direction: vec3<f32>) -> vec3<f32> {
     return a.afterglow.rgb * ember + vec3(0.95, 0.4, 0.52) * strength * rose;
 }
 
+const BLOCK_LIGHT_COLOR = vec3(1.0, 0.74, 0.44);
+const BLOCK_LIGHT_FAR = vec3(1.0, 0.5, 0.2);
+
+// The hue of block light by its level: a flame's gold by it, deepening through orange to a dull
+// ember at the edge of the dark (render/mod.rs `SceneLight` is the same).
+fn flame_hue(level: f32) -> vec3<f32> {
+    return mix(BLOCK_LIGHT_FAR, BLOCK_LIGHT_COLOR, smoothstep(0.2, 0.95, level));
+}
+
+// Lightning's light on a face turned `normal`, in the open: hard and blue-white from the bolt's
+// side, so for an instant every trunk and wall stands out from its own dark.
+fn strike_light(strike: vec4<f32>, normal: vec3<f32>, foliage: bool, sky: f32) -> vec3<f32> {
+    let facing = dot(normal, strike.xyz);
+    return STRIKE_LIGHT * strike.w * select(max(facing, 0.0), 0.7, foliage) * smoothstep(0.3, 0.9, sky);
+}
+
+const STRIKE_LIGHT: vec3<f32> = vec3<f32>(2.1, 2.4, 3.1);
+
+// The light no place goes below.
+const LEAST_LIGHT: vec3<f32> = vec3<f32>(0.010, 0.010, 0.014);
+
+// The light a face has besides the day's and the lamps': lightning's, and, under the ground,
+// where no sky reaches, the little by which the eye makes out what is near: tops from walls, a
+// pillar from the wall behind it, fading into the dark within a couple of dozen blocks. One
+// branch for both, which a day's every pixel passes by (it is 0.05 ms of a frame at 1080p).
+fn dim_light(strike: vec4<f32>, eye: vec3<f32>, world: vec3<f32>, normal: vec3<f32>, foliage: bool, sky: f32) -> vec3<f32> {
+    if sky > CAVE_SKY && strike.w <= 0.0 {
+        return vec3(0.0);
+    }
+    var light = vec3(0.0);
+    if sky < CAVE_SKY {
+        let turned = 0.62 + 0.38 * normal.y + 0.16 * abs(normal.x);
+        light = CAVE_LIGHT * turned * exp(-distance(world, eye) / 26.0) * (1.0 - sky / CAVE_SKY);
+    }
+    if strike.w > 0.0 {
+        light += strike_light(strike, normal, foliage, sky);
+    }
+    return light;
+}
+
+const CAVE_SKY: f32 = 0.3;
+const CAVE_LIGHT = vec3(0.072, 0.08, 0.108);
+
+// How brightly block light of `level` (0..1) lies on a face with `normal`, from a lamp
+// `to_lamp` away (blocks) that gives `lamp_level` (0..1; 0 where none is known): the light the
+// engine spread, on faces by their turn to the flame, and close by the bright pool of the flame
+// itself. Where the level is much less than the way straight to the lamp would leave, the light
+// came round corners, and where the lamps about are on several sides their mean stands nearer
+// than any of them: there it falls evenly. `soft` is for leaves, blades and the like, that
+// take light from every side.
+fn lamp_shade(level: f32, to_lamp: vec3<f32>, lamp_level: f32, normal: vec3<f32>, soft: bool) -> f32 {
+    let spread = level / (2.5 - 1.5 * level) * mix(0.5, 1.25, level) * 1.4;
+    if lamp_level <= 0.0 || level <= 0.0 {
+        return spread * 0.8;
+    }
+    let away = max(length(to_lamp), 0.05);
+    // Blocks the light has come, a level a block, and as many as it would straight.
+    let come = max((lamp_level - level) * 15.0, 0.0);
+    let straight = abs(to_lamp.x) + abs(to_lamp.y) + abs(to_lamp.z);
+    let sure = smoothstep(0.35, 0.8, (straight + 1.0) / (come + 1.0));
+    let cosine = dot(normal, to_lamp) / away;
+    let turned = select(0.3 + select(0.12, 1.05, cosine > 0.0) * cosine, 0.85, soft);
+    let near = max(away, 0.55 * come);
+    let pool = LAMP_POOL * select(saturate(cosine * 1.1 + 0.12), 0.6, soft) / (1.0 + 0.8 * near * near);
+    // Gone with the light itself, or the dark past its last block began at a line.
+    return spread * mix(0.8, turned, sure) + pool * sure * smoothstep(0.4, 0.9, lamp_level) * smoothstep(0.0, 0.3, level);
+}
+
+// How much brighter than the spread light the pool right by a flame is.
+const LAMP_POOL: f32 = 1.5;
+
 // Mean density between heights `y0` and `y0 + dy` of air that is densest below `base`
 // and thins by e every `height` above it.
 fn layer_mean(y0: f32, dy: f32, base: f32, height: f32) -> f32 {
@@ -140,7 +213,10 @@ fn weather_fog_depth(a: Atmosphere, y0: f32, dy: f32, distance: f32) -> f32 {
     if a.fog.w <= 0.0 {
         return 0.0;
     }
-    return a.fog.w * distance * layer_mean(y0, dy, a.fog_shape.x, a.fog_shape.y);
+    let depth = a.fog.w * distance * layer_mean(y0, dy, a.fog_shape.x, a.fog_shape.y);
+    // Falling rain hides what is far as fog does, but what is near stands clear and dark in it:
+    // it was one grey wash over trees twenty blocks off.
+    return mix(depth, depth * depth / (depth + 0.5), saturate(a.cloud_shape.w * 1.5));
 }
 
 fn weather_fog_density(a: Atmosphere, y: f32) -> f32 {
@@ -271,10 +347,12 @@ fn air_along_dir(a: Atmosphere, eye: vec3<f32>, offset: vec3<f32>, distance: f32
             sunlit = exp(-(near.x + near.y + near.z)) - through;
         }
     }
-    let glow = a.glow.rgb * sun_glow(dot(direction, to_sun));
     var out: Aerial;
     out.transmittance = vec3(through);
-    out.light = sky_lit * (1.0 - through) + glow * sunlit;
+    out.light = sky_lit * (1.0 - through);
+    if sunlit > 0.0 {
+        out.light += a.glow.rgb * sun_glow(dot(direction, to_sun)) * sunlit;
+    }
     return out;
 }
 
@@ -372,7 +450,8 @@ fn cloud_lift(a: Atmosphere, offset: vec2<f32>) -> f32 {
 // The most the low cloud's layer is raised or sunk anywhere, in blocks: its clouds lie
 // between its base less this and its top plus this.
 fn cloud_lift_range(a: Atmosphere) -> f32 {
-    return LIFT_SHARE * (a.cloud_shape.y - a.cloud_shape.x);
+    // A raining sky hangs at one height, or its lowest clouds would lie on the hills.
+    return min(LIFT_SHARE * (a.cloud_shape.y - a.cloud_shape.x), mix(110.0, 22.0, saturate(a.cloud_shape.w * 3.0)));
 }
 
 // Height through the low cloud's layer (0 at its base, 1 at its top) of `p`, where the

@@ -788,7 +788,7 @@ impl Server {
         let Some(trip) = person.trip.as_mut() else { return false };
         trip.path = vec![at.floor().as_ivec3()];
         trip.step = 0;
-        trip.pose = Pose::Idle;
+        trip.pose = Pose::Talking;
         trip.face = Some(eyes + Vec3::new(0.0, 1.6, 0.0));
         if new {
             person.greeting = Some((player, tick + ticks(react.greet_for)));
@@ -1154,7 +1154,7 @@ impl Server {
             let trip = person.trip.as_mut().expect("idle");
             trip.path = vec![stand.floor().as_ivec3()];
             trip.step = 0;
-            trip.pose = Pose::Idle;
+            trip.pose = Pose::Talking;
             trip.face = Some(face);
         }
         self.bark(id, Bark::Content);
@@ -1316,6 +1316,7 @@ impl Server {
             }
             Place::Work => match resident.work {
                 Some(w) => {
+                    trip.pose = Pose::Working;
                     let b = &buildings[w];
                     if matches!(b.kind, BuildingKind::House | BuildingKind::Trader | BuildingKind::Inn) {
                         stay(trip, 3);
@@ -1648,6 +1649,28 @@ impl Eq for Node {}
 impl PartialOrd for Node {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
+    }
+}
+
+#[cfg(test)]
+impl Villagers {
+    /// What does not add up in who is whose, just after a look at the towns (`scan_towns`):
+    /// a body two people share, one nobody has that is still listed, or a person whose body
+    /// is not listed as theirs.
+    pub(crate) fn muddled(&self) -> Option<String> {
+        let mut bodies = BTreeMap::new();
+        for (&town, t) in &self.towns {
+            for (i, person) in t.people.iter().enumerate() {
+                let Some(c) = person.creature else { continue };
+                if let Some(other) = bodies.insert(c, (town, i)) {
+                    return Some(format!("{other:?} and {:?} are both creature {c}", (town, i)));
+                }
+                if self.by_creature.get(&c) != Some(&(town, i)) {
+                    return Some(format!("{:?} is creature {c}, listed as {:?}'s", (town, i), self.by_creature.get(&c)));
+                }
+            }
+        }
+        self.by_creature.iter().find(|(c, _)| !bodies.contains_key(c)).map(|(c, who)| format!("creature {c} is listed as {who:?}'s, who has another"))
     }
 }
 

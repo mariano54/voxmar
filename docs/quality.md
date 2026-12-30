@@ -144,7 +144,7 @@ changes don't move it, and checks:
 | menu, inventory | Esc, Esc, E, E | each opens, is drawn and closes, giving the mouse back |
 | music | Esc, clicks the audio tab, clicks the first category of music's switch, then clicks it again, Esc; then M, M (the gate's music is picked and started though silent, `music::Rehearse`) | the audio page shows one switch for each category in `music.ron` the player can hear (Voxmar's own; Minecraft's too with Minecraft assets on), all on; the first click turns that category off in the settings and its switch reads Off, the second turns it back on; after M turns music back on a track starts and the top right reads "Now playing: <title> (<category>)", with one of the switches' names, and the line fades away by itself |
 | overlay | F3, then F3 again | the debug overlay opens and closes, and PostUpdate (UI layout among it) takes no longer with it open than closed: within 0.5 ms in the median |
-| creatures | summons a lumen snail, mouflon, a rabbit, a shambler and a goldfinch on a walled pad, and releases a cabbage white butterfly over it | they reach the client and draw (shot `creatures`), the shambler's front eyes painted; the goldfinch, a small bird, reaches the client like any creature; the butterfly, the client's own, is drawn as two wing quads; the voices load and the creature pointed at shows its level |
+| creatures | summons a lumen snail, mouflon, a rabbit, a shambler and a goldfinch on a walled pad, and releases a cabbage white butterfly over it | they reach the client and draw (shot `creatures`), the shambler as a person (its own body on the people's skeleton); the goldfinch, a small bird, reaches the client like any creature; the butterfly, the client's own, is drawn as two wing quads; the voices load and the creature pointed at shows its level |
 | look | on the creatures' pad, looks at a plank block beside them, then at a lumen snail seven blocks off, then at the snail with a stone wall put between | the top-left label names the planks as the language does (shot `look-block`); names the snail with its level from further than a blow or a tending reaches (shot `look-creature`); with the wall between, it no longer names the snail, and names the wall |
 | weather | `/weather storm`, `/weather snow`, `/weather clear` | each arrives and changes the view (rain, snow, their particles), and out in it the player gets a weather effect (soaked, snowblown…); from joining to here, no weather fraction shown changed in a frame by more than easing allows (`weather::Easing::fastest`: a full swing over six seconds at the quickest, after a command) |
 | depths | `/weather fog` over the test ground, then down a shaft eleven deep and open to the sky; then, in a sealed room deep in stone, mines its wall just until its cracks show (letting go at once, or after 3 s without them), sets a glowstone beside it and mines the same block again | the air has ground fog or the weather's fog on the open ground, and neither at the foot of the shaft (its sky light is full, so only the share of sky in view tells it from open land); the cracks in the dark room are lit by nothing (sky 0, block 0) and their light edges are gone, with the glowstone beside them the face has block light 10 or more and the edges show in full; shots `mist-open`, `mist-shaft`, `crack-dark`, `crack-lit` to look at |
@@ -257,15 +257,21 @@ How the tests are kept cheap:
 - The generator's own cost (a column 13 to 18 ms, `site()` 0.15 to 0.5 ms, a village a
   second of planning) is most of what is left in the worldgen suite: that is where to win more.
 
-## Random play: `crates/server/src/fuzz.rs`
+## Random play: `crates/server/src/fuzz.rs`, `together.rs`
 
-Tests of what a client may do in an order nobody thought of, in a fraction of a second each:
+Tests of what a client may do in an order nobody thought of, in seconds each:
 items moved about by two players at the same chests (none made, none lost), every action and
 command at every block, creature and slot (no panic, sound inventories), a player moved as
 their client moves them over every block there is (not put back), and a world after such play
-saved, opened and saved again (the same files). Their seeds are fixed, so a failure names a
+saved, opened and saved again (the same files); items on chutes and in hoppers with the
+players at them; a village through days of blows, trades, wandering parties and jumps of the
+clock (everybody one body, nobody left behind or walled in); and animals bred and grown up in
+small pens (all still in them). In `together.rs` two people play for five minutes at a time,
+one on a bad connection and either leaving in the middle of things: they fell the same trees,
+fight the same creatures, trade through the same chests and board up doors, and each one's
+world, made only of what the server sent them, must be the server's. Their seeds are fixed, so a failure names a
 seed and a step that fail every time. `VOXMAR_FUZZ=100 cargo test --profile iter -p
-voxmar_server --lib fuzz` plays a hundred times as long: run it after changing actions,
+voxmar_server --lib -- fuzz:: together::` plays a hundred times as long: run it after changing actions,
 inventories, movement, creature brains or saves. The first run (29 December) found a server
 crash in creature brains, one in `/tp`, and honest jumps pulled back.
 

@@ -93,7 +93,7 @@ pub struct QuestView {
 struct Recentre(bool);
 
 /// Where the pointer was in the well when the web was zoomed, and the point of the web
-/// there in steps between quests (across from the lanes' headers): drawn again at the
+/// there in steps between quests: drawn again at the
 /// next zoom, the canvas moves so that point stays under the pointer.
 #[derive(Resource, Default)]
 struct ZoomAt(Option<(Vec2, Vec2)>);
@@ -635,9 +635,9 @@ pub(crate) struct Canvas {
 
 impl Canvas {
     /// The point `at` on the canvas (in the interface's pixels from its corner) in steps
-    /// between quests, across from the lanes' headers.
+    /// between quests.
     pub(crate) fn grid(&self, at: Vec2) -> Vec2 {
-        Vec2::new((at.x - HEADER) / self.step.x, at.y / self.step.y)
+        at / self.step
     }
 }
 /// A line from one quest to the next, between their centres on the canvas, drawn only as
@@ -656,7 +656,13 @@ pub(crate) struct QuestNode(pub(crate) String);
 pub(crate) struct LaneHead {
     pub(crate) head: Option<String>,
     pub(crate) at: Vec2,
+    /// How far down the canvas its lane begins.
+    top: f32,
 }
+/// The lanes' headers, a column of their own beside the web: it moves up and down with the
+/// canvas (`fit_lines`) and never across, so no header stands over a quest.
+#[derive(Component)]
+struct LaneHeads;
 #[derive(Component)]
 struct Detail;
 /// The picked quest's card, over the web's right side.
@@ -734,8 +740,8 @@ const CAPSTONE: f32 = 3.0 * PX;
 pub(crate) struct CapstoneMark;
 /// Pinch a trackpad this much for one step of zoom.
 const PINCH_STEP: f32 = 0.15;
-/// The width of a lane's header, at the left of the canvas, which stays as it is dragged:
-/// room for the longest path name (First Steps) on one line, its count under it.
+/// The width of the lanes' headers' column, left of the web: room for the longest path
+/// name (First Steps) on one line, its count under it.
 const HEADER: f32 = 88.0 * PX;
 /// The card's close button, a square.
 const CLOSE: f32 = 11.0 * PX;
@@ -781,8 +787,10 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, style: Res<InterfaceStyle>) 
                     let ground = Node { position_type: PositionType::Absolute, left: Val::ZERO, top: Val::ZERO, right: Val::ZERO, bottom: Val::ZERO, ..default() };
                     stage.spawn((ground, Ground));
                     // Beside the card while it shows (`show_card`), so no quest stands under it.
-                    let web = Node { position_type: PositionType::Absolute, left: Val::ZERO, top: Val::ZERO, right: Val::ZERO, bottom: Val::ZERO, ..web };
+                    let web = Node { position_type: PositionType::Absolute, left: Val::Px(HEADER), top: Val::ZERO, right: Val::ZERO, bottom: Val::ZERO, ..web };
                     stage.spawn((Web, bevy::ui::RelativeCursorPosition::default(), ScrollPosition::default(), web));
+                    let heads = Node { position_type: PositionType::Absolute, left: Val::Px(PX), top: Val::Px(PX), bottom: Val::Px(PX), width: Val::Px(HEADER - PX), overflow: Overflow::scroll_y(), border: UiRect::right(Val::Px(PX)), ..default() };
+                    stage.spawn((LaneHeads, heads, BackgroundColor(Color::srgb(0.052, 0.07, 0.118)), BorderColor::all(Color::srgb(0.13, 0.17, 0.28))));
                     let card = Node {
                         position_type: PositionType::Absolute,
                         right: Val::Px(space::HAIR),
@@ -967,7 +975,7 @@ fn draw(
     (viewer, mut way_cache, fit_way): (Res<super::recipes::RecipeViewer>, Local<WayCache>, Res<FitWay>),
     chapters_column: Query<Entity, With<Chapters>>,
     (mut web, stage): (Query<(Entity, &mut ScrollPosition), With<Web>>, Query<&ComputedNode, With<Stage>>),
-    detail: Query<Entity, With<Detail>>,
+    (detail, heads_column): (Query<Entity, With<Detail>>, Query<Entity, With<LaneHeads>>),
     (mut recentre, mut zoom_at): (ResMut<Recentre>, ResMut<ZoomAt>),
     mut drawn: Local<Option<(QuestView, u32, Vec<String>, usize, IVec2)>>,
 ) {
@@ -980,7 +988,7 @@ fn draw(
     }
     // The web's room inside its well, as laid out for this window: drawn again when the
     // window changes it. The card over its right side leaves the layout as it is.
-    let room = stage.single().map_or(Vec2::ZERO, |computed| (computed.size() * computed.inverse_scale_factor() - Vec2::splat(2.0 * space::GAP)).max(Vec2::ZERO));
+    let room = stage.single().map_or(Vec2::ZERO, |computed| (computed.size() * computed.inverse_scale_factor() - Vec2::X * HEADER - Vec2::splat(2.0 * space::GAP)).max(Vec2::ZERO));
     let wanted = (view.clone(), player.quests_rev, settings.pinned_quests.clone(), way_cache.1, room.as_ivec2());
     if drawn.as_ref() == Some(&wanted) && !locale.is_changed() && !recentre.0 && !fit_way.is_changed() {
         return;
@@ -1059,16 +1067,14 @@ fn draw(
     }
     let Some(age) = ages.get(view.chapter) else { return };
     let Layout { quests, ours, cells, columns, tallest, lanes } = layout(content, age);
-    // Spread to fill the well beside the lanes' headers, within reason; a web too big for
-    // it scrolls.
-    let lanes_room = Vec2::new((room.x - HEADER).max(0.0), room.y);
+    // Spread to fill the well, within reason; a web too big for it scrolls.
     let (icon, zoom) = zoom_of(&style, view.zoom);
     let side = cell_side(&style, view.zoom);
-    let step = Vec2::new(lanes_room.x / columns as f32, lanes_room.y / tallest as f32).clamp(side + GAP_LEAST * zoom, side + GAP_MOST * zoom);
-    let place = |i: usize| Vec2::X * HEADER + cells[i] * step + (step - Vec2::splat(side)) / 2.0;
+    let step = Vec2::new(room.x / columns as f32, room.y / tallest as f32).clamp(side + GAP_LEAST * zoom, side + GAP_MOST * zoom);
+    let place = |i: usize| cells[i] * step + (step - Vec2::splat(side)) / 2.0;
     let centre = |i: usize| place(i) + Vec2::splat(side / 2.0);
     if let Ok((web, mut scroll)) = web.single_mut() {
-        let size = Vec2::new(HEADER + columns as f32 * step.x, tallest as f32 * step.y);
+        let size = Vec2::new(columns as f32 * step.x, tallest as f32 * step.y);
         // Centred in the well by its margins; a web too big for the well has none that way,
         // and is dragged about in it rather than cut off. All round it, half the well more,
         // so the canvas moves on past its edges: a quest there can stand in the middle, and
@@ -1079,16 +1085,16 @@ fn draw(
         let reach = size + over;
         // What the well shows with a quest picked: all but the strip its card covers.
         let seen = (room - Vec2::X * (SIDEBAR + 2.0 * space::HAIR)).max(Vec2::ZERO);
-        // Scrolled so quest `i`, picked, stands in the middle of what the well shows between
-        // the headers and its card (the canvas from `scroll - margin`).
-        let brought = |i: usize| (centre(i) + margin - Vec2::X * HEADER - (seen - Vec2::X * HEADER) / 2.0).clamp(Vec2::ZERO, (reach + margin - seen).max(Vec2::ZERO));
+        // Scrolled so quest `i`, picked, stands in the middle of what the well shows beside
+        // its card (the canvas from `scroll - margin`).
+        let brought = |i: usize| (centre(i) + margin - seen / 2.0).clamp(Vec2::ZERO, (reach + margin - seen).max(Vec2::ZERO));
         if arrived {
             // On no quest, from the web's corner.
             scroll.0 = view.picked.as_deref().and_then(|name| quests.iter().position(|q| q.name == name)).map_or(over, brought);
         } else if let Some((pointer, point)) = zoomed {
             // The point of the web that was under the pointer stays there: the well shows
             // the canvas from `scroll - margin`.
-            let at = Vec2::new(HEADER + point.x * step.x, point.y * step.y);
+            let at = point * step;
             // Held within what the well shows, beside the card while one is open.
             let shown = if view.picked.is_some() { seen } else { room };
             scroll.0 = (at + margin - pointer).clamp(Vec2::ZERO, (reach + margin - shown).max(Vec2::ZERO));
@@ -1098,6 +1104,47 @@ fn draw(
             // A quest newly picked stays in what the well shows beside its card (from
             // `scroll - margin`), scrolled no further than needed.
             scroll.0 = kept_in_view(scroll.0, place(i), side, margin, seen, reach);
+        }
+        if let Ok(column) = heads_column.single() {
+            commands.entity(column).despawn_children().with_children(|column| {
+                // Each lane's header beside it (`fit_lines` keeps them level): the path's icon and
+                // name, how many of its quests are done, and dim once all are.
+                for (n, lane) in lanes.iter().enumerate() {
+                    let Some(path) = lane.path else { continue };
+                    let standings: Vec<Standing> = lane.quests.iter().map(|&i| standing(content, &player, quests[i])).collect();
+                    let done = standings.iter().filter(|s| **s == Standing::Done).count();
+                    let finished = done == lane.quests.len();
+                    let head = path_head(&standings).map(|k| lane.quests[k]);
+                    let node = Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::ZERO,
+                        right: Val::ZERO,
+                        height: Val::Px(lane.rows as f32 * step.y),
+                        flex_direction: FlexDirection::Column,
+                        // Level with the lane's first row, where its chain runs.
+                        padding: UiRect { left: Val::Px(space::HAIR), right: Val::Px(space::HAIR), top: Val::Px((step.y - side) / 2.0), ..default() },
+                        ..default()
+                    };
+                    let head_name = head.map(|i| quests[i].name.clone());
+                    let at = head.map_or(Vec2::ZERO, brought);
+                    let (words, faint) = if finished { (MUTED, 0.45) } else { (TEXT, 1.0) };
+                    // Banded as the lanes are.
+                    let band = if n % 2 == 1 { TEXT.with_alpha(0.04) } else { Color::NONE };
+                    column.spawn((Button, crate::ui::widgets::HoverLight, LaneHead { head: head_name, at, top: lane.top as f32 * step.y }, node, BackgroundColor(band))).with_children(|header| {
+                        header.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::HAIR), ..default() }).with_children(|top| {
+                            let icon = images.icons.get(path.icon.0 as usize).cloned().unwrap_or_default();
+                            top.spawn((Node { width: Val::Px(PATH_ICON), height: Val::Px(PATH_ICON), flex_shrink: 0.0, ..default() }, ImageNode::new(icon).with_color(Color::WHITE.with_alpha(faint))));
+                            top.spawn((shadowed(font, locale.get_or(&path.key(), &path.title).to_owned(), BODY, words), TightLine));
+                        });
+                        // A lane of one row zoomed out is too low for its count under its name.
+                        if lane.rows as f32 * step.y >= style.book_zooms[style.book_zoom_at] * PX + 2.0 * RIM + GAP_LEAST.y {
+                            let count = locale.format("quest.chapter.count", &[("done", &done), ("all", &lane.quests.len())]);
+                            // Under the name, clear of the icon.
+                            header.spawn((Node { margin: UiRect::left(Val::Px(PATH_ICON + space::HAIR)), ..default() }, text(font, count, BODY, if finished { GOLD.with_alpha(0.6) } else { MUTED }), TightLine));
+                        }
+                    });
+                }
+            });
         }
         commands.entity(web).despawn_children().with_children(|web| {
             if ours == 0 {
@@ -1204,42 +1251,6 @@ fn draw(
                             let size = mark.size() * zoom.clamp(0.75, 1.5);
                             let corner = Node { position_type: PositionType::Absolute, right: Val::ZERO, bottom: Val::ZERO, width: Val::Px(size.x), height: Val::Px(size.y), ..default() };
                             cell.spawn((corner, mark.image()));
-                        }
-                    });
-                }
-                // Each lane's header, over the quests as the canvas moves under it
-                // (`fit_lines` keeps it at the well's left): the path's icon and name, how many
-                // of its quests are done, and dim once all are.
-                for lane in &lanes {
-                    let Some(path) = lane.path else { continue };
-                    let standings: Vec<Standing> = lane.quests.iter().map(|&i| standing(content, &player, quests[i])).collect();
-                    let done = standings.iter().filter(|s| **s == Standing::Done).count();
-                    let finished = done == lane.quests.len();
-                    let head = path_head(&standings).map(|k| lane.quests[k]);
-                    let node = Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::ZERO,
-                        top: Val::Px(lane.top as f32 * step.y),
-                        width: Val::Px(HEADER),
-                        height: Val::Px(lane.rows as f32 * step.y),
-                        flex_direction: FlexDirection::Column,
-                        // Level with the lane's first row, where its chain runs.
-                        padding: UiRect { left: Val::Px(space::HAIR), right: Val::Px(space::HAIR), top: Val::Px((step.y - side) / 2.0), ..default() },
-                        ..default()
-                    };
-                    let head_name = head.map(|i| quests[i].name.clone());
-                    let at = head.map_or(Vec2::ZERO, brought);
-                    let (words, faint) = if finished { (MUTED, 0.45) } else { (TEXT, 1.0) };
-                    area.spawn((Button, crate::ui::widgets::HoverLight, LaneHead { head: head_name, at }, node, BackgroundColor(Color::srgba(0.035, 0.05, 0.09, 0.94)))).with_children(|header| {
-                        header.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::HAIR), ..default() }).with_children(|top| {
-                            let icon = images.icons.get(path.icon.0 as usize).cloned().unwrap_or_default();
-                            top.spawn((Node { width: Val::Px(PATH_ICON), height: Val::Px(PATH_ICON), flex_shrink: 0.0, ..default() }, ImageNode::new(icon).with_color(Color::WHITE.with_alpha(faint))));
-                            top.spawn((shadowed(font, locale.get_or(&path.key(), &path.title).to_owned(), BODY, words), TightLine));
-                        });
-                        // A lane of one row zoomed out is too low for its count under its name.
-                        if lane.rows as f32 * step.y >= style.book_zooms[style.book_zoom_at] * PX + 2.0 * RIM + GAP_LEAST.y {
-                            let count = locale.format("quest.chapter.count", &[("done", &done), ("all", &lane.quests.len())]);
-                            header.spawn((text(font, count, BODY, if finished { GOLD.with_alpha(0.6) } else { MUTED }), TightLine));
                         }
                     });
                 }
@@ -1395,10 +1406,9 @@ fn draw(
 }
 
 /// The scroll that keeps a quest at `at` on the canvas, `side` across, wholly in what the
-/// well shows beside the lanes' headers (the canvas from `scroll - margin`, `room` across),
-/// moving `scroll` no further than needed and never past the canvas.
+/// well shows (the canvas from `scroll - margin`, `room` across), moving `scroll` no further than needed and never past the canvas.
 fn kept_in_view(scroll: Vec2, at: Vec2, side: f32, margin: Vec2, room: Vec2, size: Vec2) -> Vec2 {
-    let (least, most) = (at + Vec2::splat(side) + margin - room, at + margin - Vec2::X * HEADER);
+    let (least, most) = (at + Vec2::splat(side) + margin - room, at + margin);
     scroll.clamp(least.min(most), most.max(least)).clamp(Vec2::ZERO, (size + margin - room).max(Vec2::ZERO))
 }
 
@@ -1582,11 +1592,11 @@ fn fit_lines(
     }
     let thick = look.lines.width * PX;
     let view = Rect::from_corners(corner, corner + room).inflate(-thick / 2.0);
-    // The lanes' headers stay at the well's left as the canvas moves under them.
-    let left = Val::Px(corner.x.max(0.0));
-    for (_, mut node) in &mut heads {
-        if node.left != left {
-            node.left = left;
+    // The lanes' headers keep level with their lanes (their column begins a texel down).
+    for (head, mut node) in &mut heads {
+        let top = Val::Px(space::GAP - PX - corner.y + head.top);
+        if node.top != top {
+            node.top = top;
         }
     }
     for (line, mut node, mut turn, flow) in &mut lines {
@@ -1764,7 +1774,7 @@ fn keep_web_in_range(mut web: Query<(&ComputedNode, &Node, &mut ScrollPosition),
     // As wide as the card now leaves it, though the layout may not have narrowed or widened
     // it yet: the stage, less the card's strip.
     let right = if let Val::Px(right) = node.right { right } else { 0.0 };
-    let shown = stage.size() * stage.inverse_scale_factor() - Vec2::X * right;
+    let shown = stage.size() * stage.inverse_scale_factor() - Vec2::X * (HEADER + right);
     let max = (computed.content_size() * computed.inverse_scale_factor() - shown).max(Vec2::ZERO);
     let held = scroll.0.clamp(Vec2::ZERO, max);
     if scroll.0 != held {
@@ -2840,9 +2850,9 @@ pub(crate) mod tests {
         let room = Vec2::new(600.0, 400.0);
         let kept = kept_in_view(Vec2::ZERO, Vec2::new(700.0, 100.0), side, margin, room, size);
         assert_eq!(kept, Vec2::new(140.0, 0.0));
-        // One already in view moves nothing; one left of it comes back clear of the headers.
+        // One already in view moves nothing; one left of it comes back.
         assert_eq!(kept_in_view(Vec2::new(50.0, 0.0), Vec2::new(300.0, 100.0), side, margin, room, size), Vec2::new(50.0, 0.0));
-        assert_eq!(kept_in_view(Vec2::new(500.0, 0.0), Vec2::new(HEADER + 200.0, 100.0), side, margin, room, size), Vec2::new(200.0, 0.0));
+        assert_eq!(kept_in_view(Vec2::new(500.0, 0.0), Vec2::new(200.0, 100.0), side, margin, room, size), Vec2::new(200.0, 0.0));
         // Never past the canvas.
         assert_eq!(kept_in_view(Vec2::ZERO, Vec2::new(1190.0, 100.0), side, margin, room, size), Vec2::new(600.0, 0.0));
     }

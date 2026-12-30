@@ -6,14 +6,14 @@
 //! hills, the climate), one call and one octave at a time. Each octave branches on which
 //! corners of the simplex grids contribute, which no branch predictor can guess, and works
 //! on one point while the core could work on four. Here the same arithmetic runs four wide,
-//! in NEON vectors, with the branches turned into selects: across four points of a lattice
+//! in vectors (`lanes`), with the branches turned into selects: across four points of a lattice
 //! in 3D; across four points in 2D, where many are asked for together (the land under a
 //! tile of river cells, say), each lane summing its own octaves; and across the octaves of
 //! one point in 2D, which are independent (each octave scales the point by the lacunarity
 //! and adds its value times an amplitude that, without FastNoiseLite's weighting, does not
 //! depend on the octaves before it). The land's domain warp is progressive (each octave
 //! warps what the octave before left), so it only runs four points wide. 3D gradient
-//! components are all -1, 0 or 1, so their lookups are byte table lookups.
+//! components are all -1, 0 or 1, so on ARM their lookups are byte table lookups.
 //!
 //! The results are exactly FastNoiseLite's, bit for bit: every value comes from the same
 //! operations in the same order, never fused (a contribution that a branch would skip adds
@@ -24,13 +24,19 @@
 //! which is what generation uses; anything else, and other processors, go to the crate
 //! one point at a time.
 
+// Calls into the vector kernels are unsafe where they are a processor feature (NEON) and not
+// where the vectors are simply there (SSE2).
+#![allow(unused_unsafe)]
+
 use fastnoise_lite::{DomainWarpType, FastNoiseLite, FractalType, NoiseType, RotationType3D};
 
+use crate::lanes;
+
 /// Whether this module evaluates `noise` itself rather than leaving it to FastNoiseLite.
-// Only the NEON paths and the tests call it on other processors.
-#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+// Only the vector paths and the tests call it on other processors.
+#[cfg_attr(not(any(target_arch = "aarch64", target_arch = "x86_64")), allow(dead_code))]
 pub fn supported_3d(noise: &FastNoiseLite) -> bool {
-    cfg!(target_arch = "aarch64")
+    lanes::HAVE
         && noise.noise_type == NoiseType::OpenSimplex2
         && noise.rotation_type_3d == RotationType3D::None
         && matches!(noise.fractal_type, FractalType::None | FractalType::FBm)
@@ -41,10 +47,10 @@ pub fn supported_3d(noise: &FastNoiseLite) -> bool {
 /// Whether this module evaluates the 2D `noise` itself: fractal OpenSimplex2 of three
 /// octaves or more (four side by side cost about as much as two one after the other, so
 /// fewer gain nothing).
-// Only the NEON paths and the tests call it on other processors.
-#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+// Only the vector paths and the tests call it on other processors.
+#[cfg_attr(not(any(target_arch = "aarch64", target_arch = "x86_64")), allow(dead_code))]
 pub fn supported_2d(noise: &FastNoiseLite) -> bool {
-    cfg!(target_arch = "aarch64")
+    lanes::HAVE
         && noise.noise_type == NoiseType::OpenSimplex2
         && matches!(noise.fractal_type, FractalType::FBm | FractalType::Ridged)
         && noise.octaves >= 3
@@ -55,7 +61,7 @@ pub fn supported_2d(noise: &FastNoiseLite) -> bool {
 /// `supported_2d`.
 #[inline]
 pub fn get_2d(noise: &FastNoiseLite, x: f32, y: f32) -> f32 {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
     if supported_2d(noise) {
         return fractal_2d(noise, x, y);
     }
@@ -63,7 +69,7 @@ pub fn get_2d(noise: &FastNoiseLite, x: f32, y: f32) -> f32 {
 }
 
 /// Fractal 2D OpenSimplex2 as FastNoiseLite sums it, the octaves four at a time.
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
 #[allow(clippy::excessive_precision)]
 fn fractal_2d(noise: &FastNoiseLite, x: f32, y: f32) -> f32 {
     // The frequency, then OpenSimplex2's skew.
@@ -86,8 +92,8 @@ fn fractal_2d(noise: &FastNoiseLite, x: f32, y: f32) -> f32 {
             x *= noise.lacunarity;
             y *= noise.lacunarity;
         }
-        // SAFETY: NEON is part of every aarch64 processor.
-        let values = unsafe { neon::simplex_2d(seeds, xs, ys) };
+        // SAFETY: the vectors are part of every such processor (`lanes`).
+        let values = unsafe { kernels::simplex_2d(seeds, xs, ys) };
         for &value in &values[..n] {
             // FastNoiseLite also multiplies the amplitude by its weighting, which at
             // strength 0 is exactly 1.
@@ -105,10 +111,10 @@ fn fractal_2d(noise: &FastNoiseLite, x: f32, y: f32) -> f32 {
 
 /// Whether this module evaluates the 2D `noise` itself four points at a time: OpenSimplex2,
 /// plain or fractal (each lane sums its own octaves, so any number of octaves pays).
-// Only the NEON paths and the tests call it on other processors.
-#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+// Only the vector paths and the tests call it on other processors.
+#[cfg_attr(not(any(target_arch = "aarch64", target_arch = "x86_64")), allow(dead_code))]
 pub fn supported_2d_x4(noise: &FastNoiseLite) -> bool {
-    cfg!(target_arch = "aarch64")
+    lanes::HAVE
         && noise.noise_type == NoiseType::OpenSimplex2
         && matches!(noise.fractal_type, FractalType::None | FractalType::FBm | FractalType::Ridged)
         && noise.weighted_strength == 0.
@@ -117,10 +123,10 @@ pub fn supported_2d_x4(noise: &FastNoiseLite) -> bool {
 /// `noise.get_noise_2d` at four points, side by side when it is `supported_2d_x4`.
 #[inline]
 pub fn get_2d_x4(noise: &FastNoiseLite, x: [f32; 4], y: [f32; 4]) -> [f32; 4] {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
     if supported_2d_x4(noise) {
-        // SAFETY: NEON is part of every aarch64 processor.
-        return unsafe { neon::fractal_2d_x4(noise, x, y, fractal_bounding(noise)) };
+        // SAFETY: the vectors are part of every such processor (`lanes`).
+        return unsafe { kernels::fractal_2d_x4(noise, x, y, fractal_bounding(noise)) };
     }
     std::array::from_fn(|k| noise.get_noise_2d(x[k], y[k]))
 }
@@ -136,15 +142,15 @@ pub fn get_2d_lanes(noise: &FastNoiseLite, x: [f32; 4], y: [f32; 4], n: usize) -
 /// A sum of octaves of 2D OpenSimplex2 at four points, `Σ amplitude · noise(p · frequency)`
 /// over `octaves` of (seed, frequency, amplitude): exactly what summing FastNoiseLite
 /// objects of no fractal with those seeds and frequencies gives, octave after octave, in
-/// one call. `None` where this module cannot evaluate it (not on aarch64).
+/// one call. `None` where this module cannot evaluate it (neither ARM nor x86-64).
 #[inline]
 pub fn octaves_2d_x4(octaves: &[(i32, f32, f32)], x: [f32; 4], y: [f32; 4]) -> Option<[f32; 4]> {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
     {
-        // SAFETY: NEON is part of every aarch64 processor.
-        Some(unsafe { neon::octaves_2d_x4(octaves, x, y) })
+        // SAFETY: the vectors are part of every such processor (`lanes`).
+        Some(unsafe { kernels::octaves_2d_x4(octaves, x, y) })
     }
-    #[cfg(not(target_arch = "aarch64"))]
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
     {
         let _ = (octaves, x, y);
         None
@@ -153,19 +159,19 @@ pub fn octaves_2d_x4(octaves: &[(i32, f32, f32)], x: [f32; 4], y: [f32; 4]) -> O
 
 /// Whether this module warps with `warp` itself: OpenSimplex2 progressive domain warp,
 /// which is what the land is warped by.
-// Only the NEON paths and the tests call it on other processors.
-#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+// Only the vector paths and the tests call it on other processors.
+#[cfg_attr(not(any(target_arch = "aarch64", target_arch = "x86_64")), allow(dead_code))]
 pub fn supported_warp_2d(warp: &FastNoiseLite) -> bool {
-    cfg!(target_arch = "aarch64") && warp.domain_warp_type == DomainWarpType::OpenSimplex2 && warp.fractal_type == FractalType::DomainWarpProgressive
+    lanes::HAVE && warp.domain_warp_type == DomainWarpType::OpenSimplex2 && warp.fractal_type == FractalType::DomainWarpProgressive
 }
 
 /// `warp.domain_warp_2d` at four points, side by side when it is `supported_warp_2d`.
 #[inline]
 pub fn warp_2d_x4(warp: &FastNoiseLite, x: [f32; 4], y: [f32; 4]) -> ([f32; 4], [f32; 4]) {
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
     if supported_warp_2d(warp) {
-        // SAFETY: NEON is part of every aarch64 processor.
-        return unsafe { neon::warp_2d_x4(warp, x, y, fractal_bounding(warp)) };
+        // SAFETY: the vectors are part of every such processor (`lanes`).
+        return unsafe { kernels::warp_2d_x4(warp, x, y, fractal_bounding(warp)) };
     }
     let warped: [(f32, f32); 4] = std::array::from_fn(|k| warp.domain_warp_2d(x[k], y[k]));
     (warped.map(|w| w.0), warped.map(|w| w.1))
@@ -174,7 +180,7 @@ pub fn warp_2d_x4(warp: &FastNoiseLite, x: [f32; 4], y: [f32; 4]) -> ([f32; 4], 
 /// `noise.get_noise_3d` at every point, into `out`.
 pub fn noise_3d(noise: &FastNoiseLite, points: &[[f32; 3]], out: &mut [f32]) {
     assert_eq!(points.len(), out.len());
-    #[cfg(target_arch = "aarch64")]
+    #[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
     if supported_3d(noise) {
         let (octaves, bounding) = match noise.fractal_type {
             FractalType::FBm => (noise.octaves, fractal_bounding(noise)),
@@ -183,8 +189,8 @@ pub fn noise_3d(noise: &FastNoiseLite, points: &[[f32; 3]], out: &mut [f32]) {
         for (points, out) in points.chunks(4).zip(out.chunks_mut(4)) {
             let mut lanes = [[0.0f32; 3]; 4];
             lanes[..points.len()].copy_from_slice(points);
-            // SAFETY: NEON is part of every aarch64 processor.
-            let values = unsafe { neon::fractal_3d(noise, &lanes, octaves, bounding) };
+            // SAFETY: the vectors are part of every such processor (`lanes`).
+            let values = unsafe { kernels::fractal_3d(noise, &lanes, octaves, bounding) };
             out.copy_from_slice(&values[..out.len()]);
         }
         return;
@@ -195,7 +201,7 @@ pub fn noise_3d(noise: &FastNoiseLite, points: &[[f32; 3]], out: &mut [f32]) {
 }
 
 /// FastNoiseLite's private normalisation of fractal sums, worked out the same way.
-#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+#[cfg_attr(not(any(target_arch = "aarch64", target_arch = "x86_64")), allow(dead_code))]
 fn fractal_bounding(noise: &FastNoiseLite) -> f32 {
     let gain = noise.gain.abs();
     let mut amp = gain;
@@ -208,7 +214,7 @@ fn fractal_bounding(noise: &FastNoiseLite) -> f32 {
 }
 
 /// FastNoiseLite's 2D gradients, as pairs.
-#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+#[cfg_attr(not(any(target_arch = "aarch64", target_arch = "x86_64")), allow(dead_code))]
 #[rustfmt::skip]
 #[allow(clippy::excessive_precision, clippy::approx_constant)]
 const GRADIENTS_2D: [f32; 256] = [
@@ -248,7 +254,7 @@ const GRADIENTS_2D: [f32; 256] = [
 
 /// FastNoiseLite's random unit vectors, as pairs, which the 2D domain warp scales by the
 /// gradient's value.
-#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+#[cfg_attr(not(any(target_arch = "aarch64", target_arch = "x86_64")), allow(dead_code))]
 #[rustfmt::skip]
 #[allow(clippy::excessive_precision, clippy::unreadable_literal)]
 const RAND_VECS_2D: [f32; 512] = [
@@ -288,7 +294,7 @@ const RAND_VECS_2D: [f32; 512] = [
 
 /// FastNoiseLite's 3D gradients, by axis, in the order of its table (whose offsets are four
 /// times these indices).
-#[cfg_attr(not(target_arch = "aarch64"), allow(dead_code))]
+#[cfg_attr(not(any(target_arch = "aarch64", target_arch = "x86_64")), allow(dead_code))]
 const GRADIENTS_3D: [[i8; 64]; 3] = {
     #[rustfmt::skip]
     const TABLE: [[i8; 3]; 64] = [
@@ -312,13 +318,13 @@ const GRADIENTS_3D: [[i8; 64]; 3] = {
     by_axis
 };
 
-#[cfg(target_arch = "aarch64")]
-mod neon {
-    use std::arch::aarch64::*;
+#[cfg(any(target_arch = "aarch64", target_arch = "x86_64"))]
+mod kernels {
 
     use fastnoise_lite::{FastNoiseLite, FractalType};
 
     use super::{GRADIENTS_2D, GRADIENTS_3D, RAND_VECS_2D};
+    use crate::lanes::*;
 
     const PRIME_X: i32 = 501125321;
     const PRIME_Y: i32 = 1136930381;
@@ -327,7 +333,7 @@ mod neon {
     type Vec3 = (float32x4_t, float32x4_t, float32x4_t);
 
     /// The noise at four points: their transform, then each octave in turn.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     pub(super) fn fractal_3d(noise: &FastNoiseLite, points: &[[f32; 3]; 4], octaves: i32, bounding: f32) -> [f32; 4] {
         let load = |a: usize| {
             let lanes = points.map(|p| p[a]);
@@ -339,15 +345,15 @@ mod neon {
         // OpenSimplex2's default rotation: r = (x + y + z) * 2/3, then r - x and so on.
         let r = vmulq_f32(vaddq_f32(vaddq_f32(px, py), pz), vdupq_n_f32(2. / 3.));
         let (mut x, mut y, mut z) = (vsubq_f32(r, px), vsubq_f32(r, py), vsubq_f32(r, pz));
-        let tables = GRADIENTS_3D.map(|t| {
-            // SAFETY: each table is 64 bytes, loaded as four rows of 16.
-            unsafe { vld1q_s8_x4(t.as_ptr()) }
-        });
+        #[cfg(target_arch = "aarch64")]
+        let tables = &tables();
+        #[cfg(target_arch = "x86_64")]
+        let tables = tables();
         let sum = if noise.fractal_type == FractalType::FBm {
             let (mut seed, mut amp, mut sum) = (noise.seed, bounding, vdupq_n_f32(0.));
             let lacunarity = vdupq_n_f32(noise.lacunarity);
             for _ in 0..octaves {
-                let value = simplex_3d(seed, (x, y, z), &tables);
+                let value = simplex_3d(seed, (x, y, z), tables);
                 seed = seed.wrapping_add(1);
                 sum = vaddq_f32(sum, vmulq_f32(value, vdupq_n_f32(amp)));
                 // FastNoiseLite also multiplies by its weighting, which at strength 0 is
@@ -357,7 +363,7 @@ mod neon {
             }
             sum
         } else {
-            simplex_3d(noise.seed, (x, y, z), &tables)
+            simplex_3d(noise.seed, (x, y, z), tables)
         };
         let mut out = [0.0f32; 4];
         // SAFETY: `out` holds four floats.
@@ -366,14 +372,14 @@ mod neon {
     }
 
     /// Four floats into a vector.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     fn load(v: [f32; 4]) -> float32x4_t {
         // SAFETY: four floats.
         unsafe { vld1q_f32(v.as_ptr()) }
     }
 
     /// A vector's four floats.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     fn store(v: float32x4_t) -> [f32; 4] {
         let mut out = [0.0f32; 4];
         // SAFETY: `out` holds four floats.
@@ -382,7 +388,7 @@ mod neon {
     }
 
     /// OpenSimplex2's skew of 2D points, after scaling them by the frequency.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     #[allow(clippy::excessive_precision)]
     fn skew(x: float32x4_t, y: float32x4_t) -> (float32x4_t, float32x4_t) {
         let sqrt3: f32 = 1.7320508075688772935274463415059;
@@ -391,14 +397,14 @@ mod neon {
     }
 
     /// FastNoiseLite's `fast_floor`: truncated, less one below zero (even at whole numbers).
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     fn fast_floor(v: float32x4_t) -> int32x4_t {
         vsubq_s32(vcvtq_s32_f32(v), vreinterpretq_s32_u32(vandq_u32(vcltq_f32(v, vdupq_n_f32(0.)), vdupq_n_u32(1))))
     }
 
     /// One octave of 2D OpenSimplex2 (the same algorithm as ordinary simplex noise) at
     /// skewed, scaled points, each with its own seed.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     pub(super) fn simplex_2d(seeds: [i32; 4], x: [f32; 4], y: [f32; 4]) -> [f32; 4] {
         // SAFETY: four integers.
         let seeds = unsafe { vld1q_s32(seeds.as_ptr()) };
@@ -406,7 +412,7 @@ mod neon {
     }
 
     /// `simplex_2d`, on vectors.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     #[allow(clippy::excessive_precision)]
     fn simplex_2d_v(seeds: int32x4_t, x: float32x4_t, y: float32x4_t) -> float32x4_t {
         let sqrt3: f32 = 1.7320508075688772935274463415059;
@@ -442,7 +448,7 @@ mod neon {
 
     /// Fractal 2D noise at four points, one point per lane, each summing its octaves in
     /// order as FastNoiseLite does (no fractal is one octave, unscaled).
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     pub(super) fn fractal_2d_x4(noise: &FastNoiseLite, x: [f32; 4], y: [f32; 4], bounding: f32) -> [f32; 4] {
         let frequency = vdupq_n_f32(noise.frequency);
         let (mut x, mut y) = skew(vmulq_f32(load(x), frequency), vmulq_f32(load(y), frequency));
@@ -468,7 +474,7 @@ mod neon {
 
     /// `octaves_2d_x4`: each octave scaled and skewed as FastNoiseLite does, then summed
     /// in order, multiplying and adding apart (never fused), as the scalar sum would.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     pub(super) fn octaves_2d_x4(octaves: &[(i32, f32, f32)], x: [f32; 4], y: [f32; 4]) -> [f32; 4] {
         let (x, y) = (load(x), load(y));
         let mut sum = vdupq_n_f32(0.);
@@ -483,7 +489,7 @@ mod neon {
 
     /// Progressive domain warp at four points, one point per lane: each octave warps the
     /// points the octave before left, so octaves cannot run side by side, but points can.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     #[allow(clippy::excessive_precision)]
     pub(super) fn warp_2d_x4(warp: &FastNoiseLite, x: [f32; 4], y: [f32; 4], bounding: f32) -> ([f32; 4], [f32; 4]) {
         let (mut x, mut y) = (load(x), load(y));
@@ -502,7 +508,7 @@ mod neon {
     /// frequency pick the simplex, whose corners push the points `r` along random vectors
     /// by their gradients' values. Corners add up in FastNoiseLite's order: first, last,
     /// middle.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     #[allow(clippy::excessive_precision)]
     fn warp_simplex_2d(
         seed: i32,
@@ -552,47 +558,102 @@ mod neon {
 
     /// FastNoiseLite's dual 2D gradient: the dot product of offsets with one gradient of
     /// each lane's corner, times another random vector of it.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     fn gradient_dual_2d(seed: int32x4_t, i: int32x4_t, j: int32x4_t, dx: float32x4_t, dy: float32x4_t) -> (float32x4_t, float32x4_t) {
         let hash = vmulq_s32(veorq_s32(veorq_s32(seed, i), j), vdupq_n_s32(0x27d4eb2d));
-        let (mut first, mut second) = ([0i32; 4], [0i32; 4]);
-        // SAFETY: each array holds four integers.
+        let (gx, gy) = pairs(&GRADIENTS_2D, vandq_s32(hash, vdupq_n_s32(127 << 1)));
+        let (ox, oy) = pairs(&RAND_VECS_2D, vandq_s32(vshrq_n_s32::<7>(hash), vdupq_n_s32(255 << 1)));
+        let value = vaddq_f32(vmulq_f32(dx, gx), vmulq_f32(dy, gy));
+        (vmulq_f32(value, ox), vmulq_f32(value, oy))
+    }
+
+    /// The pair of `table` at each lane's offset (even, and inside it), firsts and seconds
+    /// apart.
+    #[cfg(target_arch = "aarch64")]
+    #[target_feature(enable = "neon")]
+    fn pairs<const N: usize>(table: &[f32; N], offsets: int32x4_t) -> (float32x4_t, float32x4_t) {
+        let mut at = [0i32; 4];
+        // SAFETY: `at` holds four integers.
+        unsafe { vst1q_s32(at.as_mut_ptr(), offsets) };
+        (load(at.map(|o| table[o as usize])), load(at.map(|o| table[o as usize | 1])))
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    fn pairs<const N: usize>(table: &[f32; N], offsets: int32x4_t) -> (float32x4_t, float32x4_t) {
+        use std::arch::x86_64::*;
+        let mut at = [0i32; 4];
+        // SAFETY: `at` holds four integers.
+        unsafe { vst1q_s32(at.as_mut_ptr(), offsets) };
+        let pair = |o: i32| -> &[f32; 2] { table[o as usize..][..2].try_into().expect("a pair") };
+        // SAFETY: each reads the two floats of a pair, with SSE2, which x86-64 always has.
         unsafe {
-            vst1q_s32(first.as_mut_ptr(), vandq_s32(hash, vdupq_n_s32(127 << 1)));
-            vst1q_s32(second.as_mut_ptr(), vandq_s32(vshrq_n_s32::<7>(hash), vdupq_n_s32(255 << 1)));
+            let half = |low: i32, high: i32| _mm_castpd_ps(_mm_loadh_pd(_mm_load_sd(pair(low).as_ptr().cast()), pair(high).as_ptr().cast()));
+            let (a, b) = (half(at[0], at[1]), half(at[2], at[3]));
+            (_mm_shuffle_ps::<0b10_00_10_00>(a, b), _mm_shuffle_ps::<0b11_01_11_01>(a, b))
         }
-        let (gx, gy) = (first.map(|o| GRADIENTS_2D[o as usize]), first.map(|o| GRADIENTS_2D[o as usize | 1]));
-        let (ox, oy) = (second.map(|o| RAND_VECS_2D[o as usize]), second.map(|o| RAND_VECS_2D[o as usize | 1]));
-        let value = vaddq_f32(vmulq_f32(dx, load(gx)), vmulq_f32(dy, load(gy)));
-        (vmulq_f32(value, load(ox)), vmulq_f32(value, load(oy)))
     }
 
     /// The dot product of offsets with the 2D gradient of each lane's lattice corner.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     fn gradient_2d(seed: int32x4_t, i: int32x4_t, j: int32x4_t, dx: float32x4_t, dy: float32x4_t) -> float32x4_t {
         let hash = vmulq_s32(veorq_s32(veorq_s32(seed, i), j), vdupq_n_s32(0x27d4eb2d));
         let hash = vandq_s32(veorq_s32(hash, vshrq_n_s32::<15>(hash)), vdupq_n_s32(127 << 1));
-        let mut offsets = [0i32; 4];
-        // SAFETY: `offsets` holds four integers.
-        unsafe { vst1q_s32(offsets.as_mut_ptr(), hash) };
-        let (gx, gy) = (offsets.map(|o| GRADIENTS_2D[o as usize]), offsets.map(|o| GRADIENTS_2D[o as usize | 1]));
-        // SAFETY: four floats each.
-        let (gx, gy) = unsafe { (vld1q_f32(gx.as_ptr()), vld1q_f32(gy.as_ptr())) };
+        let (gx, gy) = pairs(&GRADIENTS_2D, hash);
         vaddq_f32(vmulq_f32(dx, gx), vmulq_f32(dy, gy))
     }
 
     /// FastNoiseLite's `fast_round`: half away from zero, then truncated.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     fn fast_round(f: float32x4_t) -> int32x4_t {
         let half = vbslq_f32(vcgeq_f32(f, vdupq_n_f32(0.)), vdupq_n_f32(0.5), vdupq_n_f32(-0.5));
         vcvtq_s32_f32(vaddq_f32(f, half))
     }
 
     /// The dot product of offsets `d` with the gradient of each lane's lattice corner.
-    #[target_feature(enable = "neon")]
-    fn gradient(seed: int32x4_t, (i, j, k): (int32x4_t, int32x4_t, int32x4_t), d: Vec3, tables: &[int8x16x4_t; 3]) -> float32x4_t {
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
+    fn gradient(seed: int32x4_t, (i, j, k): (int32x4_t, int32x4_t, int32x4_t), d: Vec3, tables: &Tables) -> float32x4_t {
         let hash = vmulq_s32(veorq_s32(veorq_s32(veorq_s32(seed, i), j), k), vdupq_n_s32(0x27d4eb2d));
         let hash = veorq_s32(hash, vshrq_n_s32::<15>(hash));
+        let (gx, gy, gz) = components(hash, tables);
+        vaddq_f32(vaddq_f32(vmulq_f32(d.0, gx), vmulq_f32(d.1, gy)), vmulq_f32(d.2, gz))
+    }
+
+    /// The 3D gradients as `components` looks them up: by axis, a byte each, for NEON's table
+    /// lookups; for SSE2, which has none, a row of three floats each.
+    #[cfg(target_arch = "aarch64")]
+    type Tables = [std::arch::aarch64::int8x16x4_t; 3];
+    #[cfg(target_arch = "x86_64")]
+    type Tables = [[f32; 4]; 64];
+
+    #[cfg(target_arch = "aarch64")]
+    #[target_feature(enable = "neon")]
+    fn tables() -> Tables {
+        GRADIENTS_3D.map(|t| {
+            // SAFETY: each table is 64 bytes, loaded as four rows of 16.
+            unsafe { vld1q_s8_x4(t.as_ptr()) }
+        })
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    fn tables() -> &'static Tables {
+        static ROWS: Tables = {
+            let mut rows = [[0.0f32; 4]; 64];
+            let mut g = 0;
+            while g < 64 {
+                rows[g] = [GRADIENTS_3D[0][g] as f32, GRADIENTS_3D[1][g] as f32, GRADIENTS_3D[2][g] as f32, 0.0];
+                g += 1;
+            }
+            rows
+        };
+        &ROWS
+    }
+
+    /// The gradient of each lane's corner, by its hash, axis by axis.
+    #[cfg(target_arch = "aarch64")]
+    #[target_feature(enable = "neon")]
+    fn components(hash: int32x4_t, tables: &Tables) -> Vec3 {
         // The table offset is `hash & 252`, the gradient a quarter of it: in each lane's low
         // byte, with the other bytes out of the tables' range, so they look up zero.
         let index = vreinterpretq_u8_s32(vorrq_s32(vshrq_n_s32::<2>(vandq_s32(hash, vdupq_n_s32(252))), vdupq_n_s32(0x4040_4000)));
@@ -601,12 +662,25 @@ mod neon {
             // The low byte of each lane, sign extended, as a float.
             vcvtq_f32_s32(vshrq_n_s32::<24>(vshlq_n_s32::<24>(bytes)))
         };
-        let (gx, gy, gz) = (component(tables[0]), component(tables[1]), component(tables[2]));
-        vaddq_f32(vaddq_f32(vmulq_f32(d.0, gx), vmulq_f32(d.1, gy)), vmulq_f32(d.2, gz))
+        (component(tables[0]), component(tables[1]), component(tables[2]))
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[inline(always)]
+    fn components(hash: int32x4_t, tables: &Tables) -> Vec3 {
+        let mut at = [0i32; 4];
+        // SAFETY: `at` holds four integers.
+        unsafe { vst1q_s32(at.as_mut_ptr(), hash) };
+        // FastNoiseLite's table offset is `hash & 252`, the gradient a quarter of it.
+        let mut row = at.map(|h| load(tables[(h >> 2 & 63) as usize]));
+        let [a, b, c, d] = &mut row;
+        // SAFETY: SSE is part of every x86-64 processor.
+        unsafe { std::arch::x86_64::_MM_TRANSPOSE4_PS(a, b, c, d) };
+        (row[0], row[1], row[2])
     }
 
     /// `t⁴ g`, grouped as FastNoiseLite groups it.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     fn falloff(t: float32x4_t, g: float32x4_t) -> float32x4_t {
         let t2 = vmulq_f32(t, t);
         vmulq_f32(vmulq_f32(t2, t2), g)
@@ -614,9 +688,9 @@ mod neon {
 
     /// One octave of 3D OpenSimplex2 at rotated, scaled coordinates: two offset cubic
     /// grids, each with its nearest corner and the one across the strongest axis.
-    #[target_feature(enable = "neon")]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
     #[allow(clippy::excessive_precision)]
-    fn simplex_3d(seed: i32, (x, y, z): Vec3, tables: &[int8x16x4_t; 3]) -> float32x4_t {
+    fn simplex_3d(seed: i32, (x, y, z): Vec3, tables: &Tables) -> float32x4_t {
         let zero = vdupq_n_f32(0.);
         let (ri, rj, rk) = (fast_round(x), fast_round(y), fast_round(z));
         let (mut x0, mut y0, mut z0) = (vsubq_f32(x, vcvtq_f32_s32(ri)), vsubq_f32(y, vcvtq_f32_s32(rj)), vsubq_f32(z, vcvtq_f32_s32(rk)));
@@ -679,7 +753,7 @@ mod tests {
             [(37, 1.0 / 125.0, FractalType::FBm, 2), (23, 0.02, FractalType::None, 1), (40, 1.0 / 140.0, FractalType::FBm, 2), (42, 1.0 / 40.0, FractalType::None, 1), (9, 0.3, FractalType::FBm, 5)]
         {
             let n = noise(0x5eed + salt, salt as u32, frequency, fractal, octaves);
-            assert_eq!(supported_3d(&n), cfg!(target_arch = "aarch64"));
+            assert_eq!(supported_3d(&n), lanes::HAVE);
             let mut points: Vec<[f32; 3]> = (0..20_001).map(|_| [rng.range(-40_000, 40_000) as f32, rng.range(0, 384) as f32 * 1.3, rng.range(-40_000, 40_000) as f32]).collect();
             // Fractions and the far reaches too.
             points.extend((0..2000).map(|_| [rng.unit() * 1e6 - 5e5, rng.unit() * 500.0, rng.unit() * 77.7 - 40.0]));
@@ -707,7 +781,7 @@ mod tests {
             (11, 1.3, FractalType::FBm, 8),
         ] {
             let n = noise(0x5eed ^ salt, salt as u32, frequency, fractal, octaves);
-            assert_eq!(supported_2d(&n), cfg!(target_arch = "aarch64") && octaves >= 3);
+            assert_eq!(supported_2d(&n), lanes::HAVE && octaves >= 3);
             for i in 0..40_000 {
                 let (x, y) = if i % 4 == 0 {
                     (rng.unit() * 2e6 - 1e6, rng.unit() * 2e6 - 1e6)
@@ -750,7 +824,7 @@ mod tests {
             (11, 1.3, FractalType::FBm, 8),
         ] {
             let n = noise(0x5eed ^ salt, salt as u32, frequency, fractal, octaves);
-            assert_eq!(supported_2d_x4(&n), cfg!(target_arch = "aarch64"));
+            assert_eq!(supported_2d_x4(&n), lanes::HAVE);
             let points = points_2d(&mut rng, 40_000);
             for four in points.chunks(4) {
                 let (x, y) = (std::array::from_fn(|k| four[k].0), std::array::from_fn(|k| four[k].1));
@@ -779,8 +853,8 @@ mod tests {
         for p in points_2d(&mut rng, 4000).chunks(4) {
             let (x, y): ([f32; 4], [f32; 4]) = (std::array::from_fn(|k| p[k].0), std::array::from_fn(|k| p[k].1));
             let Some(fast) = super::octaves_2d_x4(&kernel, x, y) else {
-                // Only NEON sums the octaves side by side; elsewhere callers sum them one by one.
-                assert!(!cfg!(target_arch = "aarch64"));
+                // Only the kernels sum the octaves side by side; elsewhere callers sum them one by one.
+                assert!(!lanes::HAVE);
                 return;
             };
             for k in 0..4 {
@@ -800,7 +874,7 @@ mod tests {
             let mut warp = noise(0x5eed ^ salt, salt as u32, frequency, FractalType::DomainWarpProgressive, octaves);
             warp.set_domain_warp_type(Some(fastnoise_lite::DomainWarpType::OpenSimplex2));
             warp.set_domain_warp_amp(Some(amplitude));
-            assert_eq!(supported_warp_2d(&warp), cfg!(target_arch = "aarch64"));
+            assert_eq!(supported_warp_2d(&warp), lanes::HAVE);
             let points = points_2d(&mut rng, 40_000);
             for four in points.chunks(4) {
                 let (x, y) = (std::array::from_fn(|k| four[k].0), std::array::from_fn(|k| four[k].1));
