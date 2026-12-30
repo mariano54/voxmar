@@ -2062,8 +2062,9 @@ pub fn aim(
         fighting.strikes += 1;
     }
     // A left click at one out of reach swings at the air (`Fighting::whiff`): the hand and
-    // a whoosh say the click was heard, and nothing is struck.
-    if target.creature.is_some() && !in_reach && ui.cursor_locked && !player.dead && mouse.just_pressed(MouseButton::Left) {
+    // a whoosh say the click was heard, and nothing is struck. So does one at nothing at all.
+    let at_air = target.creature.is_none() && target.hit.is_none() && target.block_hit.is_none() && combat.ammo(&weapon).is_empty();
+    if (at_air || target.creature.is_some() && !in_reach) && ui.cursor_locked && !player.dead && mouse.just_pressed(MouseButton::Left) {
         fighting.whiff(time.elapsed_secs_f64(), &combat.timing(&weapon));
     }
 }

@@ -292,7 +292,8 @@ fn show(
         (None, None) => &handling.sprite,
     };
     let locked = ui.cursor_locked;
-    let digging = locked && mouse.pressed(MouseButton::Left) && target.creature.is_none() && seen.awaited.is_none_or(|_| target.breaking.is_some());
+    let at_block = target.hit.is_some() || target.block_hit.is_some() || target.breaking.is_some();
+    let digging = locked && at_block && mouse.pressed(MouseButton::Left) && target.creature.is_none() && seen.awaited.is_none_or(|_| target.breaking.is_some());
     let two_handed = combat.class_of(&weapon).is_some_and(|class| class.two_handed) && item.is_some();
     let worn = player.inventory.worn[Slot::Shield.index()].map(|s| s.item).filter(|_| !two_handed);
     let doing = Doing {

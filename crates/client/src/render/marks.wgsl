@@ -1,4 +1,4 @@
-// The mark a blow leaves where it lands (marks.rs): a cut, a star or a ring, drawn on a grid.
+// The mark a blow leaves where it lands (marks.rs): a cut, a star or a thud, drawn on a grid.
 
 #import bevy_pbr::mesh_view_bindings::view
 
@@ -6,7 +6,7 @@ struct Out {
     @builtin(position) clip: vec4<f32>,
     // across the mark, -1 to 1 each way, along it first
     @location(0) at: vec2<f32>,
-    // what it is (0 a cut, 1 a star, 2 a ring), and how far through its life
+    // what it is (0 a cut, 1 a star, 2 a thud), and how far through its life
     @location(1) kind: vec2<f32>,
     @location(2) colour: vec4<f32>,
 };
@@ -49,16 +49,20 @@ fn fragment(in: Out) -> @location(0) vec4<f32> {
             strength = max(strength, 0.7);
         }
     } else {
+        // A thud: a flash at its heart, and stubby rays struck off round it, no two alike.
         let far = length(p);
-        let edge = 0.30 + 0.62 * (1.0 - pow(1.0 - age, 2.5));
-        let wide = 0.20 * (1.0 - age);
-        if abs(far - edge) < wide {
-            strength = select(0.5, 0.9, abs(far - edge) < wide * 0.5);
+        let turn = atan2(p.y, p.x) / 6.2831853 * 9.0 + 9.0;
+        let ray = floor(turn);
+        let odd = fract(sin(ray * 12.9898) * 43758.547);
+        let out = 1.0 - pow(1.0 - age, 2.2);
+        let tail = 0.22 + out * (0.45 + 0.25 * odd);
+        let head = min(tail + (0.34 + 0.2 * odd) * (1.0 - age), 0.98);
+        let wide = 0.34 * (1.0 - age * 0.8) * (1.0 - (far - tail) / max(head - tail, 0.01) * 0.7);
+        if far > tail && far < head && abs(fract(turn) - 0.5) < wide {
+            strength = select(0.65, 1.0, far < mix(tail, head, 0.55));
         }
-        // Struck off round it.
-        let turn = atan2(p.y, p.x) / 6.2831853 * 9.0;
-        if abs(fract(turn) - 0.5) < 0.13 && far > edge * 0.55 && far < edge * 0.55 + 0.42 * (1.0 - age) {
-            strength = max(strength, 0.8);
+        if far < 0.34 * (1.0 - age * 2.6) {
+            strength = 1.0;
         }
     }
     if strength <= 0.0 {

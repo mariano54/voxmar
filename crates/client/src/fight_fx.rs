@@ -829,7 +829,7 @@ fn react(
             size: (height * mark.size).clamp(mark.least, mark.most) * if big { mark.big } else { 1.0 },
             cut: match weapon.style {
                 Style::Slash => Cut::Slash,
-                Style::Crush => Cut::Ring,
+                Style::Crush => Cut::Thud,
                 _ => Cut::Star,
             },
             colour: Vec3::from(if big { mark.strong } else { mark.colour }),

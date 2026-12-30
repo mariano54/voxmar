@@ -1,5 +1,5 @@
 //! The mark a blow leaves in the air where it lands, for a few hundredths of a second: a
-//! slash's bright cut along the way the blade went, a stab's star, a blunt blow's ring. Each
+//! slash's bright cut along the way the blade went, a stab's star, a blunt blow's rays. Each
 //! is a quad facing the eye, drawn on a grid of its own as the skins are (`marks.wgsl`);
 //! the mesh is rebuilt only while one shows.
 
@@ -29,7 +29,7 @@ impl Plugin for MarkPlugin {
 pub enum Cut {
     Slash,
     Star,
-    Ring,
+    Thud,
 }
 
 #[derive(Clone, Copy, Debug)]
