@@ -1,0 +1,26 @@
+// Drawings larger than a block: each face of the block takes its own piece of one by where the
+// block is, so the drawing runs on over the world (recipes/sheets.ron draws them). They take
+// the place of any other drawings in variants.ron.
+{
+    "block/stone": (texture: "block/stone_sheet", blocks: 4),
+    "block/deepslate": (texture: "block/deepslate_sheet", blocks: 4),
+    "block/dirt": (texture: "block/dirt_sheet", blocks: 4),
+    "block/cobblestone": (texture: "block/cobblestone_sheet", blocks: 4),
+    "block/sand": (texture: "block/sand_sheet", blocks: 3),
+    "block/gravel": (texture: "block/gravel_sheet", blocks: 3),
+    "block/slate": (texture: "block/slate_sheet", blocks: 3),
+    "block/limestone": (texture: "block/limestone_sheet", blocks: 3),
+    "block/granite": (texture: "block/granite_sheet", blocks: 3),
+    "block/andesite": (texture: "block/andesite_sheet", blocks: 3),
+    "block/diorite": (texture: "block/diorite_sheet", blocks: 3),
+    "block/tuff": (texture: "block/tuff_sheet", blocks: 3),
+    "block/basalt": (texture: "block/basalt_sheet", blocks: 3),
+    "block/clay": (texture: "block/clay_sheet", blocks: 3),
+    "block/coarse_dirt": (texture: "block/coarse_dirt_sheet", blocks: 3),
+    "block/mossy_cobblestone": (texture: "block/mossy_cobblestone_sheet", blocks: 3),
+    "block/podzol_top": (texture: "block/podzol_top_sheet", blocks: 3),
+    "block/red_earth": (texture: "block/red_earth_sheet", blocks: 3),
+    "block/snow": (texture: "block/snow_sheet", blocks: 3),
+    "block/sandstone_top": (texture: "block/sandstone_top_sheet", blocks: 3),
+    "block/daub": (texture: "block/daub_sheet", blocks: 3),
+}

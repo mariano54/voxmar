@@ -5,14 +5,15 @@
 //! Where it arrives it throws a puff (of the creature's coat, else dust) and sounds; one the
 //! server says missed sails on past the creature to land beyond it.
 
+use bevy::math::Affine3A;
 use bevy::prelude::*;
-use rustc_hash::FxHashMap;
 
 use super::{Heard, Queued, resolve};
 use crate::breaking::sky_light;
 use crate::drops::block_light;
 use crate::fight_fx::FightLook;
 use crate::menu::Screen;
+use crate::render::models::{ModelInstance, ModelInstances, Place};
 use crate::render::particles::{Look, Motion, Particle, Particles};
 use crate::world::ClientWorld;
 use voxmar_engine::block::ParticleBlend;
@@ -101,6 +102,11 @@ impl Shots {
         self.drawn.push((when, class.to_owned(), at, reach, swing));
     }
 
+    /// When the shot being drawn lets go (app seconds), while one is.
+    pub fn letting_go(&self) -> Option<f32> {
+        self.drawn.last().map(|drawn| drawn.0)
+    }
+
     /// The shots drawn that let go by `now`, the player having cancelled `cancels` swings
     /// ever: a swing cancelled since (even as it lets go) takes its shot back first.
     fn due(&mut self, now: f32, cancels: u32) -> Vec<(f32, String, Option<u32>, f32, u64)> {
@@ -161,9 +167,6 @@ pub(super) fn fly(
     player: Res<crate::player::LocalPlayer>,
     creatures: Res<crate::creatures::Creatures>,
     (mut shots, mut heard, mut queued, mut hand, mut particles): (ResMut<Shots>, ResMut<Heard>, ResMut<Queued>, ResMut<super::HandKick>, ResMut<Particles>),
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut made: Local<FxHashMap<String, (Handle<Mesh>, Handle<StandardMaterial>)>>,
     fighting: Res<crate::fight::Fighting>,
     mut flying: Query<(Entity, &mut Shot, &mut Transform)>,
 ) {
@@ -193,17 +196,10 @@ pub(super) fn fly(
             *heard.asked.entry(name.to_owned()).or_default() += 1;
             queued.0.push((name.to_owned(), 1.0, 1.0, false, None));
         }
-        let (mesh, material) = made
-            .entry(loose.class.clone())
-            .or_insert_with(|| missile(&mut meshes, &mut materials, shot.width, shot.length, shot.colour.color()))
-            .clone();
         let length = loose.from.distance(loose.to);
         commands.spawn((
-            Mesh3d(mesh),
-            MeshMaterial3d(material),
             Transform::from_translation(loose.from).looking_to((loose.to - loose.from).normalize_or(Vec3::NEG_Z), Vec3::Y),
             Shot { class: loose.class, from: loose.from, to: loose.to, beyond: loose.beyond, at: loose.at, gone: 0.0, length, trailed: 0.0, missed: false, hit: false, waited: 0.0, serial: shots.loosed_count, swing: loose.swing, cancelled: false },
-            bevy::light::NotShadowCaster,
             DespawnOnExit(Screen::InGame),
         ));
         shots.loosed_count += 1;
@@ -322,10 +318,23 @@ pub(super) fn reset(mut shots: ResMut<Shots>) {
     *shots = Shots::default();
 }
 
-/// A shot's missile: a box `width` across and `length` long, unlit in `colour` (warmed as
-/// the world loads in `fight_fx::warm_markers`).
-pub(super) fn missile(meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, width: f32, length: f32, colour: Color) -> (Handle<Mesh>, Handle<StandardMaterial>) {
-    (meshes.add(Cuboid::new(width, width, length)), materials.add(StandardMaterial { base_color: colour, unlit: true, ..default() }))
+/// Draws each missile flying as its class's model (`held.ron`'s `missiles`), lit where it
+/// is; a stone tumbles as it goes.
+pub(super) fn draw(world: Res<ClientWorld>, catalog: Res<crate::held::Catalog>, flying: Query<(&Shot, &Transform)>, mut models: ResMut<ModelInstances>) {
+    for (shot, transform) in &flying {
+        let Some((model, palette, tumbles)) = catalog.missile(&shot.class) else { continue };
+        let cell = transform.translation.floor().as_ivec3();
+        let turn = transform.rotation * Quat::from_rotation_x(-shot.gone * tumbles);
+        models.0.push(ModelInstance {
+            model,
+            palette,
+            place: Place::World(Affine3A::from_rotation_translation(turn, transform.translation)),
+            poses: (0, 0),
+            blend: 0.0,
+            light: [sky_light(&world, cell), block_light(&world, cell)],
+            flash: 0.0,
+        });
+    }
 }
 
 #[cfg(test)]

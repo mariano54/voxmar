@@ -24,10 +24,15 @@
     // stays for `fallen_seconds` of continuous view over its target's fallen body, and waits
     // up to `fallen_wait` from the blow for that fall to be drawn (a death or a layout that
     // reaches the client late, on a busy machine, must not cost it its hold).
+    // Each springs out `pop` times its size and settles in so many seconds.
     // `scale` is screen pixels a font pixel, 2 to 6: 4 unless given. Every splat's words are
     // ringed by two dark font pixels (set in the code, not here) so they read over fur and grass.
+    // Ticks round the crosshair as a blow of the player's lands, `size` interface pixels
+    // across, starting `pop` times as large, whole for half of `seconds` and then fading:
+    // `color`, a flourish's or counter's `strong`, a killing blow's `kill`.
+    mark: (size: 17, seconds: 0.26, pop: 1.5, color: (255, 255, 255), strong: (255, 206, 84), kill: (255, 84, 66)),
     splats: (
-        seconds: 0.9, fallen_seconds: 0.25, fallen_wait: 4, rise: 14, fade: 0.5, gap: 1, most: 6, hurt_above: 63,
+        seconds: 0.9, pop: (1.7, 0.10), fallen_seconds: 0.25, fallen_wait: 4, rise: 14, fade: 0.5, gap: 1, most: 6, hurt_above: 63,
         // The player's blows, by kind.
         blows: {
             "plain": (color: (255, 90, 74)),

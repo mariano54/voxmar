@@ -36,7 +36,7 @@ impl Plugin for CombatHudPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SplatsShown>()
             .add_systems(PostStartup, spawn)
-            .add_systems(Update, (meter, flash).run_if(in_state(Screen::InGame)))
+            .add_systems(Update, (meter, flash, hit_mark).run_if(in_state(Screen::InGame)))
             .add_systems(PostUpdate, splats
                 .after(TransformSystems::Propagate)
                 .after(bevy::camera::CameraUpdateSystems)
@@ -105,6 +105,10 @@ pub struct Splat {
     pub scale: u32,
 }
 
+fn still() -> (f32, f32) {
+    (1.0, 0.0)
+}
+
 fn default_scale() -> u32 {
     4
 }
@@ -118,6 +122,20 @@ pub struct FlashStyle {
     pub seconds: f32,
 }
 
+/// The ticks round the crosshair as the player's blow lands: how wide (interface pixels),
+/// how long they show, how many times as large they start, and their colours: a blow's, a
+/// flourish's or counter's, a killing blow's.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarkStyle {
+    pub size: f32,
+    pub seconds: f32,
+    pub pop: f32,
+    pub color: Rgb,
+    pub strong: Rgb,
+    pub kill: Rgb,
+}
+
 /// Hitsplats: the seconds each shows, how far it rises meanwhile and the share of them it
 /// stays whole before fading, the room between those stacked on one creature and how many
 /// stand at most (the oldest goes early), how high over the bottom of the hotbar (wherever
@@ -127,6 +145,9 @@ pub struct FlashStyle {
 #[serde(deny_unknown_fields)]
 pub struct SplatStyle {
     pub seconds: f32,
+    /// How many times its size each starts, and the seconds it settles in.
+    #[serde(default = "still")]
+    pub pop: (f32, f32),
     /// Least continuous visible time over a fallen body; zero keeps the normal lifetime.
     #[serde(default)]
     pub fallen_seconds: f32,
@@ -153,6 +174,7 @@ pub struct SplatStyle {
 struct StyleFile {
     meter: Option<MeterStyle>,
     pips: Option<PipStyle>,
+    mark: Option<MarkStyle>,
     splats: Option<SplatStyle>,
 }
 
@@ -161,6 +183,7 @@ struct StyleFile {
 pub struct CombatStyle {
     pub meter: MeterStyle,
     pub pips: PipStyle,
+    pub mark: MarkStyle,
     pub splats: SplatStyle,
 }
 
@@ -169,11 +192,12 @@ impl CombatStyle {
     /// a style missing a kind or with a size or time that cannot be.
     pub fn load(files: &[ContentFile]) -> Result<Self, String> {
         let options = ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
-        let (mut meter, mut pips, mut splats): (Option<MeterStyle>, Option<PipStyle>, Option<SplatStyle>) = (None, None, None);
+        let (mut meter, mut pips, mut mark, mut splats): (Option<MeterStyle>, Option<PipStyle>, Option<MarkStyle>, Option<SplatStyle>) = (None, None, None, None);
         for file in files.iter().filter(|f| f.name == FILE) {
             let given: StyleFile = options.from_str(&file.source).map_err(|e| format!("{}/{FILE}: {e}", file.package))?;
             meter = given.meter.or(meter);
             pips = given.pips.or(pips);
+            mark = given.mark.or(mark);
             if let Some(given) = given.splats {
                 splats = Some(match splats {
                     Some(mut was) => {
@@ -188,6 +212,7 @@ impl CombatStyle {
         let style = CombatStyle {
             meter: meter.ok_or(format!("no package's {FILE} gives the meter"))?,
             pips: pips.ok_or(format!("no package's {FILE} gives the pips"))?,
+            mark: mark.ok_or(format!("no package's {FILE} gives the hit mark"))?,
             splats: splats.ok_or(format!("no package's {FILE} gives the splats"))?,
         };
         for kind in BLOWS.iter().map(|b| blow_name(*b)) {
@@ -204,13 +229,13 @@ impl CombatStyle {
     /// less, the fade's share, the stack's height and the splats' scales.
     fn check(&self) -> Result<(), String> {
         let (meter, pips, splats) = (&self.meter, &self.pips, &self.splats);
-        let positive = [("meter.width", meter.width), ("meter.height", meter.height), ("pips.size", pips.size), ("splats.seconds", splats.seconds), ("splats.flash.seconds", splats.flash.seconds)];
+        let positive = [("mark.size", self.mark.size), ("mark.seconds", self.mark.seconds), ("mark.pop", self.mark.pop), ("splats.pop", splats.pop.0), ("meter.width", meter.width), ("meter.height", meter.height), ("pips.size", pips.size), ("splats.seconds", splats.seconds), ("splats.flash.seconds", splats.flash.seconds)];
         for (name, value) in positive {
             if !(value > 0.0 && value.is_finite()) {
                 return Err(format!("{FILE}: {name} must be more than 0 and finite, not {value}"));
             }
         }
-        let some = [("meter.below", meter.below), ("meter.linger", meter.linger), ("pips.gap", pips.gap), ("splats.fallen_seconds", splats.fallen_seconds), ("splats.fallen_wait", splats.fallen_wait), ("splats.rise", splats.rise), ("splats.gap", splats.gap), ("splats.hurt_above", splats.hurt_above)];
+        let some = [("splats.pop", splats.pop.1), ("meter.below", meter.below), ("meter.linger", meter.linger), ("pips.gap", pips.gap), ("splats.fallen_seconds", splats.fallen_seconds), ("splats.fallen_wait", splats.fallen_wait), ("splats.rise", splats.rise), ("splats.gap", splats.gap), ("splats.hurt_above", splats.hurt_above)];
         for (name, value) in some {
             if !(value >= 0.0 && value.is_finite()) {
                 return Err(format!("{FILE}: {name} may not be less than 0 or infinite ({value})"));
@@ -305,6 +330,9 @@ struct MeterFill;
 struct MeterBuffer;
 #[derive(Component)]
 struct Pip(u8);
+/// The ticks round the crosshair as a blow lands.
+#[derive(Component)]
+struct HitTicks;
 /// Where splats are drawn.
 #[derive(Component)]
 struct SplatLayer;
@@ -460,7 +488,7 @@ fn framed(frame: Rgb) -> (Node, BackgroundColor) {
     (Node { padding: UiRect::all(Val::Px(PX)), ..default() }, BackgroundColor(frame.color()))
 }
 
-fn spawn(mut commands: Commands, launch: Res<Launch>, style: Res<CombatStyle>) {
+fn spawn(mut commands: Commands, launch: Res<Launch>, style: Res<CombatStyle>, mut images: ResMut<Assets<Image>>) {
     let (meter, pips) = (style.meter, style.pips);
     // Its top `below` under the middle of the screen, where the crosshair is.
     let column = Node {
@@ -493,6 +521,53 @@ fn spawn(mut commands: Commands, launch: Res<Launch>, style: Res<CombatStyle>) {
     });
     let layer = Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() };
     commands.spawn((layer, SplatLayer, GlobalZIndex(0)));
+    let side = Val::Px(style.mark.size * PX);
+    let middle = Node { position_type: PositionType::Absolute, left: Val::Percent(50.0), top: Val::Percent(50.0), width: side, height: side, ..default() };
+    commands.spawn((HitTicks, middle, UiTransform::from_translation(Val2::percent(-50.0, -50.0)), ImageNode { image: images.add(ticks()), color: Color::NONE, ..default() }, Visibility::Hidden, GlobalZIndex(0)));
+}
+
+/// Four ticks pointing in at the crosshair from the corners, white with a dark edge, for a
+/// colour to tint.
+fn ticks() -> Image {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+    const SIDE: i32 = 17;
+    let lit = |x: i32, y: i32| {
+        let (x, y) = ((2 * x - (SIDE - 1)).abs() / 2, (2 * y - (SIDE - 1)).abs() / 2);
+        x == y && (4..=7).contains(&x)
+    };
+    let mut pixels = Vec::new();
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let edge = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| lit(x + dx, y + dy));
+            pixels.extend(if lit(x, y) { [255, 255, 255, 255] } else if edge { [20, 16, 24, 190] } else { [0; 4] });
+        }
+    }
+    let size = Extent3d { width: SIDE as u32, height: SIDE as u32, depth_or_array_layers: 1 };
+    let mut image = Image::new(size, TextureDimension::D2, pixels, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
+    image.sampler = bevy::image::ImageSampler::nearest();
+    image
+}
+
+/// Shows the ticks as a blow of the player's lands: larger at first, then whole, then going.
+fn hit_mark(time: Res<Time>, style: Res<CombatStyle>, fighting: Res<Fighting>, player: Res<LocalPlayer>, mut mark: Query<(&mut ImageNode, &mut UiTransform, &mut Visibility), With<HitTicks>>) {
+    let Ok((mut image, mut transform, mut visibility)) = mark.single_mut() else { return };
+    let look = &style.mark;
+    let last = fighting.struck.iter().rev().find(|(_, damage, blow, ..)| *damage > 0 && *blow != Blow::Bleed);
+    let age = last.map_or(f32::INFINITY, |blow| (time.elapsed_secs_f64() - blow.3) as f32 / look.seconds);
+    let Some((_, _, blow, _, killed)) = last.filter(|_| age < 1.0 && !player.dead) else {
+        visibility.set_if_neq(Visibility::Hidden);
+        return;
+    };
+    visibility.set_if_neq(Visibility::Inherited);
+    let colour = match blow {
+        _ if *killed => look.kill,
+        Blow::Flourish | Blow::Counter => look.strong,
+        _ => look.color,
+    };
+    image.color = colour.color().with_alpha((2.0 - 2.0 * age).min(1.0));
+    let settle = (1.0 - age / 0.35).max(0.0).powi(2);
+    transform.scale = Vec2::splat(1.0 + (look.pop - 1.0) * settle * if *killed { 1.5 } else { 1.0 });
 }
 
 /// The meter and pips, while a fight is on: a blow either way lately, a swing under way,
@@ -584,7 +659,7 @@ fn splats(
     mut shown: ResMut<SplatsShown>,
     mut scratch: Local<Scratch>,
     (camera, layer): (Query<(&Camera, &GlobalTransform), With<Camera3d>>, Query<(Entity, &ComputedNode), With<SplatLayer>>),
-    mut marks: Query<(Entity, &mut HitSplat, &ComputedNode, &mut Node, &mut Visibility, &Children)>,
+    mut marks: Query<(Entity, &mut HitSplat, &ComputedNode, &mut Node, &mut UiTransform, &mut Visibility, &Children)>,
     mut texts: Query<(&mut TextColor, Option<&SplatWords>), Or<(With<SplatWords>, With<SplatRing>)>>,
 ) {
     let Ok((layer, area)) = layer.single() else { return };
@@ -639,7 +714,7 @@ fn splats(
     }
     lifts(stack, splat.gap * PX, splat.most, order, lifted);
     for (&entity, &lift) in entities.iter().zip(lifted.iter()) {
-        let Ok((_, mut mark, laid, mut node, mut visibility, children)) = marks.get_mut(entity) else { continue };
+        let Ok((_, mut mark, laid, mut node, mut transform, mut visibility, children)) = marks.get_mut(entity) else { continue };
         // Stack eviction is unconditional, including a mark held over a fallen body.
         let Some(lift) = lift else {
             commands.entity(entity).despawn();
@@ -673,6 +748,13 @@ fn splats(
             SplatFrame::Draw { age, over_fallen } => (age, over_fallen),
         };
         let at = at.expect("a drawable mark has an anchor");
+        // It springs out larger, a killing blow's more and the player's own, which stand close
+        // over one another, less, and settles.
+        let settle = (1.0 - (now - mark.at) as f32 / splat.pop.1.max(1e-3)).clamp(0.0, 1.0).powi(2);
+        let pop = Vec2::splat(1.0 + (splat.pop.0 - 1.0) * settle * if mark.killed { 1.6 } else if mark.creature.is_none() { 0.35 } else { 1.0 });
+        if transform.scale != pop {
+            transform.scale = pop;
+        }
         node.left = Val::Px(at.x);
         node.top = Val::Px(at.y);
         // Whole for the first part of its time, then fading out, its ring with it.
@@ -750,12 +832,12 @@ fn flash(
 /// Leaving the game: the meter hidden, the splats gone, the health bar's own colour back.
 fn hide(
     mut commands: Commands,
-    mut root: Query<&mut Visibility, With<MeterRoot>>,
+    mut roots: Query<&mut Visibility, Or<(With<MeterRoot>, With<HitTicks>)>>,
     marks: Query<Entity, With<HitSplat>>,
     health: Query<&Meter, With<HealthMeter>>,
     mut colours: Query<&mut BackgroundColor>,
 ) {
-    if let Ok(mut visibility) = root.single_mut() {
+    for mut visibility in &mut roots {
         *visibility = Visibility::Hidden;
     }
     for mark in &marks {
@@ -1059,7 +1141,8 @@ mod tests {
         format!(
             r#"(meter: (width: 24, height: 3, below: 12, frame: (0,0,0), empty: (0,0,0), fill: (0,0,0), beat: (0,0,0), buffer: (0,0,0), linger: 3.0),
             pips: (size: 3, gap: 2, off: (0,0,0), on: (0,0,0), ready: (0,0,0)),
-            splats: ({splats}))"#
+            splats: ({splats}),
+            mark: (size: 17, seconds: 0.2, pop: 1.5, color: (0,0,0), strong: (0,0,0), kill: (0,0,0)))"#
         )
     }
 
@@ -1115,7 +1198,7 @@ mod tests {
         let tiny = style_with(&format!("{good}, {}, flash: (color: (0,0,0), seconds: 0.6)", KINDS.replacen("\"plain\": (color: (0,0,0))", "\"plain\": (color: (0,0,0), scale: 1)", 1)));
         assert!(CombatStyle::load(&[file("core", &tiny)]).unwrap_err().contains("plain splat's scale"));
         // The meter's and pips' sizes: nothing, or never ending, is refused too.
-        for (from, to, says) in [("width: 24", "width: 0", "meter.width"), ("width: 24", "width: inf", "meter.width"), ("height: 3,", "height: 0,", "meter.height"), ("height: 3,", "height: inf,", "meter.height"), ("size: 3", "size: 0", "pips.size"), ("size: 3", "size: inf", "pips.size")] {
+        for (from, to, says) in [("width: 24", "width: 0", "meter.width"), ("width: 24", "width: inf", "meter.width"), ("height: 3,", "height: 0,", "meter.height"), ("height: 3,", "height: inf,", "meter.height"), ("size: 3", "size: 0", "pips.size"), ("size: 3", "size: inf", "pips.size"), ("size: 17", "size: 0", "mark.size"), ("pop: 1.5", "pop: inf", "mark.pop")] {
             let refused = CombatStyle::load(&[file("core", &with(good, 0.6).replacen(from, to, 1))]).unwrap_err();
             assert!(refused.contains(says), "{to}: {refused}");
         }

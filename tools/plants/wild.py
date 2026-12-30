@@ -86,28 +86,35 @@ def big_leaf(root=True, seed=0):
 
 
 def grain(head='awned', stalks=5, seed=0):
-    """Grass stalks with grain heads: awned spikes (barley, wheat), drooping panicles (oats,
-    millet, rice) or dense clusters (quinoa)."""
+    """Grass stalks with grain heads: plump ears with awns (barley, wheat), drooping panicles
+    (oats, rice) or dense clusters (millet, quinoa)."""
     def f():
         c = Canvas(); r = random.Random(seed)
+        for i in range(8):
+            x0 = 16 + r.uniform(-4, 4); lean = (i / 7 - 0.5) * 18
+            blade(c, x0, 31, r.uniform(9, 15), lean, 2 + i % 2, tip=4)
         for i in range(stalks):
-            x = 8 + i * 16 / max(stalks - 1, 1) + r.uniform(-1, 1); top = r.uniform(3, 8); lean = r.uniform(-3, 3)
-            pts = curve(16 + (x - 16) * 0.3, 31, x + lean, top + 8, lean * 0.3, 6)
-            stem(c, pts, 2)
-            blade_leaf(c, pts[2][0], pts[2][1], -90 + (25 if i % 2 else -25) + lean * 4, 7, 1.4, 3, droop=0.8 if i % 2 else -0.8)
-            hx, hy = x + lean, top + 8
+            x = 6 + i * 20 / max(stalks - 1, 1) + r.uniform(-1, 1); top = r.uniform(3, 9)
+            hx, hy = x, top + 9
+            pts = curve(16 + (x - 16) * 0.3, 31, hx, hy, (x - 16) * 0.12, 6)
+            for (ax, ay), (bx, by) in zip(pts, pts[1:]): line(c, ax, ay, bx, by, 'L', 2)
+            hx, hy = int(round(hx)), int(round(hy))
             if head == 'awned':
-                for k in range(7):
-                    y = hy - k; c.put(hx - 0.5, y, 'W', 2 + (k % 2)); c.put(hx + 0.6, y, 'W', 1 + (k % 2))
-                    if k % 2 == 0: c.put(hx - 2, y - 2, 'W', 3); c.put(hx + 2, y - 2, 'W', 2)
+                for k, row in enumerate(('..3..', '..3..', '3.3.2', '3.3.2', '.332.', '3331.', '.3321', '3331.', '.3221', '3211.', '.211.')):
+                    for dx, ch in enumerate(row):
+                        if ch != '.': c.put(hx - 2 + dx, hy - 10 + k, 'W', int(ch))
             elif head == 'panicle':
-                for k in range(6):
-                    sx, sy = hx + (k % 3 - 1) * 1.5, hy - 1 - k * 1.2
-                    line(c, hx, hy - k, sx + (1.5 if k % 2 else -1.5), sy + 3, 'W', 1)
-                    c.put(sx + (1.5 if k % 2 else -1.5), sy + 3, 'W', 3); c.put(sx + (1.5 if k % 2 else -1.5), sy + 4, 'W', 2)
+                side = 1 if x >= 16 else -1
+                for k in range(5):
+                    line(c, hx + side * k * 0.8, hy - 6 + k * k * 0.18, hx + side * (k + 1) * 0.8, hy - 6 + (k + 1) ** 2 * 0.18, 'W', 1)
+                for k, (dx, dy) in enumerate(((0, -7), (1, -5), (3, -5), (4, -3), (2, -2), (5, -1), (4, 1))):
+                    gx, gy = hx + side * dx, hy + dy
+                    c.put(gx, gy, 'W', 3); c.put(gx + 1, gy, 'W', 2); c.put(gx, gy + 1, 'W', 2); c.put(gx + 1, gy + 1, 'W', 1)
             else:
-                ellipse(c, hx, hy - 3, 2.2, 3.6, 'W', 2, jag=0.5, seed=i)
-        rim(c); return c
+                for k, row in enumerate(('..32.', '.3332', '33232', '32322', '33221', '23211', '.211.')):
+                    for dx, ch in enumerate(row):
+                        if ch != '.': c.put(hx - 2 + dx, hy - 6 + k, 'W', int(ch))
+        return c
     return f
 
 
@@ -192,13 +199,13 @@ def herb(pairs=4, leaf_len=4.5, leaf_w=2.6, stems=3, top='leaf', seed=0, droop=0
     def f():
         c = Canvas(); r = random.Random(seed)
         for s in range(stems):
-            x = 16 + (s - (stems - 1) / 2) * 7 + r.uniform(-1, 1); top_y = r.uniform(4, 10)
+            x = 16 + (s - (stems - 1) / 2) * 9 + r.uniform(-1, 1); top_y = r.uniform(4, 10)
             pts = curve(16 + (x - 16) * 0.3, 31, x, top_y, r.uniform(-3, 3), 12); stem(c, pts, 2)
             for k in range(pairs * 2):
                 px, py = pts[2 + k * 9 // (pairs * 2)]
-                l = leaf_len * (1 - k * 0.07)
-                side = -1 if (k + s) % 2 else 1
-                blade_leaf(c, px, py, -90 + side * r.uniform(45, 70), l, leaf_w * (1 - k * 0.04), 3, droop=side * droop)
+                l = leaf_len * (1.15 - k * 0.07)
+                for side in (-1, 1):  # in pairs, the left one in the light
+                    if k % 2 == 0: blade_leaf(c, px, py, -90 + side * r.uniform(40, 50), l, leaf_w * (1.2 - k * 0.05), 3 if side < 0 else 2, droop=side * droop)
             tx, ty = pts[-1]
             if top == 'leaf': leaf(c, tx, ty + 1, -90, 2.6, 1.8, 4)
             elif top == 'flower':
@@ -228,34 +235,33 @@ def umbel(heads=3, flat=True, seed=0):
 
 
 def tuft_grass(blades=11, h=24, plume=None, seed=0, curl=1.0):
-    """A clump of grass blades, with plumes (pampas), cotton puffs or brown heads (cattail)."""
+    """A clump of grass blades fanning from one foot, with plumes (pampas), cotton puffs,
+    brown heads (cattail) or mops of rays (papyrus)."""
     def f():
         c = Canvas(); r = random.Random(seed)
-        tops = []
-        for i in range(blades):
-            x0 = 16 + r.uniform(-3, 3); lean = r.uniform(-9, 9); t = h * r.uniform(0.55, 1.0)
-            pts = curve(x0, 31, x0 + lean, 31 - t, lean * 0.4 * curl, 7)
-            for k, ((ax, ay), (bx, by)) in enumerate(zip(pts, pts[1:])):
-                line(c, ax, ay, bx, by, 'L', 2 + (1 if k > 2 else 0) + (1 if k > 4 and lean < 0 else 0))
-                if k < 2: line(c, ax + 1, ay, bx + 1, by, 'L', 1)
-            tops.append(pts[-1])
-        if plume == 'pampas':
-            for x, y in tops[:4]: ellipse(c, x, y - 2, 1.8, 4, 'P', 2, jag=0.6, seed=int(x))
-        elif plume == 'cotton':
-            for x, y in tops[:5]: ellipse(c, x, y - 1, 1.8, 1.8, 'P', 3, jag=0.5, seed=int(x))
-        elif plume == 'cattail':
-            for x, y in tops[:3]:
-                # A slim brown head, rounded at both ends, lit on its left, on a spike.
-                for k in range(7):
-                    w = 0 if k in (0, 6) else 1
-                    for dx in range(-w, w + 1):
-                        c.put(x + dx, y - k, 'F', (2 if dx < 0 else 1 if dx == 0 else 0) + (1 if (k + dx) % 3 == 0 else 0))
-                line(c, x, y - 7, x, y - 10, 'L', 3)
-        elif plume == 'papyrus':
-            for x, y in tops[:4]:
-                for k in range(9):
-                    a = math.radians(-180 + k * 22.5); line(c, x, y, x + math.cos(a) * 4, y + math.sin(a) * 2.5, 'L', 3 + k % 2)
-        rim(c); return c
+        order = sorted(range(blades), key=lambda i: -abs(i - (blades - 1) / 2) + r.uniform(-2, 2))
+        for i in order:
+            u = (i / max(blades - 1, 1) - 0.5) * 2
+            low = 0.62 if plume else 1.0
+            blade(c, 16 + u * 4.5 + r.uniform(-0.6, 0.6), 31, h * low * r.uniform(0.7, 1.0) * (1 - 0.3 * u * u), u * 10 * curl + r.uniform(-1.5, 1.5), 2 + i % 2)
+        heads = {'pampas': 4, 'cotton': 5, 'cattail': 3, 'papyrus': 3}.get(plume, 0)
+        for i in range(heads):
+            u = (i / (heads - 1) - 0.5) * 2
+            x, y = 16 + u * 9 + r.uniform(-1, 1), 31 - h * (0.86 + 0.14 * r.random()) + abs(u) * 3 + (i % 2) * 2
+            pts = curve(16 + u * 2, 31, x, y, u, 6)
+            for (ax, ay), (bx, by) in zip(pts, pts[1:]): line(c, ax, ay, bx, by, 'L', 2)
+            look = {
+                'pampas': ('..4..', '.44..', '.443.', '4433.', '.4432', '44332', '.3322', '.332.', '..2..'),
+                'cotton': ('.44.', '4443', '4433', '.322'),
+                'cattail': ('..L.', '..L.', '.32.', '321.', '321.', '321.', '321.', '321.', '.10.'),
+                'papyrus': ('L.L.L.L', '.LLLLL.', 'LlLLLlL', '.lL.Ll.', 'L..l..L'),
+            }[plume]
+            for dy, row in enumerate(look):
+                for dx, ch in enumerate(row):
+                    X, Y = round(x) - len(row) // 2 + dx, round(y) - len(look) // 2 + dy
+                    if ch in 'Ll': c.put(X, Y, 'L', 4 if ch == 'L' else 2)
+                    elif ch != '.': c.put(X, Y, 'F' if plume == 'cattail' else 'P', int(ch))
+        return c
     return f
 
 
@@ -280,17 +286,30 @@ def rush_tuft(seed=0, stems=12, h=27):
 
 
 def fern(fronds=6, length=13, seed=0, maiden=False):
+    """Divided leaves fanning from one crown, or a maidenhair's small round leaflets on wires."""
     def f():
         c = Canvas(); r = random.Random(seed)
-        for i in range(fronds):
-            a = -90 + (i - (fronds - 1) / 2) * (100 / fronds)
+        for i in sorted(range(fronds), key=lambda i: -abs(i - (fronds - 1) / 2)):
+            a = -90 + (i - (fronds - 1) / 2) * (130 / fronds)
             if maiden:
-                pts = curve(16, 31, 16 + math.cos(math.radians(a)) * length, 31 + math.sin(math.radians(a)) * length, 2, 8)
-                stem(c, pts, 1)
-                for x, y in pts[1:]: ellipse(c, x, y - 1, 1.8, 1.2, 'L', 3, seed=int(x))
+                pts = curve(16, 31, 16 + math.cos(math.radians(a)) * length, 31 + math.sin(math.radians(a)) * length, 2, 6)
+                stem(c, pts, 0)
+                for k, (x, y) in enumerate(pts[1:]):
+                    for side in (-1, 1): bunch(c, x + side * (2.4 - k * 0.2), y - 1 + k % 2, 2, 3 + (side < 0))
             else:
-                feather_leaf(c, 16, 31, a, length * r.uniform(0.8, 1.1), 3)
+                feather_leaf(c, 16, 31, a, length * r.uniform(0.85, 1.05), 2 + i % 2, width=2.6)
         rim(c); return c
+    return f
+
+
+def curly(seed=0):
+    """Curly bunches on short stalks (parsley)."""
+    def f():
+        c = Canvas(); r = random.Random(seed)
+        for x, y, s in ((8, 22, 3), (24, 22, 3), (12, 17, 4), (20, 17, 4), (16, 14, 4), (11, 25, 3), (21, 25, 3), (16, 22, 4)):
+            for (ax, ay), (bx, by) in zip(curve(16, 31, x, y, 0, 4), curve(16, 31, x, y, 0, 4)[1:]): line(c, ax, ay, bx, by, 'L', 1)
+            bunch(c, x, y, s, 3); bunch(c, x + r.choice((-2, 2)), y + 2, 2, 3)
+        return c
     return f
 
 
@@ -369,14 +388,14 @@ def shrub_flowers(flower='spiky', seed=0):
             for i in range(9):
                 x0 = 16 + r.uniform(-2, 2); lean = r.uniform(-10, 10)
                 pts = curve(x0, 31, x0 + lean, r.uniform(3, 9), lean * 0.3, 6); stem(c, pts, 3)
-                for x, y in pts[2:]: c.put(x + 1, y, 'P', 3); c.put(x - 1, y + 1, 'P', 2)
+                for x, y in pts[2:]: c.put(x, y, 'P', 4); c.put(x + 1, y, 'P', 3); c.put(x, y + 1, 'P', 2); c.put(x + 1, y + 1, 'P', 1)
         elif flower == 'grey':
-            twigs(c, 16, 31, 7, 12, 55, 1, seed)
+            twigs(c, 16, 31, 9, 15, 58, 1, seed)
             rr = random.Random(seed)
-            for i in range(90):
+            for i in range(30):
                 a = rr.uniform(0, 6.28); d = math.sqrt(rr.random())
                 x, y = 16 + math.cos(a) * d * 12, 15 + math.sin(a) * d * 8
-                c.put(x, y, 'L', 2 + rr.randint(0, 3) - (1 if math.sin(a) > 0.4 else 0))
+                bunch(c, x, y, 2 + rr.randint(0, 1), 3 + (1 if math.sin(a) + math.cos(a) < -0.3 else 0))
         else:
             twigs(c, 16, 31, 5, 9, 40, 1, seed)
             foliage(c, 16, 17, 12, 10, 3, seed=seed, leaf_len=3.2 if flower == 'truss' else 2)
@@ -556,7 +575,7 @@ add('coffee_bush', bush(12, 2, 1, leaf_len=3.6, seed=16), leaf='#2e5a2a', fruit=
 add('hazel_shrub', bush(6, 2, 1, leaf_len=3.8, seed=17), leaf='#4a7a2a', fruit='#a87a3e', wood='#6a5040')
 add('mint', herb(4, 4.2, 3.0, 3, 'leaf', 1), leaf='#4aa04a')
 add('basil', herb(3, 5, 3.6, 3, 'leaf', 2), leaf='#3e9a2e')
-add('parsley', fern(9, 15, 3), leaf='#3e8a2a')
+add('parsley', curly(3), leaf='#3e8a2a')
 add('sage', herb(4, 5, 2.6, 3, 'flower', 4, droop=0.5), leaf='#7a9a7a', petal='#9a7ac8')
 add('windroot', windswept(3), leaf='#8aa48c', petal='#f0e6b8', wood='#d8c8a0')
 add('wormwood', herb(5, 4, 1.6, 3, 'leaf', 5), leaf='#a4b4ac')
@@ -580,7 +599,6 @@ add('cattail', tuft_grass(9, 26, 'cattail', 6, 0.3), leaf='#5a8a3a', fruit='#6a4
 add('papyrus', tuft_grass(6, 26, 'papyrus', 7, 0.3), leaf='#5aa23a')
 add('rush', rush_tuft(8), leaf='#b0b0b0', fruit='#7a6a50')
 add('maidenhair_fern', fern(7, 16, 1, maiden=True), leaf='#9a9a9a')
-add('bracken', fern(7, 19, 2), leaf='#8a9a3a')
 add('horsetail', horsetail(), leaf='#5a9a3a', wood='#2a3a2a')
 add('chanterelle', mushroom('flat', 3, seed=1), petal='#f0a828', centre='#e8b84a', leaf='#4a7a2a')
 add('porcini', mushroom('dome', 2, seed=2), petal='#7a4a28', centre='#e0d4b0', leaf='#4a7a2a')

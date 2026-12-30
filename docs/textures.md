@@ -5,7 +5,7 @@ language in the `voxmar_texgen` crate docs), at 16×16 in the default pack. Voxm
 (`assets/packs/voxmar_hd`, Settings → Video → Textures) is the same art at 32×32: `texgen`
 draws each recipe twice as fine (`crates/texgen/src/scale.rs`), noise and stones in finer
 steps and hand-drawn sprites smoothed along their stairs. HD has recipes of its own only
-where twice the texels deserve another drawing (fish, machines, the altar, glass and water),
+where twice the texels deserve another drawing (fish, glass and water),
 so a fix to a recipe fixes both packs. This page is what every texture follows, so a thousand
 of them still read as one hand.
 
@@ -51,7 +51,13 @@ stylised shapes made stone and dirt "look terrible". The answer is in between, b
   that touches the edge kept as it is and the rest drawn anew, so any drawing runs on into any
   other: no cut cobbles, no grid of seams. A texture with other drawings is neither turned nor
   mirrored, so its light always comes from one side.
-- What touches the edge does repeat with every block, so keep it plain: give a striking motif
+- Ground and rock go further: `sheets.ron` gives a block a drawing three or four blocks across,
+  and each face shows its own piece of it by where the block is, so shapes as broad as a block
+  run on over a cliff or a cave wall. Those are drawn in `recipes/sheets.ron`: large, quiet
+  shapes a shade apart, since torchlight makes much of little; fewer marks than you think. The
+  one-block texture stays for icons. Every piece is a texture layer, and graphics cards give
+  2048, so sheets are for what is seen by the hundred (a client test counts them).
+- With variants, what touches the edge does repeat with every block, so keep it plain: give a striking motif
   (a pebble, a knot) a `margin`, and keep broad noise faint.
 - Boards run through some blocks and end in others (`Boards(through: …)`), so a plank wall has
   boards of many lengths.
@@ -67,6 +73,15 @@ stylised shapes made stone and dirt "look terrible". The answer is in between, b
   `Scatter` of flakes, chips or clods written as shade shifts (`+1`, `-1`), so they work on
   any palette.
 - **Masonry and boards**: `Cells`, `Bricks`, `Boards`, with one lit lip and one dark joint.
+- **Machines** are drawn on shared grounds (`machine/plate`, `machine/steel`, `machine/timber`,
+  `machine/brick` in `machines.ron`): one metal for an age, wells dark along the top and lit
+  along the bottom, a tier's colour in a band.
+- **Plants** (32×32, `tools/plants`): a silhouette with air in it. A flower is a foot of leaves,
+  stems you can see and a handful of blossoms four to seven texels across, set apart; a bush is
+  bunches of leaves heaped back to front, lit from the top left. Leaves a little brighter than
+  the grass they stand in, never emerald.
+- **Bark** is broad plates a shade apart with few furrows: close up it is texture, and a post
+  forty blocks off must still read as wood, not as scribble.
 - **Icons**: a 16×16 `Grid`. Fill the slot (a texel or two of margin), one clear silhouette,
   a big form lit from the top left, then one or two details that say what it is. Palettes of
   three shades can be drawn with five: `fruit:1.5` is halfway between two.

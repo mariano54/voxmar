@@ -86,6 +86,14 @@ pub struct Target {
 }
 
 impl Target {
+    /// Seconds to the next tap of the mining under way (the last is the break), which the
+    /// hand's stroke meets.
+    pub fn next_tap(&self) -> Option<f32> {
+        let (_, progress) = self.breaking?;
+        let taps = taps_in(self.mining_seconds);
+        Some((((progress * taps).floor() + 1.0) / taps).min(1.0) - progress).map(|left| left * self.mining_seconds)
+    }
+
     /// How long the block being mined takes to break, as worked out when the mining began.
     pub fn mining_seconds(&self) -> Option<f32> {
         self.mining.is_some().then_some(self.mining_seconds)
@@ -308,6 +316,14 @@ fn eats(food: bool, placeable: bool, on_creature: bool, on_block: bool, sowing: 
     food && !on_creature && (!on_block || !placeable) && !sows
 }
 
+/// Taps a second while mining: the pace of the hand's strokes.
+const TAPS: f32 = 3.0;
+
+/// The taps in mining a block that takes `seconds`.
+fn taps_in(seconds: f32) -> f32 {
+    (seconds * TAPS).max(1.0)
+}
+
 /// Mining proposes `core:mine` and shows progress over the same duration the server
 /// uses; releasing the button or looking away cancels it. Placing proposes `core:place`.
 /// Both are predicted locally and corrected by the server if it disagrees.
@@ -354,9 +370,9 @@ fn break_and_place(
             Some((pos, progress)) if pos == hit.block => {
                 let step = time.delta_secs() / target.mining_seconds.max(0.05);
                 let block = world.block(pos).unwrap_or(BlockId::AIR);
-                // A tap sound four times a second while mining, rising a little as it nears
-                // giving; the last one is the break.
-                let taps = (target.mining_seconds * 4.0).max(1.0);
+                // A tap sound with every stroke while mining, rising a
+                // little as it nears giving; the last one is the break.
+                let taps = taps_in(target.mining_seconds);
                 if progress + step < 1.0 && ((progress + step) * taps).floor() > (progress * taps).floor() {
                     cues.write(SoundCue::for_block(&world, block, Cue::Hit).pitched(0.96 + 0.1 * progress).scaled(0.85 + 0.25 * progress));
                 }

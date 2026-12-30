@@ -1,109 +1,111 @@
-# The item in the hand
+# The hands and what they hold
 
-Oct 13, 2026. Mariano's playtest: "I'm not seeing the weapon in first person, I'm not
-seeing what I am holding." Nothing had ever drawn it. Now the item in the selected hotbar
-slot is drawn low in the right of the view.
+Dec 29, 2026 (the AAA pass). The player sees their own hands: low-poly, with a pixel skin and
+fingers, in the sleeve their shirt gives them, gripping a modelled sword, axe or bow, a block
+on an open palm, or food between finger and thumb. Before this a tool was its icon given
+thickness, floating, and the empty hand three cubes.
 
 ## What is drawn
 
 | Held | Drawn as |
 | --- | --- |
-| A tool or weapon, any other item | its icon (the block texture of the item) as a thin sprite, the way a dropped item is |
-| A block | a small cube, a corner towards the player |
-| Nothing | nothing |
+| A weapon or tool | its own model, in the hand; the left hand on a spear's shaft too, a bow in the left and the right on its string with an arrow |
+| A block | a small cube on the open palm |
+| Any other item | its icon given thickness, between finger and thumb; the icon's near-black ring takes a deep shade of what it borders, so nothing held has a black border (`unringed` in `items.wgsl`) |
+| Nothing | both bare hands: the right at rest, the left up as they fight |
+| A shield worn | on the left arm, unless what is held takes both hands |
 
-It is the dropped-item renderer (`render/items.rs`, `items.wgsl`) with one more thing an item
-can be: *held*, placed in the camera's frame instead of the world. The shader reads the
-camera's axes itself, so the hand moves with the very view the frame is drawn with and never
-lags a frame behind the head, and it holds the item's depth just inside the near plane, so a
-wall the player stands against cannot cut it. It is queued for the camera only, so it casts no
-shadow. It takes the sky and block light at the player's eye (measured again as they move and
-every 0.2 s, and eased at 8 a second), so it is dark in a dark cave and warm beside a torch.
-A light carried (`held_light:N`: the firebrand 8, burning down in the hand; the torch 12,
-burning nothing down) lights the hand and what is around it, and keeps monsters from coming
-up near its bearer as a torch set down does; load refuses one brighter in hand than set down.
-The firebrand burns out to a charred stick, whose end on a fresh stick tips one torch, so
-the first light leads to the lasting one before there is coal.
+The same models lie on the ground when dropped and are in other players' hands. What a sling or a
+bow looses flies as a model too (`missiles`).
 
-## The empty hand
+## The models
 
-With nothing held the player sees their own fist and forearm (`bare` in `held.ron`): a row of
-cubes, the fist at the pose and each piece of the arm a set spacing further back toward the
-elbow, drawn like a held block, in the hand's light. The drawings are `block/held_fist`,
-`block/held_arm` and `block/held_sleeve` (`recipes/hand.ron`, drawn for this game); a pack
-redraws them by those names, and one it lacks is a skin-coloured placeholder. All of the hand
-is drawn at one depth in front of the world, so the pieces go nearest last. It punches (peaking
-as the fist's 0.08 s wind-up ends), jabs at a block while digging, dips for a use, raises the
-fist when guarding (with a shield worn: bare fists have no guard of their own), and dodges and
-flinches as anything held does. A pack without `bare` draws no empty hand.
+`tools/models/held` makes them: Python run in Blender (`blender -b --factory-startup -P
+tools/models/held/build.py`, `-- NAME... --sheet DIR` for some, with renders to look at),
+writing `assets/models/held/NAME.glb`. The same scripts write the same bytes.
 
-## What it does
+- `kit.py`: a mesh is built of lofts and flat faces, each with its own patch of an atlas at one
+  texel size (6.5 mm, so a hand is about 14 texels across). A painter is asked for every texel's
+  ramp and shade by where it lies on the model; what is hidden round a texel is baked into its
+  shade (rays against the model), which is what grounds fingers and guards.
+- A skin holds no colours: red is the **ramp** (metal, wood, skin, ...), green the **shade** (0 to
+  7). A **palette** in `held.ron` says which run of colours each ramp takes. So one sword is iron,
+  bronze or copper, and a hand is its player's own skin and shirt (`player_look.ron`'s, by name).
+- Gloves and a coat worn colour the hand and the sleeve (`clad`).
+- `hand.py`: the right hand, gripping the Y axis at its origin; the left is it mirrored. Its poses
+  (`grip`, `fist`, `loose`, `hold`, `pinch`) are morph targets over the same corners, as a bow's
+  draw, a sling's swing and shears' closing are.
+- `weapons.py`, `tools_.py`: one shape a class for metal, one knapped and lashed for flint and
+  stone. Empty nodes name places: `edge0` and `edge1` (what leaves the ribbon), `nock0` and
+  `nock1`.
 
-`client/src/held.rs` moves it from what the player does, all timed by the things that time
-those:
+A new tier is two lines of `held.ron` (its ramp, its palette) and a line for each item. A pack may
+replace a model with its own `models/held/NAME.glb`.
 
-- A breath at rest and a sway with the walk (the speed along the ground).
-- Switching to it brings it up from below in a quarter of a second.
-- A **dig** swing, repeated while the left button is held with no creature in the way.
-- An **attack** swing when the fight's rhythm starts over (a click that swings, at once or held
-  for the beat), not for a bite of food, a raised guard, or a switch of what is held. It peaks
-  as the server judges its blow: the wielded class's wind-up (`combat.ron`: dagger 0.06 s,
-  sword 0.10, spear 0.12, axe and sling 0.15, mace 0.18, bow 0.2), whatever the stroke's own
-  `seconds`, which then pace only the follow-through back to rest. Timed in game seconds, never
-  by the frame rate; a landed blow's hit-stop holds it still.
-- A **dodge** when a dash begins, the hand left behind on the side dodged to (the data is the
-  dodge to the right; to the left mirrors it), and a **flinch** when a blow is taken unguarded.
-  The view tips with the dodge (`combat_fx.ron` camera `dodge_lean`, with Screen shake).
-- A **place** dip on a right click (placing, using, eating), not with the guard up.
-- The **guard** stance while the guard is up, and the **eat** stance, food lifted to the face,
-  while eating.
+`held/glb.rs` reads them: one mesh of loose triangles, morph targets, the PNG inside and named
+nodes. It is small on purpose, to be made one with the creatures' loader.
+
+## Drawing (`render/models.rs`)
+
+Every model's corners are in one storage buffer and every skin in one atlas, read once. A thing
+drawn is one short draw between two of its poses, lit as the terrain is, with a key light from
+over the eye's shoulder so its facets read in any light, and polished ramps catching the sky and
+sun. What is in the player's hand is placed in the camera's axes by the shader itself, so it
+never trails the view by a frame, with a field of view of its own (`view_model.wgsl`: 60 degrees,
+so a wide view or a sprint does not stretch it) and its depth squeezed into the last tenth before
+the near plane: it sorts among itself and no wall cuts it. It casts no shadow. It takes the sky
+and block light at the player's eye, eased, and a light carried (`held_light:N`) lights it and
+what is around it.
+
+## Moving (`held/motion.rs`)
+
+The hand is placed by its grip: where it is, where the `tip` of what it holds points and which way
+its `edge`, and so the knuckles, face. Everything is in layers:
+
+1. A stance: rest, sprint, guard, eating, eased between.
+2. A clip over it: a blow or a stroke at a block, along a smooth curve (a cubic through its keys
+   that never swings past one) from **wherever the hand is**, so nothing ever jumps.
+3. Laid over both: the breath and the step, the lag of the hand behind a turning view (a spring,
+   so it swings past as the view stops), a lift as the player falls, a dodge, a flinch, the place
+   nudge, a bite, and a thing put away before another comes up.
+
+**The server's timing is the truth.** A clip's key at `t: 0` is the blow, and lands when the blow is
+judged: the weapon class's wind-up (`combat.ron`) after the click, or for a click held for the beat
+as long as the beat is off, the hand drawing back meanwhile. A shot's is when its string is let go.
+Keys before it are shares of the wind-up, after it seconds.
+
+- **Blows follow one another.** A sword slashes to the left, and holds there, ready, until its
+  next beat has passed; the next blow comes back from there; the one that spends the pips is a cleave from
+  overhead. Left alone the hand goes back to rest and starts over.
+- **A blow drags.** Going through a creature it slows (`bite`) until the server answers, at most
+  0.035 s; then the hit-stop holds it.
+- **A stroke at a block meets its tap** (`Target::next_tap`, three a second): the sound, the chips and the
+  pick land together.
+- An arm runs from the wrist toward its elbow (`held/rig.rs`), bending as a wrist does, so a hand may
+  be put anywhere by data and its arm follows.
 
 ## Data: `held.ron` in a texture pack
 
-`assets/packs/default/held.ron` (Voxmar HD builds on it). A pack's own entries replace those of
-the packs below, entry by entry, and the game logs which: the hand's motion, each move, the
-pose of a block or of any other item, a kind by its `tag`. A new kind goes ahead of the older
-ones. The kinds are matched against the held item's tags in order (`sword`, `dagger`, `spear`,
-`weapon`, `pickaxe`, `axe`, `shovel`, `hoe`, `knife`, `shears`, `rod`, `light`, `edible`); no
-tag fits, and the block or sprite pose is used. A kind may carry its own `moves`.
-
-Every number is checked at launch (`Book::finish`): all parts present, finite, sizes and
-distances in range, strokes 0.05 to 3 s, a kind not listed twice. Anything wrong is a warning
-and then nothing is drawn in the hand (the tests hold the shipped file to this). A kind whose
-tag no item has is left out with a warning, and a test fails for the shipped file.
-
-## Audit of the player's fight moves (October 2026)
-
-Before: every swing peaked at its stroke's own pace, after the server had judged the blow
-(sword 0.17 s against a 0.10 s wind-up, dagger 0.10 against 0.06, spear 0.20 against 0.12, mace
-0.23 against 0.18, axe 0.23 against 0.15); the dagger and spear thrusts barely moved; a dodge and
-a blow taken did nothing in the hand. After: the peaks meet the wind-ups, the thrusts reach
-further, and dodge and flinch moves exist (`/mnt/project-files/combat/player-swing-before-after.png`).
-The guard already rose in its 0.14 s stance, well inside the 0.3 s tells. Still open: the empty
-hand (fists) drew nothing, so a punch had no first-person move at all; it now has the fist and
-arm above (`/mnt/project-files/combat/empty-hand-before-after.png`).
+`assets/packs/default/held.ron` (Voxmar HD builds on it) says all of it, with its own notes at the top. A
+pack's own entries replace those of the packs below part by part, and the game logs which: the body's
+motion, a move, a kind by its `tag`, a model by what it is `of`, a ramp or a palette by its name.
+Kinds are matched against the held item's tags in order; one that has no model is held only as a
+kind that says how an icon `sits`, else as a block or `sprite`. Every number is checked at launch
+(`Book::finish`); anything wrong is a warning, and then no hand is drawn (the tests hold the
+shipped file to this).
 
 ## Tests and the gate
 
-- `held.rs`: the shipped file loads and holds every item tagged `weapon` or `tool` as its own
-  kind; every pose rests in the lower right clear of the crosshair, and every move stays in
-  frame, at 4:3, 16:9 and 21:9; the raise, strokes (repeat while the button is held, stop when
-  let go), stances, swing detection, light easing, and a later pack's replacements; a swing
-  peaks within 1/240 s of every wind-up for every kind, the same at 20 and 480 frames a second,
-  and holds still while frozen; a dodge leans to its side and a blow taken knocks the hand.
-- The gate's `held` step (docs/quality.md): shots of the empty hand, an iron sword and a stone
-  block under the open sky, and the sword in a sealed stone box. The `weapon` step's first
-  swing at the bear is watched in the hand on a fixed 1/60 s clock (`HeldClock`): it must peak
-  within a frame of the sword's wind-up, go all the way out, come back to rest and be
-  answered by the server, shot as it connects (`player swing`).
-- The gate's `strike` step strikes the snail with the empty hand and watches its first punch
-  the same way (`player punch`), and that the hand was drawn with every piece of the arm.
-- `VOXMAR_HELD_PREVIEW=DIR cargo test -p voxmar_client bare_hand_strip -- --ignored` writes
-  `bare.png`: the empty hand's punch, dig, use, guard, dodge, flinch and raise, frame by frame,
-  through the same maths as the shader (cubes, each covering those before it).
-- `VOXMAR_HELD_PREVIEW=DIR cargo test -p voxmar_client held_swing_strip -- --ignored
-  --nocapture` writes `swings.png`: each weapon's swing, the guard, both dodges and the flinch,
-  frame by frame at 1/30 s, the judged frame in red and the peak in yellow.
-- To look at the poses without a GPU: `VOXMAR_HELD_PREVIEW=DIR cargo test -p voxmar_client
-  held_preview -- --ignored` writes a contact sheet of flat renderings of the poses through the
-  same maths.
+- `held/tests.rs`: every weapon and tool has a kind and a model; at rest everything is low, right
+  and clear of the crosshair at 4:3, 16:9 and 21:9; every edged blow crosses the crosshair as it is
+  judged at 30 and 240 frames a second; swings are nearest their blow then, and come back to rest at
+  20, 60 and 480; combos, drag, freeze, taps, lag, dodge and flinch; a later pack; a broken one.
+- `VOXMAR_HELD_PREVIEW=DIR cargo test -p voxmar_client held_sheets -- --ignored` (with
+  `VOXMAR_HELD_ONLY=sword,bow`) writes contact sheets of every stance, blow and stroke without a
+  GPU, through the same maths and models.
+- In the game: `--capture OUT --hold iron_sword --command "/give iron_sword" --press left --repeat
+  --clip 2.4`.
+- The gate's `held` step shoots the empty hand, a sword and a block in the open and a sword in a
+  sealed box; the `weapon` and `strike` steps watch the first swing and the first punch in the hand
+  on a fixed 1/60 s clock (`HeldClock`): nearest their blow within a frame of the wind-up, back to
+  rest, answered by the server, and drawn with every model of the hands.

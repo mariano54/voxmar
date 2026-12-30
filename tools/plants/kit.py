@@ -159,16 +159,41 @@ def ellipse(c,cx,cy,rx,ry,mat,sh,jag=0.0,seed=0,keep=1.0):
                 lit=-(u+v)
                 s=sh+(1 if lit>0.5 else 0)+(1 if lit>1.0 else 0)-(1 if lit<-0.6 else 0)-(1 if d>0.85 and u+v>0 else 0)
                 c.put(x,y,mat,s)
+# Bunches of leaves as they sit on a bush: `+` lit, `=` in the light, `-` in shade, `_` deep.
+BUNCHES = {
+    2: ['+=-', '=-_'], 3: ['.+=.', '+==-', '=--_', '.-_.'], 4: ['.++=.', '++==-', '===--', '=---_', '.-__.'],
+    5: ['..++=..', '.+++==-', '++===--', '====---', '=----__', '.-___..'],
+}
+def bunch(c,x,y,size,sh,mat='L',ragged=0):
+    """One bunch of leaves round (x, y), lit on its upper left."""
+    look=BUNCHES[max(2,min(5,int(round(size))))]
+    x0,y0=int(round(x))-len(look[0])//2,int(round(y))-len(look)//2
+    for dy,row in enumerate(look):
+        for dx,ch in enumerate(row):
+            if ch!='.': c.put(x0+dx,y0+dy,mat,sh+{'+':1,'=':0,'-':-1,'_':-2}[ch])
 def foliage(c,cx,cy,rx,ry,sh=3,seed=0,leaf_len=2.6,density=1.0):
-    """A bush crown of many small leaves, lit from the top left, darker inside."""
-    r=random.Random(seed)
-    ellipse(c,cx,cy,rx*0.9,ry*0.9,'L',sh-1,jag=0.3,seed=seed)
-    n=int(rx*ry*0.55*density)
-    for i in range(n):
+    """A bush crown: bunches of leaves heaped back to front, the top left ones in the light,
+    the lower right ones in the shade, dark hollows between them, a bumpy outline."""
+    r=random.Random(seed); size=leaf_len+0.6
+    spots=[]
+    for _ in range(900):
         a=r.uniform(0,2*math.pi); d=math.sqrt(r.random())
-        x=cx+math.cos(a)*d*rx; y=cy+math.sin(a)*d*ry
-        lit=-(math.cos(a)+math.sin(a))*d
-        leaf(c,x,y,r.uniform(0,360),leaf_len*r.uniform(0.7,1.2),leaf_len*0.8,sh+(1 if lit>0.3 else 0)-(1 if lit<-0.5 else 0))
+        x,y=cx+math.cos(a)*d*(rx-size*0.5),cy+math.sin(a)*d*(ry-size*0.45)
+        if all(math.hypot(x-px,(y-py)*1.15)>=size*0.82/density**0.5 for px,py in spots): spots.append((x,y))
+    ellipse(c,cx,cy,rx*0.8,ry*0.78,'L',0,jag=0.2,seed=seed)
+    spots.sort(key=lambda p:(p[1]+r.uniform(-2,2)))
+    for x,y in spots:
+        lit=-((x-cx)/rx+(y-cy)/ry)
+        bunch(c,x,y,size+r.uniform(-0.6,0.6),sh+(1 if lit>0.75 else 0)-(1 if lit<-0.35 else 0))
+def blade(c,x,y,h,lean,sh,tip=5,width=2.0,mat='L'):
+    """One blade of grass from (x, y) up `h`, curving over by `lean`: tapering to a light tip,
+    dark at its foot, lit along its left edge."""
+    n=max(int(h*3),1)
+    for i in range(n+1):
+        t=i/n; X,Y=x+lean*t*t,y-h*t; w=max(1,round(width*(1-t*0.75)))
+        s=sh-1 if t<0.22 else sh+1 if t>0.72 else sh
+        for k in range(w): c.put(X+k,Y,mat,s if k==0 else s-1)
+    c.put(x+lean,y-h,mat,tip)
 def berry(c,x,y,mat='F',size=1):
     """A round berry with a highlight."""
     x,y=int(round(x)),int(round(y))
@@ -193,14 +218,19 @@ def twigs(c,x,y,n,h,spread,sh=1,seed=0):
         if l>5:
             mx,my=(x+x1)/2,(y+y1)/2; a2=a+r.choice((-35,35))
             line(c,mx,my,mx+math.cos(math.radians(a2))*l*0.4,my+math.sin(math.radians(a2))*l*0.4,'W',sh)
-def feather_leaf(c,x,y,ang,length,sh=3,mat='L'):
-    """A fine, divided leaf (carrot, dill, fern frond): a rib with short side strokes."""
-    a=math.radians(ang); dx,dy=math.cos(a),math.sin(a)
-    n=int(length)
-    for i in range(n):
-        px,py=x+dx*i,y+dy*i; c.put(px,py,mat,sh-1)
-        if i>0 and i%2==0:
-            w=max(1,int((1-i/n)*3))
-            for side in (-1,1):
-                for k in range(1,w+1):
-                    c.put(px-dy*side*k+dx*k*0.5,py+dx*side*k+dy*k*0.5,mat,sh+(1 if side<0 else 0))
+def feather_leaf(c,x,y,ang,length,sh=3,mat='L',width=None):
+    """A divided leaf (carrot, dill, a fern's frond) as one tapering shape with a toothed edge:
+    lit above its rib, shaded below."""
+    a=math.radians(ang); dx,dy=math.cos(a),math.sin(a); nx,ny=-dy,dx
+    if (nx+ny)>0: nx,ny=-nx,-ny
+    width=width or max(1.6,length*0.2)
+    n=int(length*3)
+    for i in range(n+1):
+        t=i/n; along=t*length
+        half=width*math.sin(math.pi*min(1,0.18+t*0.82))**0.8
+        if int(along)%3==2: half-=1.1
+        for k in range(-int(half*3),int(half*3)+1):
+            o=k/3; X=x+dx*(along-abs(o)*0.5)+nx*o; Y=y+dy*(along-abs(o)*0.5)+ny*o
+            c.put(X,Y,mat,sh+(1 if o>0.4 else 0)-(1 if o<-0.4 else 0))
+    for i in range(int(length*0.8*2)):
+        c.put(x+dx*i/2,y+dy*i/2,mat,sh-1)
