@@ -19703,11 +19703,12 @@ fn item_count(world: &World, name: &str) -> u32 {
     (0..voxmar_engine::inventory::SLOTS).filter_map(|slot| player.inventory.get(slot)).filter(|s| s.item == item).map(|s| s.count as u32).sum()
 }
 
-/// The sun low in the morning sky, a bright disc in a sky that darkens upwards; at night
-/// the moon, opposite the sun, and stars around it.
+/// The sun low in the morning sky, a bright disc over a horizon it warms; by day a sky that
+/// darkens upwards from a horizon still blue; at night the moon, opposite the sun, and stars around it.
 fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
-    // Morning (ticks after sunrise), sunset with the sun a few degrees up, and midnight.
+    // Morning (ticks after sunrise), full day with the sun high, sunset with the sun a few degrees up, and midnight.
     const MORNING: u64 = 1920;
+    const DAY: u64 = 5000;
     const SUNSET: u64 = 15_830;
     const MIDNIGHT: u64 = 20_000;
     let ticks = world.resource::<crate::render::DayCycle>().ticks.rem_euclid(voxmar_protocol::TICKS_PER_DAY as f64);
@@ -19738,6 +19739,18 @@ fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             let at = light_on_screen(world);
             gate.check("sky: sun", disc(&shot, at, "sun"));
             let horizon = horizon_on_screen(world);
+            gate.check("sky: sunrise", sunrise(&shot, horizon));
+            world.resource::<Net>().command(&format!("time set {DAY}"));
+            gate.advance(now);
+        }
+        // The same way by full day, a little above level: the sun stands far overhead.
+        3 if at(DAY) && in_phase > 0.5 => {
+            world.resource_mut::<LocalPlayer>().pitch = DAY_PITCH;
+            gate.advance(now);
+        }
+        4 if in_phase > 0.3 => {
+            let Some(shot) = gate.shot(world, "day") else { return };
+            let horizon = horizon_on_screen(world);
             gate.check("sky: day", gradient(&shot, horizon));
             // Up above the top of the world, as a flying player can go: by teleport, for the
             // server refuses a move that jumps hundreds of blocks in one step.
@@ -19751,8 +19764,8 @@ fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
         // Flying until the teleport lands: the player's own movement stops flying on a step
         // that meets the ground, which a server running behind leaves time for before it
         // moves them, and then they fall from the top of the world.
-        3 if world.resource::<LocalPlayer>().position.y <= ABOVE_THE_WORLD - 1.0 => world.resource_mut::<LocalPlayer>().flying = true,
-        3 if in_phase > 0.5 => {
+        5 if world.resource::<LocalPlayer>().position.y <= ABOVE_THE_WORLD - 1.0 => world.resource_mut::<LocalPlayer>().flying = true,
+        5 if in_phase > 0.5 => {
             let Some(shot) = gate.shot(world, "above the world") else { return };
             gate.check("sky: above the world", sky_lit(&shot));
             let feet = gate.feet;
@@ -19763,17 +19776,17 @@ fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             gate.advance(now);
         }
         // At sunset, the sky above the horizon towards the sun, then away from it.
-        4 if at(SUNSET) && in_phase > 0.5 => {
+        6 if at(SUNSET) && in_phase > 0.5 => {
             aim_at_light(world);
             world.resource_mut::<LocalPlayer>().pitch = 0.15;
             gate.advance(now);
         }
-        5 if in_phase > 0.3 => {
+        7 if in_phase > 0.3 => {
             let Some(_) = gate.shot(world, "sunset towards") else { return };
             world.resource_mut::<LocalPlayer>().yaw += std::f32::consts::PI;
             gate.advance(now);
         }
-        6 if in_phase > 0.3 => {
+        8 if in_phase > 0.3 => {
             let Some(away) = gate.shot(world, "sunset away") else { return };
             let towards = gate.earlier_shot("sunset towards");
             let result = towards.ok_or_else(|| "no shot towards the sunset".to_owned()).and_then(|towards| sunset(&towards, &away));
@@ -19781,11 +19794,11 @@ fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             world.resource::<Net>().command(&format!("time set {MIDNIGHT}"));
             gate.advance(now);
         }
-        7 if at(MIDNIGHT) && in_phase > 0.5 => {
+        9 if at(MIDNIGHT) && in_phase > 0.5 => {
             aim_at_light(world);
             gate.advance(now);
         }
-        8 if in_phase > 0.3 => {
+        10 if in_phase > 0.3 => {
             let Some(shot) = gate.shot(world, "moon") else { return };
             let at = light_on_screen(world);
             gate.check("sky: moon", disc(&shot, at, "moon"));
@@ -19795,14 +19808,14 @@ fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             player.pitch = 1.0;
             gate.advance(now);
         }
-        9 if in_phase > 0.3 => {
+        11 if in_phase > 0.3 => {
             let Some(shot) = gate.shot(world, "stars") else { return };
             gate.check("sky: stars", stars(&shot));
             // Down at the land around, lit by the night sky alone.
             world.resource_mut::<LocalPlayer>().pitch = -0.6;
             gate.advance(now);
         }
-        10 if in_phase > 0.3 => {
+        12 if in_phase > 0.3 => {
             let Some(shot) = gate.shot(world, "night ground") else { return };
             gate.check("sky: night ground", night_ground(&shot));
             gate.next(Step::Tree, now);
@@ -19812,7 +19825,7 @@ fn sky(world: &mut World, gate: &mut Gate, now: f32, in_phase: f32) {
             gate.check("sky", Err(why));
             gate.next(Step::Tree, now);
         }
-        4 | 7 if gate.server_in_phase() > 5.0 => {
+        3 | 6 | 9 if gate.server_in_phase() > 5.0 => {
             gate.check("sky", Err(format!("the time of day did not change: {ticks:.0} ticks")));
             gate.next(Step::Tree, now);
         }
@@ -21367,7 +21380,44 @@ fn disc(shot: &Image, at: Option<Vec2>, what: &str) -> Result<String, String> {
     }
 }
 
-/// A day sky darkens from the horizon upwards: in a shot aimed at the morning sun, the clear
+/// Least levels by which the sky just above the horizon is redder (red less blue) than the top
+/// of the sky towards the morning sun (the gate's morning sky: about 70).
+const SUNRISE_WARMTH: f32 = 30.0;
+
+/// The low sun warms the horizon under it: in a shot aimed at the morning sun, the sky a little
+/// above the horizon (`horizon`, how far down the shot it is drawn) is redder than the sky at
+/// the top.
+fn sunrise(shot: &Image, horizon: Option<f32>) -> Result<String, String> {
+    let (w, h, data) = pixels(shot)?;
+    sky_warmth(w, h, data, horizon)
+}
+
+fn sky_warmth(w: usize, h: usize, data: &[u8], horizon: Option<f32>) -> Result<String, String> {
+    let (top, low) = sky_bands(h, horizon);
+    // The median pixel's, so hills and words over a part of the band do not decide it.
+    let warmth = |(y0, y1): (usize, usize)| {
+        let mut values: Vec<i32> = data[y0 * w * 4..y1 * w * 4].as_chunks::<4>().0.iter().map(|p| p[0] as i32 - p[2] as i32).collect();
+        values.sort_unstable();
+        values.get(values.len() / 2).copied().unwrap_or(0) as f32
+    };
+    let (high, near) = (warmth(top), warmth(low));
+    let seen = format!("red less blue is {near:.0} above the horizon and {high:.0} at the top");
+    if near - high >= SUNRISE_WARMTH { Ok(format!("the low sun warms the horizon: {seen}")) } else { Err(format!("the low sun leaves the horizon cold: {seen}")) }
+}
+
+/// The rows of a shot of the sky judged as its top and as just above the horizon: the first 12
+/// in a hundred, and from a tenth of the shot above the horizon to just above its haze; half way
+/// down the shot when where the horizon is drawn is not known.
+fn sky_bands(h: usize, horizon: Option<f32>) -> ((usize, usize), (usize, usize)) {
+    let top = (0, h * 12 / 100);
+    let horizon = horizon.map_or(h / 2, |y| (y.max(0.0) as usize).min(h));
+    (top, (horizon.saturating_sub(h / 10).max(top.1), horizon.saturating_sub(h * 3 / 100).max(top.1)))
+}
+
+/// How far above level the gate looks at the day sky, in radians, so its horizon is in view.
+const DAY_PITCH: f32 = 0.12;
+
+/// A day sky darkens from the horizon upwards: in a shot of the full day's sky, the clear
 /// sky at the top differs from the clear sky a little above the horizon (`horizon`, how far
 /// down the shot it is drawn). Only clear sky is compared, by its median colour: given the
 /// whole of each band, a cloud over the top of the frame, or the sea and land below the
@@ -21378,19 +21428,16 @@ fn gradient(shot: &Image, horizon: Option<f32>) -> Result<String, String> {
     sky_gradient(w, h, data, horizon)
 }
 
-/// How much bluer than red a pixel must be to count as clear sky: the morning sky is 60 to
+/// How much bluer than red a pixel must be to count as clear sky: the day sky is 60 to
 /// 90 levels bluer, while clouds, the sun's glow and hills in the haze are at most about 30.
 const CLEAR_SKY: i32 = 40;
 /// Least levels the clear sky's top and its colour just above the horizon differ by (the
-/// gate's morning sky: about 31).
+/// gate's day sky: about 31).
 const SKY_GRADIENT: f32 = 15.0;
 
 fn sky_gradient(w: usize, h: usize, data: &[u8], horizon: Option<f32>) -> Result<String, String> {
-    let top = (0, h * 12 / 100);
-    // From a tenth of the shot above the horizon to just above its haze; half way down the
-    // shot when where the horizon is drawn is not known.
-    let horizon = horizon.map_or(h / 2, |y| (y.max(0.0) as usize).min(h));
-    let low = (horizon.saturating_sub(h / 10).max(top.1), horizon.saturating_sub(h * 3 / 100).max(top.1));
+    let (top, low) = sky_bands(h, horizon);
+    let horizon = horizon.map_or(h / 2, |y| y.max(0.0) as usize);
     let clear = |(y0, y1): (usize, usize)| {
         let mut channels: [Vec<u8>; 3] = default();
         for y in y0..y1 {
@@ -22695,7 +22742,7 @@ mod tests {
     }
 
     /// A 960×540 shot with the horizon at row `horizon`: `sky(x, y)` above it, the sea below
-    /// (as pale as the sky over it, as in the gate's morning shot).
+    /// (as pale as the sky over it, as in the gate's day shot).
     fn shot(horizon: usize, sky: impl Fn(usize, usize) -> [u8; 3]) -> (usize, usize, Vec<u8>) {
         let (w, h) = (960, 540);
         let mut data = Vec::with_capacity(w * h * 4);
@@ -22708,9 +22755,9 @@ mod tests {
         (w, h, data)
     }
 
-    /// The gate's morning sky as drawn: (153, 193, 241) at the top, (188, 216, 246) at the
+    /// The gate's day sky as drawn: (153, 193, 241) at the top, (188, 216, 246) at the
     /// horizon.
-    fn morning(y: usize, horizon: usize) -> [u8; 3] {
+    fn day(y: usize, horizon: usize) -> [u8; 3] {
         let t = y as f32 / horizon as f32;
         let mix = |a: f32, b: f32| (a + (b - a) * t).round() as u8;
         [mix(153.0, 188.0), mix(193.0, 216.0), mix(241.0, 246.0)]
@@ -22739,7 +22786,7 @@ mod tests {
             match (big, small) {
                 (true, _) if y > 120 => [186, 183, 187],
                 (true, _) | (_, true) => [240, 238, 236],
-                _ => morning(y, HORIZON),
+                _ => day(y, HORIZON),
             }
         };
         let (w, h, sky) = shot(HORIZON, clouded);
@@ -22751,11 +22798,29 @@ mod tests {
         assert!(sky_gradient(w, h, &sky, Some(HORIZON as f32)).is_err());
     }
 
+    #[test]
+    fn a_sunrise_warms_the_horizon() {
+        // The gate's sunrise as drawn: (165, 181, 221) at the top, (232, 214, 215) low down.
+        let sunrise = |y: usize| {
+            let t = (y as f32 / (HORIZON as f32 * 0.8)).min(1.0);
+            let mix = |a: f32, b: f32| (a + (b - a) * t).round() as u8;
+            [mix(165.0, 232.0), mix(181.0, 214.0), mix(221.0, 215.0)]
+        };
+        let (w, h, sky) = shot(HORIZON, |x, y| if x < 300 && y > HORIZON - 60 { [84, 53, 37] } else { sunrise(y) });
+        let result = sky_warmth(w, h, &sky, Some(HORIZON as f32));
+        assert!(result.is_ok(), "{result:?}");
+        // The full day's sky is no sunrise, nor is one of a single colour, however warm.
+        for flat in [shot(HORIZON, |_, y| day(y, HORIZON)), shot(HORIZON, |_, _| [232, 200, 180])] {
+            let result = sky_warmth(w, h, &flat.2, Some(HORIZON as f32));
+            assert!(result.as_ref().is_err_and(|e| e.contains("cold")), "{result:?}");
+        }
+    }
+
     /// The day check over shots the gate saved (`VOXMAR_SKY_SHOTS`, paths split by `:`),
-    /// with the horizon where the gate's morning pose draws it.
+    /// with the horizon where the gate's day pose draws it.
     #[test]
     #[ignore = "reads shots from VOXMAR_SKY_SHOTS"]
-    fn saved_morning_shots_show_the_gradient() {
+    fn saved_day_shots_show_the_gradient() {
         let paths = std::env::var("VOXMAR_SKY_SHOTS").expect("VOXMAR_SKY_SHOTS");
         let horizon = std::env::var("VOXMAR_SKY_HORIZON").map_or(HORIZON as f32, |h| h.parse().expect("a number"));
         for path in paths.split(':').filter(|p| !p.is_empty()) {
