@@ -20,7 +20,7 @@ def make():
     r = FreeRig()
     r.bone("root", None, V(0, 0, 0), V(0, 0.05, 0))
     r.bone("body", "root", V(0, 0.09, 0))
-    r.bone("head", "body", V(0, 0.27, 0), V(0, 0.36, 0))
+    r.bone("head", "body", V(0, 0.27, -0.004), V(0, 0.36, 0))
     r.bone("cap", "head", V(0, 0.32, 0), V(0, 0.5, 0))
     r.bone("lids", "head", V(0, 0.24, -0.06))
     for s, x in (("l", -1), ("r", 1)):

@@ -62,7 +62,7 @@ The data has one shape for every creature (see [creature-data.md](creature-data.
   steps round. Standing about it glances aside, sniffs the ground, flicks its tail and
   shifts its weight; running away it lays its ears back, lifts its tail and stretches out.
   A boss's wind-up shows its move's own strike (the Rootmother's lash winds round and
-  sweeps, her grasp trembles and lifts her front legs). The gate walks a deer this side
+  sweeps, her grasp drives both arms into the ground). The gate walks a deer this side
   alone and measures how far its feet slide.
 
 ## Stats
