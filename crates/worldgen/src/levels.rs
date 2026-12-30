@@ -23,6 +23,7 @@
 
 use serde::Deserialize;
 
+use crate::same::Same;
 use crate::rarity::{Rarity, Tier};
 
 /// The highest level a biome may have.
@@ -97,7 +98,7 @@ impl LevelsDef {
     /// The weight each level, 0 ..= `MAX_LEVEL`, gives a biome's claim where the lean is
     /// `lean`: 1 at level 1 (and 0), `lean`'s power of the level above 1 beyond it.
     pub fn leans(&self, lean: f32) -> Leans {
-        self.leans_with(self.lean.ln(), lean)
+        self.leans_with(self.lean.same_ln(), lean)
     }
 
     /// As [`leans`](Self::leans), given `ln_lean`, the natural logarithm of `self.lean`, which
@@ -105,7 +106,7 @@ impl LevelsDef {
     pub fn leans_with(&self, ln_lean: f32, lean: f32) -> Leans {
         let mut out = [1.0; MAX_LEVEL as usize + 1];
         if lean > 0.0 {
-            let per = (lean * ln_lean).exp();
+            let per = (lean * ln_lean).same_exp();
             for level in 2..out.len() {
                 out[level] = out[level - 1] * per;
             }

@@ -74,6 +74,10 @@ pub struct SavedMachine {
     /// How worn the tools in the bin are, by their place in `bin` (only those worn at all).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bin_wear: Vec<(u16, u16)>,
+    /// The slot each of `bin` lies in, unless they fill the first ones in order (as older
+    /// saves have them all).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bin_at: Vec<u16>,
     /// Who placed it, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
@@ -442,6 +446,10 @@ impl Server {
                 made: state.made,
                 bin: state.bin.iter().flatten().map(stack).collect(),
                 bin_wear: state.bin.iter().flatten().enumerate().filter(|(_, s)| s.wear > 0).map(|(at, s)| (at as u16, s.wear)).collect(),
+                bin_at: {
+                    let at: Vec<u16> = state.bin.iter().enumerate().filter(|(_, slot)| slot.is_some()).map(|(slot, _)| slot as u16).collect();
+                    if at.iter().enumerate().all(|(i, &slot)| i == slot as usize) { Vec::new() } else { at }
+                },
                 owner: state.owner.clone(),
                 counted: state.counted,
                 grown: state.grown,
@@ -553,6 +561,15 @@ impl Server {
                     if slots.len() > room {
                         spilled.extend(slots.split_off(room).into_iter().flatten());
                     }
+                }
+                // Back in the slots they lay in, if they are all still there and have them.
+                let at = &machine.bin_at;
+                if at.len() == state.bin.len() && at.is_sorted_by(|a, b| a < b) && at.last().is_some_and(|&last| usize::from(last) < bin) {
+                    let mut slots = vec![None; bin];
+                    for (&at, stack) in at.iter().zip(&state.bin) {
+                        slots[usize::from(at)] = *stack;
+                    }
+                    state.bin = slots;
                 }
                 for (i, stack) in spilled.into_iter().enumerate() {
                     tracing::warn!("a machine at {pos} has no room for {} {}; it falls out", stack.count, blocks.def(stack.item).name);

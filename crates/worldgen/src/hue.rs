@@ -16,6 +16,7 @@
 
 use voxmar_engine::block::{BlockDef, Tint};
 
+use crate::same::Same;
 use crate::content::{Axis, BiomeDef, WorldContent};
 
 /// How far from its palette's anchor a canopy's colour may lie and still grow freely; at
@@ -42,12 +43,12 @@ pub(crate) const CONTRAST_SPREAD: f32 = 0.2;
 pub(crate) fn oklab(rgb: [f32; 3]) -> [f32; 3] {
     let linear = rgb.map(|c| {
         let c = (c / 255.0).clamp(0.0, 1.0);
-        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).same_powf(2.4) }
     });
     let [r, g, b] = linear;
-    let l = (0.412_221_5 * r + 0.536_332_5 * g + 0.051_445_99 * b).cbrt();
-    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
-    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    let l = (0.412_221_5 * r + 0.536_332_5 * g + 0.051_445_99 * b).same_cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).same_cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).same_cbrt();
     [
         0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
         1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
@@ -68,7 +69,7 @@ pub(crate) fn from_oklab([l, a, b]: [f32; 3]) -> [f32; 3] {
     ]
     .map(|c| {
         let c = c.clamp(0.0, 1.0);
-        255.0 * if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
+        255.0 * if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.same_powf(1.0 / 2.4) - 0.055 }
     })
 }
 
@@ -82,12 +83,13 @@ pub(crate) fn soften_grass(rgb: [f32; 3]) -> [f32; 3] {
     const WARM: f32 = 0.16; // radians towards yellow (Oklab hue about 1.9 rad)
     const LIGHT: f32 = 0.025;
     let [l, a, b] = oklab(rgb);
-    let chroma = a.hypot(b) * CHROMA;
-    let hue = b.atan2(a);
+    let chroma = a.same_hypot(b) * CHROMA;
+    let hue = b.same_atan2(a);
     // Turn towards yellow, but never past it: straw stays straw.
     let target = 1.75_f32;
     let hue = hue + (target - hue).clamp(-WARM, WARM);
-    from_oklab([l + LIGHT, chroma * hue.cos(), chroma * hue.sin()])
+    let (sin, cos) = hue.same_sin_cos();
+    from_oklab([l + LIGHT, chroma * cos, chroma * sin])
 }
 
 /// How well colour `a` sits with `b`, 1 for the same hue and saturation, falling off as a
@@ -95,13 +97,13 @@ pub(crate) fn soften_grass(rgb: [f32; 3]) -> [f32; 3] {
 pub(crate) fn harmony(a: [f32; 3], b: [f32; 3], spread: f32) -> f32 {
     let (a, b) = (oklab(a), oklab(b));
     let d2 = (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2) + (0.33 * (a[0] - b[0])).powi(2);
-    (-d2 / (spread * spread)).exp()
+    (-d2 / (spread * spread)).same_exp()
 }
 
 /// The hue angle of a colour, radians, for ordering by colour.
 pub(crate) fn hue(rgb: [f32; 3]) -> f32 {
     let [_, a, b] = oklab(rgb);
-    b.atan2(a)
+    b.same_atan2(a)
 }
 
 /// The colour a block shows: its average colour, or the grass or foliage colour where the
@@ -160,7 +162,7 @@ mod tests {
     fn grass_softens_without_losing_its_differences() {
         let back = from_oklab(oklab([120.0, 160.0, 70.0]));
         assert!(back.iter().zip([120.0, 160.0, 70.0]).all(|(a, b)| (a - b).abs() < 1.0), "{back:?}");
-        let saturation = |c: [f32; 3]| { let [_, a, b] = oklab(c); a.hypot(b) };
+        let saturation = |c: [f32; 3]| { let [_, a, b] = oklab(c); a.same_hypot(b) };
         let meadow = [96.0, 150.0, 64.0];
         let soft = soften_grass(meadow);
         assert!(saturation(soft) < saturation(meadow) * 0.8);

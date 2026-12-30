@@ -28,6 +28,7 @@
 
 use fastnoise_lite::{FastNoiseLite, FractalType};
 
+use crate::same::Same;
 use crate::climate::{self, Regional};
 use crate::content::{Axis, ClimateBox, ShapeKind, WorldContent};
 use crate::dials::WorldDials;
@@ -325,7 +326,7 @@ impl Shapes {
                 let amount = n1.get_noise_2d(x / (spacing * 14.0), z / (spacing * 14.0));
                 let size = (1.0 - (amount / 0.6).powi(2)).clamp(0.2, 1.0) * (1.0 - smoothstep(0.1, 0.35, ground.relief.mountain));
                 let cap = 0.8 + 0.35 * n2.get_noise_2d(x / (spacing * 4.0), z / (spacing * 4.0));
-                let h = dune.min(cap).max(0.0).powf(1.4);
+                let h = dune.min(cap).max(0.0).same_powf(1.4);
                 (weight * size * height * h, 0.0, weight * size)
             }
             ShapeKind::Mesas { height, spacing } => {
@@ -394,7 +395,7 @@ impl Shapes {
                 let threshold = 0.66 - 0.1 * cluster;
                 let t = ((n - threshold) / (1.0 - threshold)).max(0.0) * field;
                 let tall = 0.35 + 0.65 * (0.5 + 0.5 * n1.get_noise_2d(x / (spacing * 1.7) + 3.3, z / (spacing * 1.7)));
-                let spike = t.powf(0.55).min(1.0) * tall;
+                let spike = t.same_powf(0.55).min(1.0) * tall;
                 (0.0, weight * height * spike, weight * spike)
             }
             ShapeKind::Volcanoes { height, radius } => {
@@ -468,7 +469,7 @@ impl Shapes {
             let centre = if k == 0 {
                 Vec2::from(site.centre)
             } else {
-                Vec2::from(site.centre) + Vec2::from_angle(unit(0) * std::f32::consts::TAU) * spread * (0.5 + 0.5 * unit(1))
+                Vec2::from(site.centre) + crate::same::from_angle(unit(0) * std::f32::consts::TAU) * spread * (0.5 + 0.5 * unit(1))
             };
             let (dx, dz) = (wx - centre.x, wz - centre.y);
             let half = span * (0.22 + 0.18 * unit(2));
@@ -476,7 +477,7 @@ impl Shapes {
             if dx.abs() > half + thick || dz.abs() > half + thick {
                 continue;
             }
-            let along = Vec2::from_angle(unit(4) * std::f32::consts::TAU);
+            let along = crate::same::from_angle(unit(4) * std::f32::consts::TAU);
             let (s, t) = (dx * along.x + dz * along.y, -dx * along.y + dz * along.x);
             // A rounded oblong, steep at its edges.
             let shape_at = (s / half).powi(4) + (t / thick).powi(2);
@@ -513,7 +514,7 @@ impl Shapes {
         // Out of its reach, the climate at its centre need not be weighed. (A distance is at
         // least its larger part, which spares most positions the root.)
         let (dx, dz) = (x - centre[0], z - centre[1]);
-        if dx.abs() >= reach || dz.abs() >= reach || dx.hypot(dz) >= reach {
+        if dx.abs() >= reach || dz.abs() >= reach || dx.same_hypot(dz) >= reach {
             return None;
         }
         // Outside the shape's regions (a volcano's fields), before the dearer climate.
@@ -540,13 +541,13 @@ impl Shapes {
         let r = radius * (0.75 + 0.5 * u[3]);
         let Some((t, cos, sin, d)) = cone.reach(shape, x, z, r, WANDER) else { return (0.0, 0.0) };
         // Concave flanks that meet the land without a crease, and a crater with a rim.
-        let flank = |t: f32| (1.0 - t).powf(1.7) * smootherstep(0.0, 0.35, 1.0 - t);
+        let flank = |t: f32| (1.0 - t).same_powf(1.7) * smootherstep(0.0, 0.35, 1.0 - t);
         let crater = 0.14 + 0.12 * u[4];
         let rim = flank(crater);
         let floor = rim - 0.12 - 0.2 * u[5];
         let mut h = if t >= crater { flank(t) } else { floor + (rim - floor) * smoothstep(crater * 0.6, crater, t) };
         // The rim breached on one side, where lava once poured out: a horseshoe crater.
-        let (bx, bz) = (u[7] * std::f32::consts::TAU).sin_cos();
+        let (bx, bz) = (u[7] * std::f32::consts::TAU).same_sin_cos();
         let breach = smoothstep(0.6, 0.92, cos * bz + sin * bx) * (1.0 - smoothstep(crater, crater * 2.2, t));
         h -= (rim - floor) * 0.85 * breach;
         // Shallow gullies down the flanks.
@@ -575,14 +576,14 @@ impl Standalone {
     fn reach(&self, shape: &Shape, x: f32, z: f32, r: f32, wander: f32) -> Option<(f32, f32, f32, f32)> {
         let (dx, dz) = (x - self.centre[0], z - self.centre[1]);
         let outside = r * (1.0 + wander);
-        if dx.abs() >= outside || dz.abs() >= outside || dx.hypot(dz) >= outside {
+        if dx.abs() >= outside || dz.abs() >= outside || dx.same_hypot(dz) >= outside {
             return None;
         }
         let (ox, oz) = (self.cell[0] as f32 * 17.0, self.cell[1] as f32 * 17.0);
         let (u, v) = (ox + 0.55 * dx / r, oz + 0.55 * dz / r);
         let warp = |noise: &FastNoiseLite, at: (f32, f32)| wander * r * noise.get_noise_2d(at.0, at.1).clamp(-1.0, 1.0);
         let (dx, dz) = (dx + warp(&shape.noises[0], (u, v)), dz + warp(&shape.noises[2], (u + 31.7, v - 47.3)));
-        let d = dx.hypot(dz);
+        let d = dx.same_hypot(dz);
         let t = d / r;
         let (cos, sin) = if d > 0.0 { (dx / d, dz / d) } else { (1.0, 0.0) };
         (t < 1.0).then_some((t, cos, sin, d))

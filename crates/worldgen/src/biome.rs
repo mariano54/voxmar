@@ -30,6 +30,7 @@ use rustc_hash::FxHashMap;
 use voxmar_engine::block::{BlockId, BlockRegistry};
 use voxmar_engine::glam::IVec2;
 
+use crate::same::Same;
 use crate::content::{Axis, BiomeDef, Colors, Layer, Role, Stones, WorldContent};
 use crate::geology::{smoothstep, spline};
 use crate::levels::{Leans, LevelsDef};
@@ -314,7 +315,7 @@ impl Biomes {
         }
 
         let remaps = AXES.map(|axis| content.climate.remaps.iter().find(|r| r.axis == axis).map(|r| r.points.clone()));
-        Self { list, edges, remaps, counts, land, rivers, underground, variants, ln_lean: content.climate.levels.lean.ln(), levels: content.climate.levels.clone(), ecotones, ecotone_widths }
+        Self { list, edges, remaps, counts, land, rivers, underground, variants, ln_lean: content.climate.levels.lean.same_ln(), levels: content.climate.levels.clone(), ecotones, ecotone_widths }
     }
 
     pub fn get(&self, id: BiomeId) -> &Biome {
@@ -520,7 +521,7 @@ impl Biomes {
     pub(crate) fn pick(&self, p: &Point, around: &[Point; 4]) -> Pick {
         let home = self.resolve(p);
         let span = 2.0 * GRADIENT_STEP as f32;
-        let gradient: [f32; 8] = std::array::from_fn(|a| (around[0].0[a] - around[1].0[a]).hypot(around[2].0[a] - around[3].0[a]) / span);
+        let gradient: [f32; 8] = std::array::from_fn(|a| (around[0].0[a] - around[1].0[a]).same_hypot(around[2].0[a] - around[3].0[a]) / span);
 
         // Every boundary within reach, nearest first; the nearest across which the biome
         // changes is the border. Most cells are far from all of them and probe none.

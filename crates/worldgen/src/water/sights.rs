@@ -5,6 +5,7 @@
 
 use voxmar_engine::glam::{IVec2, IVec3, Vec3Swizzles};
 
+use crate::same::Same;
 use crate::geology::GeoSample;
 use crate::{Body, Overworld, SEA_LEVEL};
 
@@ -158,7 +159,7 @@ impl Overworld {
                     let ring: Vec<bool> = (0..32)
                         .map(|k| {
                             let a = k as f32 / 32.0 * std::f32::consts::TAU;
-                            channel(at(i + (a.cos() * 5.0).round() as i32, j + (a.sin() * 5.0).round() as i32))
+                            channel(at(i + (a.same_cos() * 5.0).round() as i32, j + (a.same_sin() * 5.0).round() as i32))
                         })
                         .collect();
                     let arms = (0..32).filter(|&k| ring[k] && !ring[(k + 31) % 32]).count();

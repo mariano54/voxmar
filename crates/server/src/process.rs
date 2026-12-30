@@ -92,13 +92,15 @@ impl Process for Falling {
                 player.grounded = tick;
             }
             let mut damage = 0.0;
-            if in_lava && burns {
+            // Creative players are hurt by nothing but the void, as creatures leave them be.
+            let hurts = !player.allow_flight;
+            if in_lava && burns && hurts {
                 damage += rules.burn as f32;
             }
             if player.flying || in_water || in_lava || on_ladder || !column_loaded {
                 player.fall_start = None;
             } else if on_ground {
-                if let Some(start) = player.fall_start.take() {
+                if let Some(start) = player.fall_start.take().filter(|_| hurts) {
                     damage += (start - player.position.y - rules.safe_fall).max(0.0).ceil();
                 }
             } else {
@@ -502,6 +504,35 @@ impl Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fall and lava hurt no one in creative; the void takes them all the same.
+    #[test]
+    fn creative_players_are_hurt_by_nothing_but_the_void() {
+        let mut server = crate::test_server();
+        let at = server.spawn;
+        let id = crate::creatures::cornered_tests::join(&mut server, at);
+        for (creative, unhurt) in [(true, true), (false, false)] {
+            let player = server.players.get_mut(&id).unwrap();
+            (player.allow_flight, player.position, player.fall_start) = (creative, at, Some(at.y + 14.0));
+            player.health.current = player.health.max;
+            Falling.run(&mut server);
+            let player = &server.players[&id];
+            assert_eq!(player.health.current == player.health.max, unhurt, "creative {creative}: a fall of 14 blocks left {:?}", player.health);
+            let feet = at.floor().as_ivec3();
+            server.set_block(feet, server.content.blocks.expect("base:lava"));
+            server.players.get_mut(&id).unwrap().health.current = 10;
+            for _ in 0..60 {
+                server.tick += 1;
+                Falling.run(&mut server);
+            }
+            assert_eq!(server.players[&id].health.current == 10, unhurt, "creative {creative}: lava");
+            server.set_block(feet, voxmar_engine::block::BlockId::AIR);
+        }
+        let player = server.players.get_mut(&id).unwrap();
+        (player.allow_flight, player.position.y) = (true, -40.0);
+        Falling.run(&mut server);
+        assert!(!server.players[&id].health.alive(), "the void");
+    }
 
     /// Sliding down a ladder at its own pace, from ten blocks up or from six after jumping
     /// onto it, ends no fall: no harm at the bottom, and never falling on the way (so no

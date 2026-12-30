@@ -4,6 +4,7 @@ use voxmar_engine::coords::{ColumnPos, WORLD_HEIGHT};
 use voxmar_engine::glam::{IVec2, IVec3, Vec2, Vec3, Vec3Swizzles};
 use voxmar_engine::world::Column;
 
+use crate::same::Same;
 use crate::{Generator, Overworld};
 use crate::tests::generate_area;
 
@@ -2446,7 +2447,7 @@ fn neighbouring_places_share_a_family() {
             let h = crate::rng::hash3(seed, k as i32, 3, 99);
             let at = IVec2::new((h % 160_000) as i32 - 80_000, ((h >> 20) % 160_000) as i32 - 80_000);
             let angle = (h >> 40) as f32 / 1e6;
-            let other = at + IVec2::new((angle.cos() * 3000.0) as i32, (angle.sin() * 3000.0) as i32);
+            let other = at + IVec2::new((angle.same_cos() * 3000.0) as i32, (angle.same_sin() * 3000.0) as i32);
             (region(at), region(other))
         }).collect();
         for (a, b) in regions {
@@ -2770,7 +2771,7 @@ fn region_tuning() {
             let h = crate::rng::hash3(1, k as i32, 3, 99);
             let at = IVec2::new((h % (4 * c as u64)) as i32 - 2 * c, ((h >> 20) % (4 * c as u64)) as i32 - 2 * c);
             let angle = (h >> 40) as f32 / 1e6;
-            let other = at + IVec2::new((angle.cos() * 3000.0) as i32, (angle.sin() * 3000.0) as i32);
+            let other = at + IVec2::new((angle.same_cos() * 3000.0) as i32, (angle.same_sin() * 3000.0) as i32);
             let (a, b) = (d.region_at(seed, at, &family).0, d.region_at(seed, other, &family).0);
             kinds.insert(a);
             pairs += 1;
