@@ -19,6 +19,8 @@ mod death;
 #[cfg(test)]
 mod doors;
 #[cfg(test)]
+mod fuzz;
+#[cfg(test)]
 mod seats;
 mod guests;
 mod hearth;

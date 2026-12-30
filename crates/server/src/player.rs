@@ -853,6 +853,15 @@ impl Server {
             let paused = std::time::Duration::from_secs_f32(gap);
             support.at = support.at.map(|then| (then + paused).min(at));
         }
+        // Between two inputs they may have stepped onto a slab or a bank, or come down on one,
+        // and jumped off it again: the jump is judged from there, if this move is taken.
+        let before = support;
+        if !flying
+            && let Some(touched) = self.touched(from, input.position, gap, at)
+            && touched.ceiling(tuning, at, false) >= support.ceiling(tuning, at, false)
+        {
+            support = touched;
+        }
         let delta = input.position - from;
         let cost = Budgets { across: delta.with_y(0.0).length(), rise: delta.y.max(0.0), fall: (-delta.y).max(0.0) };
         // Landing is always allowed: the height they may keep sinks only for a move that
@@ -873,6 +882,9 @@ impl Server {
         } else {
             Vec3::new(from.x, sunk, from.z)
         };
+        if !plausible {
+            support = before;
+        }
         if let_down {
             // From there, the height they may keep pauses, then sinks on.
             support = support.let_down_to(lowered.y, tuning, at);
@@ -913,7 +925,7 @@ impl Server {
     /// `Some(false)` ground (or a ladder their feet are in, `movement::on_ladder`), `None`
     /// nothing. What they may jump or swim up from. Where the server has not loaded the land
     /// yet, it takes the player's word.
-    fn standing(&self, feet: Vec3) -> Option<bool> {
+    pub(crate) fn standing(&self, feet: Vec3) -> Option<bool> {
         let blocks = &self.content.blocks;
         if !self.world.contains(ColumnPos::of_block(feet.floor().as_ivec3())) {
             return Some(false);
@@ -929,6 +941,52 @@ impl Server {
         } else {
             None
         }
+    }
+
+    /// What a player who went from `from` to `to` in `gap` seconds may have stood on or swum
+    /// in on the way, and jumped off again before their client said where they were: the
+    /// highest top or water under the way across, no further under `to` than they could have
+    /// risen since, and no more than a step above where they were.
+    fn touched(&self, from: Vec3, to: Vec3, gap: f32, at: Instant) -> Option<Support> {
+        let tuning = &self.content.movement;
+        let risen = (tuning.jump_velocity * gap.max(1.0 / TICKS_PER_SECOND as f32)).min(Support::rise(tuning, false));
+        let (low, high) = (to.y - risen, to.y.min(from.y + tuning.step_up));
+        if high < low {
+            return None;
+        }
+        let across = (to - from).with_y(0.0);
+        let steps = (across.length() / tuning.checks.sweep_step).ceil().max(1.0) as u32;
+        let under = |i: u32| (from + across * (i as f32 / steps as f32)).with_y(low - 1e-3);
+        // Everything their feet passed over, corners they rounded and all.
+        let half = Vec3::new(dims::WIDTH / 2.0, 0.0, dims::WIDTH / 2.0);
+        let tops = (0..steps).flat_map(|i| {
+            let (a, b) = (under(i), under(i + 1));
+            let (lo, hi) = (a.min(b) - half, a.max(b) + half);
+            let ground = self.top_under(lo, hi, high - lo.y).map(|y| (y, false));
+            let water = self.water_under(lo, hi.with_y(to.y)).map(|y| (y, true));
+            [ground, water]
+        });
+        tops.flatten().max_by(|a, b| a.0.total_cmp(&b.0)).map(|(y, fluid)| Support { y, fluid, at: Some(at) })
+    }
+
+    /// The highest water in the box from `from` to `to`: its surface, or the box's top if that
+    /// is under it.
+    fn water_under(&self, from: Vec3, to: Vec3) -> Option<f32> {
+        let blocks = &self.content.blocks;
+        let (lo, hi) = (from.floor().as_ivec3(), to.floor().as_ivec3());
+        let mut top = None::<f32>;
+        for x in lo.x..=hi.x {
+            for y in lo.y..=hi.y {
+                for z in lo.z..=hi.z {
+                    let Some(state) = self.block(voxmar_engine::glam::IVec3::new(x, y, z)).and_then(|b| blocks.fluid(b)).filter(|s| blocks.fluid_def(s.fluid).def.swim) else { continue };
+                    let surface = (y as f32 + state.height()).min(to.y);
+                    if surface > from.y {
+                        top = Some(top.map_or(surface, |t| t.max(surface)));
+                    }
+                }
+            }
+        }
+        top
     }
 
     /// Whether a player's feet at `feet` are in a ladder's cell, as the client climbs it
@@ -1008,7 +1066,7 @@ impl Server {
     /// across and then up or down, or up or down and then across (the client moves along
     /// one axis at a time). A player the world has closed in on (a block placed on them)
     /// is judged by where they end up only, so they can always step out.
-    fn clear_between(&self, from: Vec3, to: Vec3) -> bool {
+    pub(crate) fn clear_between(&self, from: Vec3, to: Vec3) -> bool {
         // Standing still goes into nothing, even in a wall or in land not loaded yet.
         if from == to {
             return true;
@@ -1023,25 +1081,36 @@ impl Server {
         };
         let across_first = Vec3::new(to.x, from.y, to.z);
         let up_first = Vec3::new(from.x, to.y, from.z);
-        clear(from, to) || (clear(from, across_first) && clear(across_first, to)) || (clear(from, up_first) && clear(up_first, to)) || self.stepped_between(from, to)
+        if clear(from, to) || (clear(from, across_first) && clear(across_first, to)) || (clear(from, up_first) && clear(up_first, to)) || self.stepped_between(&[from, to]) {
+            return true;
+        }
+        // Held by a wall along one way until past its corner, they went on along the other.
+        [Vec3::new(to.x, from.y, from.z), Vec3::new(from.x, from.y, to.z)].into_iter().any(|corner| {
+            clear(from, corner) && clear(corner, across_first) && clear(across_first, to) || self.stepped_between(&[from, corner, to])
+        })
     }
 
-    /// Whether a walker could have got from `from` to `to` along the ground, stepping up onto
+    /// Whether a walker could have gone along `way` (from its first point to its last, turning
+    /// at any between, all but the last at the first's height) on the ground, stepping up onto
     /// each block in the way no taller than `step_up` as the client does: between two inputs
     /// a sprint at a low frame rate climbs a slab and then a stair under a ceiling that no
     /// straight or one-turn path clears.
-    fn stepped_between(&self, from: Vec3, to: Vec3) -> bool {
+    fn stepped_between(&self, way: &[Vec3]) -> bool {
+        let (from, to) = (way[0], way[way.len() - 1]);
         let tuning = &self.content.movement;
         // As many steps as the rise budget lets one input climb (about a block and a half):
         // each is checked below.
         if to.y < from.y {
             return false;
         }
-        let across = (to - from).with_y(0.0);
-        let steps = (across.length() / tuning.checks.sweep_step).ceil().max(1.0) as u32;
+        let steps = way.windows(2).flat_map(|leg| {
+            let across = (leg[1] - leg[0]).with_y(0.0);
+            let steps = (across.length() / tuning.checks.sweep_step).ceil().max(1.0) as u32;
+            (1..=steps).map(move |i| leg[0] + across * (i as f32 / steps as f32))
+        });
         let mut at = from;
-        for i in 1..=steps {
-            let mut next = (from + across * (i as f32 / steps as f32)).with_y(at.y);
+        for step in steps {
+            let mut next = step.with_y(at.y);
             if self.inside(next) {
                 // Up onto what is in the way, from where the walker was: its top, no more
                 // than a step up.
@@ -1065,8 +1134,14 @@ impl Server {
     /// The highest top of a block's boxes under a player's footprint at `feet` that is above
     /// their feet but at most `rise` above.
     fn top_within(&self, feet: Vec3, rise: f32) -> Option<f32> {
-        let half = dims::WIDTH / 2.0;
-        let (lo, hi) = (feet - Vec3::new(half, 0.0, half), feet + Vec3::new(half, rise, half));
+        let half = Vec3::new(dims::WIDTH / 2.0, 0.0, dims::WIDTH / 2.0);
+        self.top_under(feet - half, feet + half, rise)
+    }
+
+    /// The highest top of a block's boxes over the footprint from `lo` to `hi` that is above
+    /// `lo` but at most `rise` above.
+    fn top_under(&self, lo: Vec3, hi: Vec3, rise: f32) -> Option<f32> {
+        let hi = hi.with_y(lo.y + rise);
         let (a, b) = (lo.floor().as_ivec3(), hi.floor().as_ivec3());
         let mut top = None::<f32>;
         for x in a.x..=b.x {
@@ -1076,7 +1151,7 @@ impl Server {
                     for b in self.boxes(cell) {
                         let (min, max) = (b.min + cell.as_vec3(), b.max + cell.as_vec3());
                         let over = min.x < hi.x && max.x > lo.x && min.z < hi.z && max.z > lo.z;
-                        if over && max.y > feet.y && max.y <= feet.y + rise {
+                        if over && max.y > lo.y && max.y <= lo.y + rise {
                             top = Some(top.map_or(max.y, |t| t.max(max.y)));
                         }
                     }
