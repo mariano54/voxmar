@@ -1423,6 +1423,8 @@ struct Strides {
     ground: Option<BlockId>,
 }
 
+/// Blocks up or down a ladder between one hold and the next.
+const RUNG: f32 = 0.75;
 /// Blocks fallen that land with a thud of the body too, and that land as hard as any.
 const HARD_LANDING: f32 = 3.0;
 const HARDEST_LANDING: f32 = 9.0;
@@ -1430,7 +1432,7 @@ const HARDEST_LANDING: f32 = 9.0;
 /// Footsteps every stride, from whatever is underfoot, in the manner of footstep mods such
 /// as Presence Footsteps: the ground's own step, or its harder one at a run; the rustle of
 /// plants, moss or petals the feet pass through, with the ground under them softer; a splash
-/// in shallow water; strokes while swimming; a push off the ground at a jump, and a thud
+/// in shallow water; strokes while swimming; a ladder's rungs; a push off the ground at a jump, and a thud
 /// when landing, heavier the farther the fall.
 fn footsteps(player: Res<LocalPlayer>, world: Res<ClientWorld>, mut cues: MessageWriter<SoundCue>, mut events: MessageWriter<events::Event>, mut state: Local<Strides>) {
     let state = &mut *state;
@@ -1486,8 +1488,16 @@ fn footsteps(player: Res<LocalPlayer>, world: Res<ClientWorld>, mut cues: Messag
             }
             events.write(events::Event::new("jump"));
         }
-        state.peak = if wading { position.y } else { state.peak.max(position.y) };
-        if wading {
+        // On a ladder, a rung at a time.
+        let ladder = world.block(feet).filter(|&b| world.registry.info(b).climbable);
+        state.peak = if wading || ladder.is_some() { position.y } else { state.peak.max(position.y) };
+        if let Some(ladder) = ladder {
+            state.travelled += (position - previous).y.abs();
+            if state.travelled >= RUNG {
+                state.travelled = 0.0;
+                cues.write(SoundCue::for_block(&world, ladder, Cue::Step));
+            }
+        } else if wading {
             state.travelled += (position - previous).length();
             if state.travelled >= 2.4 {
                 state.travelled = 0.0;
@@ -1674,6 +1684,14 @@ mod tests {
         assert_eq!(asked(&app, "swim"), 1);
         step(&mut app, &|p| (p.in_water, p.velocity.y) = (false, 3.0));
         assert_eq!(asked(&app, "water_out"), 1);
+        let ladder = content.blocks.ids().find(|&id| content.blocks.info(id).climbable).unwrap();
+        for y in 61..70 {
+            app.world_mut().resource_mut::<ClientWorld>().voxels.set_block(IVec3::new(2, y, 2), ladder);
+        }
+        step(&mut app, &|p| (p.position, p.velocity.y) = (Vec3::new(2.5, 62.0, 2.5), 0.0));
+        step(&mut app, &|_| {});
+        let heard: Vec<Cue> = (0..8).flat_map(|_| step(&mut app, &|p| p.position.y += 0.4)).collect();
+        assert_eq!(heard, [Cue::Step; 4], "rungs");
     }
 
     /// A pot loaded stirs, a rack loaded thumps like its wood, either emptied pops; a load
