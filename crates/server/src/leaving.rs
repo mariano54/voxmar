@@ -190,3 +190,33 @@ fn a_column_that_cannot_be_read_spills_no_chest() {
     assert_eq!(held(&server, ore).1, 64, "the chest was emptied onto the ground");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// How long a save holds the server up with many columns edited and much set down:
+/// `cargo test --release -p voxmar_server --lib how_long_a_save_takes -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn how_long_a_save_takes() {
+    let (mut server, dir, _) = saved_world("timed");
+    let clients: Vec<_> = (1..=2).map(|id| join(&mut server, id, &format!("guest{id}"))).collect();
+    let around = ColumnPos::of_block(server.spawn.floor().as_ivec3());
+    let planks = server.content.blocks.expect("base:oak_planks");
+    for reach in [0, 1, 3, 5] {
+        for z in -reach..=reach {
+            for x in -reach..=reach {
+                let at = around.offset(x, z).origin() + IVec3::new(5, 300, 5);
+                server.load_area(at, at);
+                server.set_block(at, planks);
+                (0..200).for_each(|i| _ = server.placed.insert(at + IVec3::Y * i));
+            }
+        }
+        for _ in 0..3 {
+            let dirty = server.dirty.clone();
+            let started = Instant::now();
+            server.save();
+            println!("{} columns, {} cells set down: {:?}", dirty.len(), server.placed.len(), started.elapsed());
+            server.dirty = dirty;
+        }
+    }
+    drop(clients);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

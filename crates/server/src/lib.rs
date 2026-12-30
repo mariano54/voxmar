@@ -289,6 +289,8 @@ const SAVE_INTERVAL: u64 = 30 * TICKS_PER_SECOND as u64;
 /// The least time after a save before a player leaving brings another: a save is the whole
 /// world, so many leaving together (or one joining and leaving over and over) share one.
 const SAVE_AFTER_LEAVING: u64 = TICKS_PER_SECOND as u64;
+/// Threads a save writes its columns on.
+const SAVE_THREADS: usize = 8;
 /// Time a new world starts at: early morning.
 const FIRST_TICK: u64 = 2000;
 
@@ -1334,10 +1336,17 @@ impl Server {
             }
             true
         });
+        // Side by side: each waits for the disk to have its file, and one after another a
+        // hundred columns held the server up for a fifth of a second.
         let mut written = FxHashSet::default();
-        for &pos in &self.dirty {
-            let Some(column) = world.column(pos) else { continue };
-            match save.write_column(pos, column, registry) {
+        let columns: Vec<(ColumnPos, &Column)> = self.dirty.iter().filter_map(|&pos| Some((pos, &**world.column(pos)?))).collect();
+        let results: Vec<_> = std::thread::scope(|scope| {
+            let share = columns.len().div_ceil(SAVE_THREADS).max(1);
+            let writers: Vec<_> = columns.chunks(share).map(|some| scope.spawn(move || some.iter().map(|&(pos, column)| (pos, save.write_column(pos, column, registry))).collect::<Vec<_>>())).collect();
+            writers.into_iter().flat_map(|writer| writer.join().expect("a column writer does not panic")).collect()
+        });
+        for (pos, result) in results {
+            match result {
                 Ok(()) => {
                     written.insert(pos);
                 }
