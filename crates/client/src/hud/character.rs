@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use voxmar_engine::block::BlockId;
 use voxmar_engine::skill::{SkillId, SkillRegistry};
 
-use super::screens::{GameScreen, ScreenSystems, mark_screen};
+use super::screens::{GameScreen, mark_screen};
 use super::skills::xp_text;
 use crate::lang::{Locale, Localized};
 use crate::menu::Screen;
@@ -28,7 +28,7 @@ impl Plugin for CharacterPlugin {
             .add_systems(PostStartup, (spawn, open_start_guide))
             .add_systems(
                 Update,
-                ((show, pick_skill, draw_skills, draw_guide).chain().after(ScreenSystems), draw_condition, draw_combat).run_if(in_state(Screen::InGame)),
+                ((show, pick_skill, draw_skills, draw_guide).chain().after(crate::ui::prune::PruneWakeSystems), draw_condition, draw_combat).run_if(in_state(Screen::InGame)),
             )
             .add_systems(OnExit(Screen::InGame), |mut guide: ResMut<Guide>, mut view: ResMut<GuideView>| {
                 guide.0 = None;
@@ -134,7 +134,7 @@ struct ConditionColumn;
 
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
-    commands.spawn((CharacterScreen, screen(SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
+    commands.spawn((CharacterScreen, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Character), screen(SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
         root.spawn(panel(WIDTH)).with_children(|card| {
             spawn_heading(card, font, "screen.character");
             card.spawn(Node { column_gap: Val::Px(space::SECTION), ..default() }).with_children(|columns| {
@@ -191,7 +191,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
     });
 }
 
-fn show(ui: Res<UiState>, book: Res<super::prayers::PrayerBook>, mut root: Query<&mut Visibility, With<CharacterScreen>>, mut guide: ResMut<Guide>, mut was_open: Local<bool>) {
+fn show(ui: Res<UiState>, book: Res<super::prayers::PrayerBook>, mut root: Query<&mut Visibility, (With<CharacterScreen>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>, mut guide: ResMut<Guide>, mut was_open: Local<bool>) {
     if *was_open && !ui.character_open {
         guide.0 = None;
     }

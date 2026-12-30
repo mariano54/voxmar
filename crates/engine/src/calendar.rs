@@ -14,12 +14,15 @@ pub const YEAR_DAYS: f64 = 100.0;
 pub const SKY_DAYS: f64 = 1000.0;
 
 /// The sun's arc is lifted above the horizon by this much of its radius, so that it is up
-/// for two thirds of the day and down for one (Mariano: day two thirds, night one third),
-/// while it still moves at one steady pace, so dawn and dusk stay gradual. The arc
-/// starts at sunrise, at a fraction of 0, as it always has.
+/// for two thirds of the day and down for one (Mariano: day two thirds, night one third).
+/// The arc starts at sunrise, at a fraction of 0, as it always has.
 const LIFT: f64 = 0.5;
 /// How far the arc leans towards the horizon's side, against its radius.
 const TILT: f64 = 0.25;
+/// How much slower than its mean pace the sun goes at the horizon, and as much faster at its
+/// highest and lowest: the low sun's light is the loveliest of the day and at one steady pace
+/// was gone in a minute or so. Sunrise, noon, sunset and midnight stay where they were.
+const LINGER: f64 = 0.45;
 /// The share of the day the sun is up.
 pub const DAYLIGHT_SHARE: f64 = 2.0 / 3.0;
 
@@ -32,12 +35,22 @@ fn sine(x: f64) -> f64 {
     sign * 16.0 * x * (pi - x) / (5.0 * pi * pi - 4.0 * x * (pi - x))
 }
 
+/// How far round its circle the sun is at `day_fraction` (0..1 from sunrise), as a share of a
+/// turn from sunrise: the day fraction itself but for lingering near the horizon (`LINGER`).
+pub fn sun_turn(day_fraction: f64) -> f64 {
+    let t = day_fraction.rem_euclid(1.0);
+    let (start, length) = if t < DAYLIGHT_SHARE { (0.0, DAYLIGHT_SHARE) } else { (DAYLIGHT_SHARE, 1.0 - DAYLIGHT_SHARE) };
+    let through = (t - start) / length;
+    let tau = std::f64::consts::TAU;
+    start + length * (through - LINGER * sine(through * tau) / tau)
+}
+
 /// Towards the sun at `day_fraction` (0..1 from sunrise), unnormalised x (along its arc
 /// across), y (up) and z (the lean): the sun rises at 0, is highest a third of the way
 /// through the day, sets two thirds of the way, and is lowest at five sixths.
 pub fn sun_vector(day_fraction: f64) -> [f64; 3] {
     // Lifted by half its radius, the arc meets the horizon 30° below its middle.
-    let angle = day_fraction * std::f64::consts::TAU - std::f64::consts::FRAC_PI_6;
+    let angle = sun_turn(day_fraction) * std::f64::consts::TAU - std::f64::consts::FRAC_PI_6;
     [sine(angle + std::f64::consts::FRAC_PI_2), sine(angle) + LIFT, TILT]
 }
 
@@ -87,6 +100,16 @@ mod tests {
         assert!(!night(0.01) && !night(0.5) && !night(0.66) && night(0.67) && night(5.0 / 6.0) && night(0.99));
         // The edges as `/time set` names them: sunrise (0) is day, sunset (16000) night.
         assert!(!night(0.0) && night(16_000.0 / 24_000.0) && !night(15_999.0 / 24_000.0) && night(23_999.0 / 24_000.0) && !night(1.0));
+    }
+
+    #[test]
+    fn the_sun_lingers_at_the_horizon_without_a_jump() {
+        for at in [0.0, 1.0 / 3.0, DAYLIGHT_SHARE, 5.0 / 6.0] {
+            assert!((sun_turn(at) - at).abs() < 1e-6, "{at}");
+        }
+        let pace = |t: f64| (sun_turn(t + 5e-4) - sun_turn(t - 5e-4)) / 1e-3;
+        assert!(pace(0.66) < 0.65 && pace(0.675) < 0.65 && pace(1.0 / 3.0) > 1.3);
+        assert!((1..2000).all(|i| sun_turn(i as f64 / 2000.0) > sun_turn((i - 1) as f64 / 2000.0)));
     }
 
     #[test]

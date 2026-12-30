@@ -11,10 +11,12 @@
 //! in patches and speckles, so the ground changes gradually, the way the climate does.
 //! Below the surface lie the stones of the biome or of its rock province.
 
+use std::cell::RefCell;
+
 use fastnoise_lite::{FastNoiseLite, FractalType};
 use voxmar_engine::block::{BlockId, BlockRegistry};
 use voxmar_engine::chunk::Chunk;
-use voxmar_engine::coords::{CHUNK_SIZE, CHUNK_VOLUME, COLUMN_CHUNKS, ColumnPos, WORLD_HEIGHT, local_index};
+use voxmar_engine::coords::{CHUNK_SIZE, CHUNK_VOLUME, COLUMN_CHUNKS, ColumnPos, WORLD_HEIGHT};
 use voxmar_engine::fluid::{self, Fluid, FluidState};
 use voxmar_engine::glam::{IVec2, IVec3};
 use voxmar_engine::world::Column;
@@ -191,10 +193,18 @@ impl Terrain {
     }
 }
 
+thread_local! {
+    /// Reusable dense column buffer (1 MB) per worker thread, tracking the highest chunk
+    /// layer written so consecutive columns avoid 1 MB allocations/page faults and only
+    /// clear and pack layers up to the column's actual height.
+    static BLOCKS_POOL: RefCell<Vec<BlockId>> = const { RefCell::new(Vec::new()) };
+}
+
 /// Dense, mutable blocks of the column being generated, addressed in world coordinates.
 pub struct Blocks<'a> {
     origin: IVec3,
     data: Vec<BlockId>,
+    max_y: i32,
     stone: &'a [bool],
     soft: &'a [bool],
     earth: &'a [bool],
@@ -205,26 +215,35 @@ impl<'a> Blocks<'a> {
     /// An empty column at `origin`, for tests: wood grows through what `soft` marks, ore
     /// replaces what `stone` marks (both by block id).
     pub(crate) fn empty(origin: IVec3, stone: &'a [bool], soft: &'a [bool], earth: &'a [bool]) -> Self {
-        Self { origin, data: vec![BlockId::AIR; CHUNK_VOLUME * COLUMN_CHUNKS as usize], stone, soft, earth }
+        Self { origin, data: vec![BlockId::AIR; CHUNK_VOLUME * COLUMN_CHUNKS as usize], max_y: -1, stone, soft, earth }
     }
 }
 
 impl Blocks<'_> {
+    #[inline]
     fn index(&self, world: IVec3) -> Option<usize> {
         let p = world - self.origin;
         let inside = (0..CHUNK_SIZE).contains(&p.x) && (0..CHUNK_SIZE).contains(&p.z) && (0..WORLD_HEIGHT).contains(&p.y);
         inside.then(|| Self::local(p.x, p.y, p.z))
     }
 
+    #[inline]
     fn local(x: i32, y: i32, z: i32) -> usize {
-        (y / CHUNK_SIZE) as usize * CHUNK_VOLUME + local_index(IVec3::new(x, y % CHUNK_SIZE, z))
+        // CHUNK_SIZE == 32 (5 bits), CHUNK_VOLUME == 32^3 (15 bits):
+        // (y >> 5) << 15 | (y & 31) << 10 | z << 5 | x == y << 10 | z << 5 | x.
+        ((y as usize) << 10) | ((z as usize) << 5) | (x as usize)
     }
 
+    #[inline]
     pub(crate) fn get_local(&self, x: i32, y: i32, z: i32) -> BlockId {
         self.data[Self::local(x, y, z)]
     }
 
+    #[inline]
     pub(crate) fn set_local(&mut self, x: i32, y: i32, z: i32, block: BlockId) {
+        if !block.is_air() && y > self.max_y {
+            self.max_y = y;
+        }
         self.data[Self::local(x, y, z)] = block;
     }
 
@@ -236,8 +255,15 @@ impl Blocks<'_> {
     }
 
     /// Sets the block at `pos`, if it is in the column.
+    #[inline]
     pub fn set(&mut self, pos: IVec3, block: BlockId) {
         if let Some(i) = self.index(pos) {
+            if !block.is_air() {
+                let y = pos.y - self.origin.y;
+                if y > self.max_y {
+                    self.max_y = y;
+                }
+            }
             self.data[i] = block;
         }
     }
@@ -264,12 +290,20 @@ impl Blocks<'_> {
         self.index(pos).map_or(BlockId::AIR, |i| self.data[i])
     }
 
+    #[inline]
+    fn write(&mut self, i: usize, y: i32, block: BlockId) {
+        if !block.is_air() && y > self.max_y {
+            self.max_y = y;
+        }
+        self.data[i] = block;
+    }
+
     /// Puts `block` at `pos` if it is air there; whether it did.
     pub fn put_if_air(&mut self, pos: IVec3, block: BlockId) -> bool {
         if let Some(i) = self.index(pos)
             && self.data[i].is_air()
         {
-            self.data[i] = block;
+            self.write(i, pos.y - self.origin.y, block);
             return true;
         }
         false
@@ -288,7 +322,7 @@ impl Blocks<'_> {
         if let Some(i) = self.index(pos)
             && (self.soft[self.data[i].0 as usize] || self.earth[self.data[i].0 as usize])
         {
-            self.data[i] = block;
+            self.write(i, pos.y - self.origin.y, block);
             return true;
         }
         false
@@ -299,7 +333,7 @@ impl Blocks<'_> {
         if let Some(i) = self.index(pos)
             && self.soft[self.data[i].0 as usize]
         {
-            self.data[i] = block;
+            self.write(i, pos.y - self.origin.y, block);
             return true;
         }
         false
@@ -309,7 +343,7 @@ impl Blocks<'_> {
         if let Some(i) = self.index(pos)
             && self.stone[self.data[i].0 as usize]
         {
-            self.data[i] = block;
+            self.write(i, pos.y - self.origin.y, block);
         }
     }
 }
@@ -360,9 +394,18 @@ pub fn generate(world: &Overworld, pos: ColumnPos) -> Column {
     let mut settled = Vec::new();
     let mut cave = Vec::with_capacity(WORLD_HEIGHT as usize);
 
+    let total_blocks = CHUNK_VOLUME * COLUMN_CHUNKS as usize;
+    let data = BLOCKS_POOL.with_borrow_mut(|pool| {
+        if pool.len() == total_blocks {
+            std::mem::take(pool)
+        } else {
+            vec![BlockId::AIR; total_blocks]
+        }
+    });
     let mut blocks = Blocks {
         origin,
-        data: vec![BlockId::AIR; CHUNK_VOLUME * COLUMN_CHUNKS as usize],
+        data,
+        max_y: -1,
         stone: &terrain.stone,
         soft: &terrain.soft,
         earth: &terrain.earth,
@@ -691,9 +734,17 @@ pub fn generate(world: &Overworld, pos: ColumnPos) -> Column {
 
     drop(decoration);
     let _stage = stage::enter(Stage::Pack);
-    for (cy, chunk) in column.chunks.iter_mut().enumerate() {
+    let used_chunks = if blocks.max_y < 0 { 0 } else { ((blocks.max_y / CHUNK_SIZE) as usize + 1).min(COLUMN_CHUNKS as usize) };
+    for (cy, chunk) in column.chunks.iter_mut().enumerate().take(used_chunks) {
         *chunk = Chunk::from_dense(&blocks.data[cy * CHUNK_VOLUME..(cy + 1) * CHUNK_VOLUME]);
     }
+    let mut data = blocks.data;
+    data[..used_chunks * CHUNK_VOLUME].fill(BlockId::AIR);
+    BLOCKS_POOL.with_borrow_mut(|pool| {
+        if pool.is_empty() {
+            *pool = data;
+        }
+    });
     column
 }
 

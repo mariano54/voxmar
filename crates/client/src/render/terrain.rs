@@ -91,7 +91,7 @@ const FACE_PLANT: usize = 6;
 /// The most grass blades a block grows, and the distances in blocks over which they thin
 /// out and shrink away (grass.wgsl's `BLADES` and `FADE`); further chunks draw none.
 const BLADES: f32 = 16.0;
-const BLADE_FADE: [f32; 2] = [16.0, 34.0];
+const BLADE_FADE: [f32; 2] = [14.0, 56.0];
 /// Points and indices of one blade (two segments of a strip; see grass.wgsl).
 const BLADE_POINTS: u32 = 5;
 const BLADE_INDICES: [u32; 9] = [0, 1, 2, 2, 1, 3, 2, 3, 4];
@@ -103,7 +103,7 @@ const PATTERN_BLADES: u32 = 1 << 14;
 fn blades_at(distance: f32) -> u32 {
     let t = ((distance - BLADE_FADE[0]) / (BLADE_FADE[1] - BLADE_FADE[0])).clamp(0.0, 1.0);
     let fade = 1.0 - t * t * (3.0 - 2.0 * t);
-    if fade <= 0.0 { 0 } else { (BLADES * (0.25 + 0.75 * fade)).ceil() as u32 }
+    if fade <= 0.0 { 0 } else { (BLADES * (0.14 + 0.86 * fade * fade)).ceil() as u32 }
 }
 
 pub struct TerrainPlugin;
@@ -741,18 +741,20 @@ const COVERAGE_SIZE: i32 = 2 * 48 + 1;
 const COVERAGE_WORDS: usize = (COVERAGE_SIZE * COVERAGE_SIZE) as usize / 32 + 1;
 
 /// The wind foliage bends in (see wind.wgsl).
-#[derive(ShaderType)]
+#[derive(ShaderType, Clone, Copy, PartialEq)]
 struct WindUniform {
     /// xy: mean wind along x and z in blocks per second, zw: how far gusts have travelled.
     flow: Vec4,
     /// xyz: the player's feet, w: whether there is a player.
     player: Vec4,
+    /// xyz: the eye, which plants keep out of the way of.
+    eye: Vec4,
     gustiness: f32,
     /// The flutter's phase, radians.
     flutter: f32,
 }
 
-#[derive(ShaderType, Clone, Copy, Default)]
+#[derive(ShaderType, Clone, Copy, Default, PartialEq)]
 struct DistantView {
     /// xy: column of the coverage mask's first bit, z: its width in columns, w: the real
     /// chunks' radius in columns.
@@ -785,6 +787,10 @@ pub(super) struct TerrainGpu {
     tiles: FxHashMap<TileKey, TileRecord>,
     /// Chunks with a mesh, per column.
     columns: FxHashMap<IVec2, u32>,
+    columns_version: u64,
+    last_coverage: Option<(IVec2, u64)>,
+    last_distant_view: Option<DistantView>,
+    last_wind: Option<WindUniform>,
     visible: VisibleChunks,
     real_columns: i32,
     /// Where the distant rings are laid out around.
@@ -819,6 +825,8 @@ pub(super) struct TerrainGpu {
     generation: u32,
     /// Counts changes to the chunks' index data, which views' gathered indices copy.
     revision: u64,
+    /// Counts any change that can affect view culling (records, bounds, blades, columns, tiles).
+    cull_version: u64,
 }
 
 impl Default for TerrainGpu {
@@ -834,6 +842,10 @@ impl Default for TerrainGpu {
             bounds: Vec::new(),
             tiles: FxHashMap::default(),
             columns: FxHashMap::default(),
+            columns_version: 0,
+            last_coverage: None,
+            last_distant_view: None,
+            last_wind: None,
             visible: VisibleChunks::default(),
             real_columns: 0,
             rings: IVec2::ZERO,
@@ -857,6 +869,7 @@ impl Default for TerrainGpu {
             bind_group_dirty: false,
             generation: 0,
             revision: 0,
+            cull_version: 0,
         }
     }
 }
@@ -876,8 +889,17 @@ impl TerrainGpu {
     /// The chunk's record, made if it has none.
     /// Takes cave culling's new set of visible chunks, marking each record.
     fn set_visible(&mut self, visible: VisibleChunks) {
+        let mut changed = false;
         for (&pos, &index) in &self.chunks {
-            self.bounds[index as usize].1 = visible.contains(pos);
+            let shown = visible.contains(pos);
+            let slot = &mut self.bounds[index as usize].1;
+            if *slot != shown {
+                *slot = shown;
+                changed = true;
+            }
+        }
+        if changed {
+            self.cull_version += 1;
         }
         self.visible = visible;
     }
@@ -904,7 +926,12 @@ impl TerrainGpu {
                     }
                 };
                 self.chunks.insert(chunk, index);
-                *self.columns.entry(column).or_default() += 1;
+                let count = self.columns.entry(column).or_default();
+                *count += 1;
+                if *count == 1 {
+                    self.columns_version += 1;
+                }
+                self.cull_version += 1;
                 index
             }
         };
@@ -926,6 +953,7 @@ impl TerrainGpu {
         self.chunks.remove(&chunk);
         self.free_records.push(index);
         self.bounds[index as usize].1 = false;
+        self.cull_version += 1;
         let record = std::mem::take(&mut self.records[index as usize]);
         self.free_slots.push(record.slot);
         let column = IVec2::new(chunk.0.x, chunk.0.z);
@@ -933,6 +961,7 @@ impl TerrainGpu {
             *count -= 1;
             if *count == 0 {
                 self.columns.remove(&column);
+                self.columns_version += 1;
             }
         }
     }
@@ -944,6 +973,7 @@ impl TerrainGpu {
             if let Some(allocation) = record.streams[stream].take() {
                 self.streams[stream].free(allocation);
                 self.revision += 1;
+                self.cull_version += 1;
             }
         }
         self.forget_if_empty(chunk);
@@ -970,12 +1000,14 @@ impl TerrainGpu {
             let allocation = self.streams[stream].allocate(device, queue, vertices, indices, Some(owner));
             self.record(chunk).streams[stream] = Some(allocation);
             self.revision += 1;
+            self.cull_version += 1;
         }
     }
 
     fn upload_blades(&mut self, device: &RenderDevice, queue: &RenderQueue, chunk: ChunkPos, seeds: &[u32]) {
         if let Some(range) = self.record_mut(chunk).and_then(|record| record.blades.take()) {
             self.seeds.ranges.release(range);
+            self.cull_version += 1;
         }
         if seeds.is_empty() {
             self.forget_if_empty(chunk);
@@ -985,6 +1017,7 @@ impl TerrainGpu {
         let range = self.seeds.allocate(device, queue, seeds);
         self.bind_group_dirty |= self.seeds.capacity != capacity;
         self.record(chunk).blades = Some(range);
+        self.cull_version += 1;
     }
 
     fn upload_column_colours(&mut self, device: &RenderDevice, queue: &RenderQueue, column: IVec2, colours: &[[[u8; 3]; 3]]) {
@@ -1009,6 +1042,7 @@ impl TerrainGpu {
         if let Some(tile) = self.tiles.remove(&key) {
             self.tile_pages.free(tile.mesh);
             self.free_slots.push(tile.slot);
+            self.cull_version += 1;
         }
     }
 
@@ -1022,6 +1056,7 @@ impl TerrainGpu {
         let min = Vec3::new(corner.x, tile.heights.start as f32, corner.y);
         let max = Vec3::new(corner.x + size, tile.heights.end as f32, corner.y + size);
         self.tiles.insert(tile.key, TileRecord { slot, mesh, min, max });
+        self.cull_version += 1;
     }
 
     /// Whether every column under a tile has real chunks, so it need not be drawn.
@@ -1050,6 +1085,7 @@ impl TerrainGpu {
             bind_group_dirty: true,
             generation: self.generation + 1,
             revision: self.revision + 1,
+            cull_version: self.cull_version + 1,
             ..Self::default()
         };
     }
@@ -1081,15 +1117,15 @@ impl TerrainGpu {
     }
 
     /// Writes this frame's wind.
-    fn write_wind(&mut self, device: &RenderDevice, queue: &RenderQueue, breeze: Breeze) {
+    fn write_wind(&mut self, device: &RenderDevice, queue: &RenderQueue, breeze: Breeze, eye: Option<Vec3>) {
         let wind = WindUniform {
             flow: breeze.velocity.extend(breeze.offset.x).extend(breeze.offset.y),
             player: breeze.player.map_or(Vec4::ZERO, |feet| feet.extend(1.0)),
+            eye: eye.unwrap_or(self.camera).extend(0.0),
             gustiness: breeze.gustiness,
             flutter: breeze.flutter,
         };
-        let mut uniform = encase::UniformBuffer::new(Vec::<u8>::new());
-        uniform.write(&wind).expect("the wind fits a uniform");
+        let created = self.wind.is_none();
         let buffer = self.wind.get_or_insert_with(|| {
             device.create_buffer(&BufferDescriptor {
                 label: Some("terrain_wind"),
@@ -1098,7 +1134,15 @@ impl TerrainGpu {
                 mapped_at_creation: false,
             })
         });
-        queue.write_buffer(buffer, 0, uniform.as_ref());
+        if !created && self.last_wind == Some(wind) {
+            return;
+        }
+        self.last_wind = Some(wind);
+        let mut bytes = [0u8; 64];
+        debug_assert_eq!(bytes.len() as u64, WindUniform::min_size().get());
+        let mut uniform = encase::UniformBuffer::new(bytes.as_mut_slice());
+        uniform.write(&wind).expect("the wind fits a uniform");
+        queue.write_buffer(buffer, 0, &bytes);
     }
 
     /// Writes the origin table, replacing the buffer when it outgrew it.
@@ -1127,14 +1171,7 @@ impl TerrainGpu {
     fn write_coverage(&mut self, device: &RenderDevice, queue: &RenderQueue, camera: Vec3, sky: [Vec4; 2]) {
         let first = IVec2::new(camera.x.floor() as i32, camera.z.floor() as i32).div_euclid(IVec2::splat(CHUNK_SIZE))
             - COVERAGE_SIZE / 2;
-        let mut bits = [0u32; COVERAGE_WORDS];
-        for column in self.columns.keys() {
-            let at = *column - first;
-            if at.cmpge(IVec2::ZERO).all() && at.cmplt(IVec2::splat(COVERAGE_SIZE)).all() {
-                let i = (at.y * COVERAGE_SIZE + at.x) as usize;
-                bits[i / 32] |= 1 << (i % 32);
-            }
-        }
+        let created_cov = self.coverage.is_none();
         let coverage = self.coverage.get_or_insert_with(|| {
             device.create_buffer(&BufferDescriptor {
                 label: Some("distant_coverage"),
@@ -1143,7 +1180,19 @@ impl TerrainGpu {
                 mapped_at_creation: false,
             })
         });
-        queue.write_buffer(coverage, 0, bytemuck::cast_slice(&bits));
+        let cov_key = (first, self.columns_version);
+        if created_cov || self.last_coverage != Some(cov_key) {
+            self.last_coverage = Some(cov_key);
+            let mut bits = [0u32; COVERAGE_WORDS];
+            for column in self.columns.keys() {
+                let at = *column - first;
+                if at.cmpge(IVec2::ZERO).all() && at.cmplt(IVec2::splat(COVERAGE_SIZE)).all() {
+                    let i = (at.y * COVERAGE_SIZE + at.x) as usize;
+                    bits[i / 32] |= 1 << (i % 32);
+                }
+            }
+            queue.write_buffer(coverage, 0, bytemuck::cast_slice(&bits));
+        }
         let [zenith, horizon] = sky;
         let view = DistantView {
             coverage: IVec4::new(first.x, first.y, COVERAGE_SIZE, self.real_columns),
@@ -1151,8 +1200,7 @@ impl TerrainGpu {
             horizon,
             rings: self.rings.extend(0).extend(0),
         };
-        let mut uniform = encase::UniformBuffer::new(Vec::<u8>::new());
-        uniform.write(&view).expect("distant view fits a uniform");
+        let created_view = self.distant_view.is_none();
         let buffer = self.distant_view.get_or_insert_with(|| {
             device.create_buffer(&BufferDescriptor {
                 label: Some("distant_view"),
@@ -1161,7 +1209,14 @@ impl TerrainGpu {
                 mapped_at_creation: false,
             })
         });
-        queue.write_buffer(buffer, 0, uniform.as_ref());
+        if created_view || self.last_distant_view != Some(view) {
+            self.last_distant_view = Some(view);
+            let mut bytes = [0u8; 64];
+            debug_assert_eq!(bytes.len() as u64, DistantView::min_size().get());
+            let mut uniform = encase::UniformBuffer::new(bytes.as_mut_slice());
+            uniform.write(&view).expect("distant view fits a uniform");
+            queue.write_buffer(buffer, 0, &bytes);
+        }
     }
 }
 
@@ -1266,7 +1321,7 @@ fn receive(
     if let Some(profile) = &mut profile { profile.counts.pending_after = gpu.pending.len() as u64; }
     for pool in &mut gpu.streams { pool.write_owners(&queue); }
     gpu.write_origins(&device, &queue);
-    gpu.write_wind(&device, &queue, breeze.as_deref().copied().unwrap_or_default());
+    gpu.write_wind(&device, &queue, breeze.as_deref().copied().unwrap_or_default(), camera);
     if let Some(position) = camera {
         gpu.camera = position;
         gpu.write_coverage(&device, &queue, position, water.map_or([Vec4::ZERO; 2], |w| w.sky()));
@@ -1370,6 +1425,20 @@ struct BladeDraw {
     slot: u32,
 }
 
+/// Inputs that determine a view's culled draw list; when unchanged, `cull_view` is skipped.
+#[derive(Clone, Copy, PartialEq)]
+struct CullKey {
+    clip_from_world: Mat4,
+    eye: Vec3,
+    light: Option<Vec3>,
+    viewer: Option<Viewer>,
+    slice: Option<(f32, f32)>,
+    farthest: bool,
+    detailed: bool,
+    camera: Vec3,
+    cull_version: u64,
+}
+
 /// The draws of each pass that survive a view's frustum, in drawing order.
 #[derive(Component, Default)]
 pub(super) struct TerrainDraws {
@@ -1388,6 +1457,12 @@ pub(super) struct TerrainDraws {
     ranges: [Vec<(u32, Range<u32>)>; STREAMS],
     /// Room to group a stream's ranges by page.
     grouped: Vec<(u32, Range<u32>)>,
+    /// Reusable scratch for translucent depth-sorting.
+    translucent: Vec<(f32, (u32, Range<u32>))>,
+    /// Reusable scratch for blade distance-sorting.
+    blade_scratch: Vec<(f32, BladeDraw)>,
+    /// Inputs of the last completed cull for this view.
+    last_cull: Option<CullKey>,
 }
 
 /// The translucent terrain's pipeline and item entity, for the water pass (see `water`).
@@ -1436,20 +1511,39 @@ fn cull(
             .clip_from_world
             .unwrap_or_else(|| view.clip_from_view * view.world_from_view.to_matrix().inverse());
         let is_light = light_entity.is_some();
+        let eye = view.world_from_view.translation();
         let light = is_light.then(|| view.world_from_view.forward().as_vec3());
+        let light_slice = light_entity.and_then(|light| slice(light, &lights));
+        let farthest = light_entity.is_some_and(|light| last_of_many(light, &lights));
+        let detailed = match light_entity {
+            Some(LightEntity::Directional { cascade_index, .. }) => *cascade_index < DETAILED_CASCADES,
+            _ => true,
+        };
+        let key = CullKey {
+            clip_from_world,
+            eye,
+            light,
+            viewer: is_light.then_some(viewer).flatten(),
+            slice: light_slice,
+            farthest,
+            detailed,
+            camera: gpu.camera,
+            cull_version: gpu.cull_version,
+        };
+        if draws.last_cull == Some(key) {
+            return;
+        }
         let culled = CulledBy {
             frustum: Frustum::new(clip_from_world, is_light),
-            eye: view.world_from_view.translation(),
+            eye,
             light,
-            casters: light.zip(light_entity.and_then(|light| slice(light, &lights))).zip(viewer).map(|((towards, slice), viewer)| Casters::new(towards, slice, viewer)),
-            farthest: light_entity.is_some_and(|light| last_of_many(light, &lights)),
+            casters: light.zip(light_slice).zip(viewer).map(|((towards, slice), viewer)| Casters::new(towards, slice, viewer)),
+            farthest,
             // Whether plants and leaf cards are drawn: in cameras and the nearest cascades.
-            detailed: match light_entity {
-                Some(LightEntity::Directional { cascade_index, .. }) => *cascade_index < DETAILED_CASCADES,
-                _ => true,
-            },
+            detailed,
         };
         cull_view(&gpu, &culled, &mut draws);
+        draws.last_cull = Some(key);
     });
 }
 
@@ -1474,31 +1568,42 @@ fn cull_view(gpu: &TerrainGpu, view: &CulledBy, draws: &mut TerrainDraws) {
     let passes: &[TerrainPass] = if is_light { &SHADOW_PASSES } else { &PASSES };
     // Each stream's surviving ranges, and the translucent ones with their distance.
     let mut ranges = std::mem::take(&mut draws.ranges);
-    let mut translucent = Vec::new();
-    let mut blades = Vec::new();
+    let mut translucent = std::mem::take(&mut draws.translucent);
+    translucent.clear();
+    let mut blades = std::mem::take(&mut draws.blade_scratch);
+    blades.clear();
+    const CARD_DIST_SQ: f32 = CARD_DISTANCE * CARD_DISTANCE;
+    const INNER_DIST_SQ: f32 = INNER_DISTANCE * INNER_DISTANCE;
+    const PLANT_DIST_SQ: f32 = PLANT_DISTANCE * PLANT_DISTANCE;
     for (record, &(min, drawn)) in gpu.records.iter().zip(&gpu.bounds) {
+        if !drawn || !frustum.holds_chunk(min) {
+            continue;
+        }
         let max = min + CHUNK_SIZE as f32;
-        if !drawn || !frustum.holds_chunk(min) || casters.as_ref().is_some_and(|c| !c.matter(min, max)) {
+        if casters.as_ref().is_some_and(|c| !c.matter(min, max)) {
             continue;
         }
         // Distance from the camera (not a shadow view's light) to the chunk's bounds.
-        let distance = (gpu.camera.clamp(min, max) - gpu.camera).length();
+        let dist_sq = (gpu.camera.clamp(min, max) - gpu.camera).length_squared();
         if let Some(seeds) = &record.blades
             && !is_light
-            && blades_at(distance) > 0
         {
-            blades.push((distance, BladeDraw { seeds: seeds.clone(), blades: blades_at(distance), slot: record.slot }));
+            let distance = dist_sq.sqrt();
+            let count = blades_at(distance);
+            if count > 0 {
+                blades.push((distance, BladeDraw { seeds: seeds.clone(), blades: count, slot: record.slot }));
+            }
         }
         let facing = facing(min, max, eye, light);
         for &pass in passes {
-            if (pass == TerrainPass::Fringe && (distance >= CARD_DISTANCE || !detailed))
-                || (pass == TerrainPass::Inner && distance >= INNER_DISTANCE)
+            if (pass == TerrainPass::Fringe && (dist_sq >= CARD_DIST_SQ || !detailed))
+                || (pass == TerrainPass::Inner && dist_sq >= INNER_DIST_SQ)
             {
                 continue;
             }
             for stream in streams(pass) {
                 // Before the allocation is read: a record spans several cache lines.
-                if (pass == TerrainPass::Opaque && !facing[stream]) || (stream == PLANTS && (distance >= PLANT_DISTANCE || !detailed)) {
+                if (pass == TerrainPass::Opaque && !facing[stream]) || (stream == PLANTS && (dist_sq >= PLANT_DIST_SQ || !detailed)) {
                     continue;
                 }
                 let Some(allocation) = &record.streams[stream] else { continue };
@@ -1561,7 +1666,9 @@ fn cull_view(gpu: &TerrainGpu, view: &CulledBy, draws: &mut TerrainDraws) {
     // Nearest first, so nearer blades hide the farther ones' fragments.
     blades.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     draws.blades.clear();
-    draws.blades.extend(blades.into_iter().map(|(_, draw)| draw));
+    draws.blades.extend(blades.drain(..).map(|(_, draw)| draw));
+    draws.translucent = translucent;
+    draws.blade_scratch = blades;
 }
 
 /// How much higher than what it shades terrain may stand and still cast a shadow, in
@@ -1570,7 +1677,7 @@ const CASTER_RISE: f32 = 160.0;
 
 /// The camera, as the sun's cascades see it: where it is, which way it looks, and the
 /// four side planes of its view, normalised (pointing inwards).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Viewer {
     eye: Vec3,
     forward: Vec3,
@@ -1598,8 +1705,9 @@ impl Viewer {
 /// sun's height. The view's sides take a fifth off the two farthest cascades' work, the
 /// chunks their boxes take in off to either side of the view.
 struct Casters {
-    towards: Vec3,
-    reach: f32,
+    shadow_delta: Vec3,
+    delta_forward: f32,
+    delta_sides: [f32; 4],
     viewer: Viewer,
     /// The cascade's range of view depth, in blocks.
     depths: (f32, f32),
@@ -1607,19 +1715,31 @@ struct Casters {
 
 impl Casters {
     fn new(towards: Vec3, depths: (f32, f32), viewer: Viewer) -> Self {
-        Self { towards, reach: (CASTER_RISE / (-towards.y).max(0.05)).min(4096.0), viewer, depths }
+        let reach = (CASTER_RISE / (-towards.y).max(0.05)).min(4096.0);
+        let shadow_delta = towards * reach;
+        let delta_forward = shadow_delta.dot(viewer.forward);
+        let delta_sides = std::array::from_fn(|i| viewer.sides[i].truncate().dot(shadow_delta).max(0.0));
+        Self { shadow_delta, delta_forward, delta_sides, viewer, depths }
     }
 
     fn matter(&self, min: Vec3, max: Vec3) -> bool {
         let centre = (min + max) * 0.5;
-        let radius = (max - min).length() * 0.5;
-        // Where its shadow can fall: from the chunk itself down the sun's rays.
-        let far = centre + self.towards * self.reach;
+        // Every chunk is CHUNK_SIZE^3: half-diagonal is CHUNK_SIZE * sqrt(3) / 2.
+        const CHUNK_RADIUS: f32 = CHUNK_SIZE as f32 * 0.866_025_4;
         let Viewer { eye, forward, sides } = &self.viewer;
-        let (start, end) = ((centre - *eye).dot(*forward), (far - *eye).dot(*forward));
-        let within_depths = start.max(end) + radius >= self.depths.0 && start.min(end) - radius <= self.depths.1;
-        let in_view = |plane: &Vec4| plane.truncate().dot(centre).max(plane.truncate().dot(far)) + plane.w >= -radius;
-        within_depths && sides.iter().all(in_view)
+        let start = (centre - *eye).dot(*forward);
+        let end = start + self.delta_forward;
+        if start.max(end) + CHUNK_RADIUS < self.depths.0 || start.min(end) - CHUNK_RADIUS > self.depths.1 {
+            return false;
+        }
+        let _ = self.shadow_delta;
+        for i in 0..4 {
+            let plane = &sides[i];
+            if plane.truncate().dot(centre) + self.delta_sides[i] + plane.w < -CHUNK_RADIUS {
+                return false;
+            }
+        }
+        true
     }
 }
 
@@ -1653,7 +1773,14 @@ fn slice(light: &LightEntity, lights: &Query<&ExtractedDirectionalLight>) -> Opt
 fn group_by_page(ranges: &[(u32, Range<u32>)], grouped: &mut Vec<(u32, Range<u32>)>) {
     grouped.clear();
     let Some(pages) = ranges.iter().map(|(page, _)| *page as usize + 1).max() else { return };
-    let mut starts = vec![0usize; pages + 1];
+    let mut stack = [0usize; 32];
+    let mut heap;
+    let starts: &mut [usize] = if pages < stack.len() {
+        &mut stack[..pages + 1]
+    } else {
+        heap = vec![0usize; pages + 1];
+        &mut heap
+    };
     for (page, _) in ranges {
         starts[*page as usize + 1] += 1;
     }
@@ -2432,7 +2559,7 @@ mod tests {
 
     /// The hash of every view's draws over 40 frames of `culling_a_loaded_world`'s flight,
     /// as culling makes them now.
-    const CULLED: u64 = 0x78fe8194a4532109;
+    const CULLED: u64 = 0xefb9e0f53ad18882;
 
     /// Culling stays exactly as it was: each view's draws (stream, page and indices, in
     /// order), the copies that gather their indices, and the grass blades, over a flight

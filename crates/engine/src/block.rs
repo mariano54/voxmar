@@ -201,6 +201,8 @@ pub struct BlockDef {
     pub tint_top_only: bool,
     /// Light level emitted, 0..=15.
     pub light: u8,
+    /// The colour of that light, sRGB; a flame's warm gold when left out.
+    pub light_color: Option<[u8; 3]>,
     /// Extra light attenuation for non-opaque blocks (water, leaves).
     pub light_filter: u8,
     /// Seconds to break by hand. Negative means unbreakable.
@@ -580,6 +582,7 @@ impl Default for BlockDef {
             tint: BlockTint::None,
             tint_top_only: false,
             light: 0,
+            light_color: None,
             light_filter: 0,
             hardness: 1.0,
             sound: Sound::Stone,
@@ -741,6 +744,7 @@ pub struct BlockPatch {
     pub tint: Option<BlockTint>,
     pub tint_top_only: Option<bool>,
     pub light: Option<u8>,
+    pub light_color: Option<[u8; 3]>,
     pub light_filter: Option<u8>,
     pub hardness: Option<f32>,
     pub sound: Option<Sound>,
@@ -768,6 +772,7 @@ impl BlockPatch {
             tint,
             tint_top_only,
             light,
+            light_color,
             light_filter,
             hardness,
             sound,
@@ -792,6 +797,7 @@ impl BlockPatch {
         tint.into_iter().for_each(|v| def.tint = v);
         tint_top_only.into_iter().for_each(|v| def.tint_top_only = v);
         light.into_iter().for_each(|v| def.light = v);
+        light_color.into_iter().for_each(|v| def.light_color = Some(v));
         light_filter.into_iter().for_each(|v| def.light_filter = v);
         hardness.into_iter().for_each(|v| def.hardness = v);
         sound.into_iter().for_each(|v| def.sound = v);

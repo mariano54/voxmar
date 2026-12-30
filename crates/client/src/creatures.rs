@@ -1793,7 +1793,10 @@ fn show(
         }
         // Never drawn around the eye: inside a body only its inside shows, so a body the eye
         // is inside is hidden.
-        let around_eye = eye_inside(&registry.get(shown.view.species).parts, eye, shown.position, shown.yaw, scale, height, shown.dying.is_some());
+        let near_reach = height * 2.0 + 4.0;
+        let around_eye = !far
+            && to_eye.length_squared() < near_reach * near_reach
+            && eye_inside(&registry.get(shown.view.species).parts, eye, shown.position, shown.yaw, scale, height, shown.dying.is_some());
         if around_eye && shown.dying.is_some() {
             shown.death_around_eye = true;
         }
@@ -1802,6 +1805,10 @@ fn show(
             if *shows != want {
                 *shows = want;
             }
+        }
+        if far && !watched && shown.dying.is_none() {
+            shown.white = (shown.white - dt).max(0.0);
+            continue;
         }
         // Each foot travels the same ground in a stride, however long its leg: half of it
         // either way from under the hip.
