@@ -11,7 +11,7 @@ use voxmar_engine::journal::{Page, Stage};
 use voxmar_engine::lang::{def_key, title_from_id};
 
 use super::HudImages;
-use super::screens::{GameScreen, ScreenSystems, mark_screen};
+use super::screens::{GameScreen, mark_screen};
 use super::SLOT;
 use crate::lang::{Locale, Localized, TightLine};
 use crate::menu::Screen;
@@ -29,7 +29,7 @@ impl Plugin for JournalPlugin {
         app.init_resource::<JournalView>()
             .init_resource::<JournalDrawn>()
             .add_systems(PostStartup, (spawn, open_start_page))
-            .add_systems(Update, (show, pick, draw).chain().after(ScreenSystems).run_if(in_state(Screen::InGame)));
+            .add_systems(Update, (show, pick, draw).chain().after(crate::ui::prune::PruneWakeSystems).run_if(in_state(Screen::InGame)));
     }
 }
 
@@ -191,7 +191,7 @@ const HEIGHT: f32 = 200.0 * PX;
 
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
-    commands.spawn((JournalScreen, screen(SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
+    commands.spawn((JournalScreen, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Journal), screen(SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
         root.spawn(panel(WIDTH)).with_children(|card| {
             card.spawn(Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, ..default() }).with_children(|heading| spawn_heading(heading, font, "screen.journal"));
             card.spawn(Node { column_gap: Val::Px(space::GAP), ..default() }).with_children(|columns| {
@@ -255,7 +255,7 @@ fn page_key(page: Page) -> &'static str {
     }
 }
 
-fn show(ui: Res<UiState>, mut root: Query<&mut Visibility, With<JournalScreen>>) {
+fn show(ui: Res<UiState>, mut root: Query<&mut Visibility, (With<JournalScreen>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>) {
     if let Ok(mut visibility) = root.single_mut() {
         visibility.set_if_neq(if ui.journal_open { Visibility::Inherited } else { Visibility::Hidden });
     }

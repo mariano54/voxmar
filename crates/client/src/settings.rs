@@ -64,7 +64,8 @@ impl Plugin for SettingsPlugin {
                     ),
                     show_menu,
                 )
-                    .chain(),
+                    .chain()
+                    .after(crate::ui::prune::PruneWakeSystems),
                 (apply, select_pack).run_if(resource_changed::<Settings>),
                 fit_lod_hole,
                 autosave,
@@ -1254,7 +1255,7 @@ struct OpenDropdown(Option<Dropdown>);
 
 /// The binding waiting for its new key, after its button was clicked.
 #[derive(Resource, Default)]
-struct Rebinding(Option<Binding>);
+pub(crate) struct Rebinding(Option<Binding>);
 
 /// The tab showing; kept while the panel is closed, so it opens where it was left.
 #[derive(Resource, Default)]
@@ -1336,7 +1337,7 @@ fn spawn_menu(mut commands: Commands, font: Res<UiFont>, categories: Option<Res<
     let font = &font.0;
     let pages = pages(&categories.map(|categories| music_switches(&categories)).unwrap_or_default());
     let tallest = pages.iter().map(|(_, controls)| controls.len()).max().unwrap_or(0) as f32;
-    commands.spawn((MenuRoot, screen(SCRIM), GlobalZIndex(1), Visibility::Hidden)).with_children(|root| {
+    commands.spawn((MenuRoot, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Menu), screen(SCRIM), GlobalZIndex(1), Visibility::Hidden)).with_children(|root| {
         root.spawn(panel(PANEL_WIDTH)).with_children(|panel| {
             let title = Node { justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: Val::Px(space::INNER), ..default() };
             panel.spawn(title).with_children(|row| {
@@ -1822,7 +1823,7 @@ fn show_menu(
     player: Res<LocalPlayer>,
     net: Option<Res<Net>>,
     mut was_open: Local<bool>,
-    mut root: Query<&mut Visibility, With<MenuRoot>>,
+    mut root: Query<&mut Visibility, (With<MenuRoot>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>,
     mut nodes: Query<(&mut Node, &ShownWhen)>,
     quit_to_title: Query<(&MenuButton, &Children)>,
     mut title: Query<&mut Text, With<MenuTitle>>,

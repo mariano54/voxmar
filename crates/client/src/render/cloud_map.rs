@@ -22,21 +22,21 @@
 //! lattices as textures, which pipelines that set `NOISE_TEXTURES` bind at 11 to 13.
 
 use bevy::asset::embedded_asset;
-use bevy::core_pipeline::{Core3d, Core3dSystems, FullscreenShader};
+use bevy::core_pipeline::{Core3d, Core3dSystems};
 use bevy::math::DVec2;
 use bevy::prelude::*;
 use bevy::render::camera::ExtractedCamera;
 use bevy::render::render_resource::{
     AddressMode, BindGroup, BindGroupEntries, BindGroupEntry, BindGroupLayoutDescriptor, BindGroupLayoutEntries,
-    BindGroupLayoutEntry, BindingResource, CachedRenderPipelineId,
-    ColorTargetState, ColorWrites, Extent3d, FilterMode, FragmentState, LoadOp, Operations, PipelineCache,
-    RenderPassColorAttachment, RenderPassDescriptor, RenderPipelineDescriptor, Sampler, SamplerBindingType,
-    SamplerDescriptor, ShaderStages, StoreOp, TextureDataOrder, TextureDescriptor, TextureDimension, TextureFormat,
-    TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor,
-    binding_types::{sampler as sampler_binding, texture_2d, texture_3d, uniform_buffer},
+    BindGroupLayoutEntry, BindingResource, CachedComputePipelineId, ComputePassDescriptor, ComputePipelineDescriptor,
+    Extent3d, FilterMode, PipelineCache, Sampler, SamplerBindingType, SamplerDescriptor, ShaderStages,
+    StorageTextureAccess, TextureDataOrder, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType,
+    TextureUsages, TextureView, TextureViewDescriptor,
+    binding_types::{sampler as sampler_binding, texture_2d, texture_3d, texture_storage_2d, uniform_buffer},
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy::render::{RenderApp, RenderStartup};
+use bevy::shader::ShaderDefVal;
 
 use super::atmosphere::{Atmosphere, AtmosphereBuffer};
 
@@ -50,7 +50,8 @@ pub const EXTENT: f32 = 12_800.0;
 /// shadows from but for a low sun.
 pub const SHADE_SIZE: u32 = 512;
 pub const SHADE_EXTENT: f32 = 2048.0;
-const FORMAT: TextureFormat = TextureFormat::R16Float;
+const FORMAT: TextureFormat = TextureFormat::Rgba16Float;
+const WORKGROUP: u32 = 8;
 
 /// Where the map's corner lies from the eye at `eye` (x and z), in whole texels of the
 /// world, so the texels stay put as the eye moves.
@@ -145,11 +146,12 @@ impl CloudNoise {
 }
 
 /// The bindings in group 2 of the cloud maps (8 and 10, sampled with 9) and of the cloud
-/// noise's lattice textures (11 to 13), for every pipeline whose shaders set `CLOUD_MAP` and
+/// noise's lattice textures (11 to 13), and of the colours of the light of the lamps around
+/// (18, `lamps`), for every pipeline whose shaders set `CLOUD_MAP` and
 /// `NOISE_TEXTURES`: those built like the terrain's (`terrain::mesh_like`) and the
 /// volumetric pass. Kept in one place so no pipeline leaves one out: the particles once
 /// did, and their first frame failed validation and quit.
-pub fn layout_entries(visibility: ShaderStages) -> [BindGroupLayoutEntry; 6] {
+pub fn layout_entries(visibility: ShaderStages) -> [BindGroupLayoutEntry; 7] {
     let filterable = TextureSampleType::Float { filterable: true };
     [
         texture_2d(filterable).build(8, visibility),
@@ -158,6 +160,7 @@ pub fn layout_entries(visibility: ShaderStages) -> [BindGroupLayoutEntry; 6] {
         texture_2d(filterable).build(11, visibility),
         texture_3d(filterable).build(12, visibility),
         sampler_binding(SamplerBindingType::Filtering).build(13, visibility),
+        texture_3d(filterable).build(18, visibility),
     ]
 }
 
@@ -171,17 +174,20 @@ impl Plugin for CloudMapPlugin {
     }
 }
 
-/// The map, its sampler and the pipeline that draws it.
+/// The map, its sampler and the pipelines that compute it.
 #[derive(Resource)]
 pub struct CloudMap {
     pub view: TextureView,
     pub shade: TextureView,
     pub sampler: Sampler,
     pub noise: CloudNoise,
-    /// The body map's and the shade map's.
-    pipelines: [CachedRenderPipelineId; 2],
+    pub lamps: TextureView,
+    /// The body map's and the shade map's compute pipelines.
+    pipelines: [CachedComputePipelineId; 2],
     layouts: [BindGroupLayoutDescriptor; 2],
-    groups: Option<[BindGroup; 2]>,
+    empty_layout: BindGroupLayoutDescriptor,
+    noise_layout: BindGroupLayoutDescriptor,
+    groups: Option<[BindGroup; 4]>,
 }
 
 fn init(
@@ -189,7 +195,6 @@ fn init(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     asset_server: Res<AssetServer>,
-    fullscreen: Res<FullscreenShader>,
     cache: Res<PipelineCache>,
 ) {
     let texture = |label, size| {
@@ -201,7 +206,7 @@ fn init(
                 sample_count: 1,
                 dimension: TextureDimension::D2,
                 format: FORMAT,
-                usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
+                usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             })
             .create_view(&TextureViewDescriptor::default())
@@ -210,59 +215,78 @@ fn init(
         label: Some("cloud_map"),
         address_mode_u: AddressMode::ClampToEdge,
         address_mode_v: AddressMode::ClampToEdge,
+        address_mode_w: AddressMode::ClampToEdge,
         mag_filter: FilterMode::Linear,
         min_filter: FilterMode::Linear,
         ..default()
     });
+    let lamps = super::lamps::texture(&device);
     let layouts = [
         BindGroupLayoutDescriptor::new(
             "cloud_map_layout",
-            &BindGroupLayoutEntries::single(ShaderStages::FRAGMENT, uniform_buffer::<Atmosphere>(false)),
+            &BindGroupLayoutEntries::sequential(
+                ShaderStages::COMPUTE,
+                (
+                    uniform_buffer::<Atmosphere>(false),
+                    texture_storage_2d(FORMAT, StorageTextureAccess::WriteOnly),
+                ),
+            ),
         ),
         // The shade map's reads the body map.
         BindGroupLayoutDescriptor::new(
             "cloud_shade_map_layout",
             &BindGroupLayoutEntries::sequential(
-                ShaderStages::FRAGMENT,
+                ShaderStages::COMPUTE,
                 (
                     uniform_buffer::<Atmosphere>(false),
+                    texture_storage_2d(FORMAT, StorageTextureAccess::WriteOnly),
                     texture_2d(TextureSampleType::Float { filterable: true }),
                     sampler_binding(SamplerBindingType::Filtering),
                 ),
             ),
         ),
     ];
+    let empty_layout = BindGroupLayoutDescriptor::new("cloud_map_empty", &[]);
+    let filterable = TextureSampleType::Float { filterable: true };
+    let noise_layout = BindGroupLayoutDescriptor::new(
+        "cloud_map_noise",
+        &[
+            texture_2d(filterable).build(11, ShaderStages::COMPUTE),
+            texture_3d(filterable).build(12, ShaderStages::COMPUTE),
+            sampler_binding(SamplerBindingType::Filtering).build(13, ShaderStages::COMPUTE),
+        ],
+    );
     let shader = asset_server.load(SHADER);
     let pipeline = |label: &'static str, layout: &BindGroupLayoutDescriptor, entry_point: &'static str| {
-        cache.queue_render_pipeline(RenderPipelineDescriptor {
+        cache.queue_compute_pipeline(ComputePipelineDescriptor {
             label: Some(label.into()),
-            layout: vec![layout.clone()],
-            vertex: fullscreen.to_vertex_state(),
-            fragment: Some(FragmentState {
-                shader: shader.clone(),
-                entry_point: Some(entry_point.into()),
-                targets: vec![Some(ColorTargetState { format: FORMAT, blend: None, write_mask: ColorWrites::ALL })],
-                ..default()
-            }),
+            layout: vec![layout.clone(), empty_layout.clone(), noise_layout.clone()],
+            shader: shader.clone(),
+            shader_defs: vec![ShaderDefVal::from("NOISE_TEXTURES")],
+            entry_point: Some(entry_point.into()),
             ..default()
         })
     };
     let pipelines =
-        [pipeline("cloud_map", &layouts[0], "fragment"), pipeline("cloud_shade_map", &layouts[1], "shade")];
+        [pipeline("cloud_map", &layouts[0], "body"), pipeline("cloud_shade_map", &layouts[1], "shade")];
+    commands.insert_resource(super::lamps::LampTexture(lamps.clone()));
     commands.insert_resource(CloudMap {
         view: texture("cloud_map", SIZE),
         shade: texture("cloud_shade_map", SHADE_SIZE),
         sampler,
         noise: CloudNoise::new(&device, &queue),
+        lamps: lamps.create_view(&TextureViewDescriptor::default()),
         pipelines,
         layouts,
+        empty_layout,
+        noise_layout,
         groups: None,
     });
 }
 
 impl CloudMap {
     /// What `layout_entries` lays out.
-    pub fn entries(&self) -> [BindGroupEntry<'_>; 6] {
+    pub fn entries(&self) -> [BindGroupEntry<'_>; 7] {
         let entry = |binding, resource| BindGroupEntry { binding, resource };
         [
             entry(8, BindingResource::TextureView(&self.view)),
@@ -271,11 +295,13 @@ impl CloudMap {
             entry(11, BindingResource::TextureView(&self.noise.plane)),
             entry(12, BindingResource::TextureView(&self.noise.volume)),
             entry(13, BindingResource::Sampler(&self.noise.sampler)),
+            entry(18, BindingResource::TextureView(&self.lamps)),
         ]
     }
 }
 
-/// Draws the maps while there is cloud (`Atmosphere::cloud_map.w`).
+/// Computes the maps while there is cloud (`Atmosphere::cloud_map.w`), both dispatches in
+/// a single compute pass.
 fn draw(
     _view: ViewQuery<&ExtractedCamera>,
     mut map: ResMut<CloudMap>,
@@ -287,43 +313,43 @@ fn draw(
     if atmosphere.cloud_map.w <= 0.0 {
         return;
     }
-    let [Some(body), Some(shade)] = map.pipelines.map(|id| cache.get_render_pipeline(id)) else { return };
+    let [Some(body), Some(shade)] = map.pipelines.map(|id| cache.get_compute_pipeline(id)) else { return };
     if map.groups.is_none() {
         let device = ctx.render_device();
         let groups = [
             device.create_bind_group(
                 "cloud_map",
                 &cache.get_bind_group_layout(&map.layouts[0]),
-                &BindGroupEntries::single(buffer.0.as_entire_binding()),
+                &BindGroupEntries::sequential((buffer.0.as_entire_binding(), &map.view)),
             ),
             device.create_bind_group(
                 "cloud_shade_map",
                 &cache.get_bind_group_layout(&map.layouts[1]),
-                &BindGroupEntries::sequential((buffer.0.as_entire_binding(), &map.view, &map.sampler)),
+                &BindGroupEntries::sequential((buffer.0.as_entire_binding(), &map.shade, &map.view, &map.sampler)),
+            ),
+            device.create_bind_group("cloud_map_empty", &cache.get_bind_group_layout(&map.empty_layout), &[]),
+            device.create_bind_group(
+                "cloud_map_noise",
+                &cache.get_bind_group_layout(&map.noise_layout),
+                &[
+                    BindGroupEntry { binding: 11, resource: BindingResource::TextureView(&map.noise.plane) },
+                    BindGroupEntry { binding: 12, resource: BindingResource::TextureView(&map.noise.volume) },
+                    BindGroupEntry { binding: 13, resource: BindingResource::Sampler(&map.noise.sampler) },
+                ],
             ),
         ];
         map.groups = Some(groups);
     }
-    let Some([body_group, shade_group]) = map.groups.as_ref() else { return };
-    // Both in one command buffer, the body first.
-    let encoder = ctx.command_encoder();
-    let passes = [("cloud_map", &map.view, body, body_group), ("cloud_shade_map", &map.shade, shade, shade_group)];
-    for (label, view, pipeline, group) in passes {
-        let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-            label: Some(label),
-            color_attachments: &[Some(RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: Operations { load: LoadOp::Clear(default()), store: StoreOp::Store },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, group, &[]);
-        pass.draw(0..3, 0..1);
-    }
+    let Some([body_group, shade_group, empty_group, noise_group]) = map.groups.as_ref() else { return };
+    let mut pass = ctx
+        .command_encoder()
+        .begin_compute_pass(&ComputePassDescriptor { label: Some("cloud_map"), timestamp_writes: None });
+    pass.set_bind_group(1, empty_group, &[]);
+    pass.set_bind_group(2, noise_group, &[]);
+    pass.set_pipeline(body);
+    pass.set_bind_group(0, body_group, &[]);
+    pass.dispatch_workgroups(SIZE.div_ceil(WORKGROUP), SIZE.div_ceil(WORKGROUP), 1);
+    pass.set_pipeline(shade);
+    pass.set_bind_group(0, shade_group, &[]);
+    pass.dispatch_workgroups(SHADE_SIZE.div_ceil(WORKGROUP), SHADE_SIZE.div_ceil(WORKGROUP), 1);
 }

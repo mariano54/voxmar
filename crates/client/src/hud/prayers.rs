@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use voxmar_engine::lang::Lang;
 use voxmar_engine::prayer::{Effect, PrayerDef, PrayerId, PrayerRegistry};
 
-use super::screens::{GameScreen, ScreenSystems, mark_screen};
+use super::screens::{GameScreen, mark_screen};
 use crate::fight::Fighting;
 use crate::lang::{Locale, Localized};
 use crate::menu::Screen;
@@ -33,7 +33,7 @@ impl Plugin for PrayersPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PrayerBook>().add_systems(PostStartup, spawn_book).add_systems(
             Update,
-            (open_and_close, show_book, pick, draw_rows, draw_points, draw_strip).chain().after(ScreenSystems).run_if(in_state(Screen::InGame)),
+            (open_and_close, show_book, pick, draw_rows, draw_points, draw_strip).chain().after(crate::ui::prune::PruneWakeSystems).run_if(in_state(Screen::InGame)),
         );
         app.add_systems(OnExit(Screen::InGame), |mut book: ResMut<PrayerBook>| book.0 = false);
     }
@@ -103,7 +103,7 @@ pub fn spawn_strip(parent: &mut ChildSpawnerCommands, font: &Handle<Font>, width
 
 fn spawn_book(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
-    commands.spawn((BookScreen, screen(SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
+    commands.spawn((BookScreen, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Prayers), screen(SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
         root.spawn(panel(WIDTH)).with_children(|card| {
             spawn_heading(card, font, "screen.prayers");
             card.spawn(Node { column_gap: Val::Px(space::INNER), align_items: AlignItems::Center, margin: UiRect::bottom(Val::Px(space::GAP)), ..default() }).with_children(|row| {
@@ -153,7 +153,7 @@ fn open_and_close(
     }
 }
 
-fn show_book(ui: Res<UiState>, book: Res<PrayerBook>, mut root: Query<&mut Visibility, With<BookScreen>>) {
+fn show_book(ui: Res<UiState>, book: Res<PrayerBook>, mut root: Query<&mut Visibility, (With<BookScreen>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>) {
     if let Ok(mut visibility) = root.single_mut() {
         visibility.set_if_neq(if ui.character_open && book.0 && !ui.recipes_open { Visibility::Inherited } else { Visibility::Hidden });
     }

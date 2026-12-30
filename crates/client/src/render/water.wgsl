@@ -158,5 +158,9 @@ fn value_noise_01(p: vec2<f32>) -> f32 {
 }
 
 fn hash_01(c: vec2<f32>) -> f32 {
-    return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453);
+    let cell = vec2<i32>(c);
+    var h = (u32(cell.x) * 0x8da6b343u) ^ (u32(cell.y) * 0xd8163841u);
+    h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
+    h ^= h >> 12u;
+    return f32(h >> 8u) / 16777216.0;
 }
