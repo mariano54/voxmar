@@ -231,6 +231,8 @@ pub struct Told {
     pub style: voxmar_engine::combat::Style,
     /// First seen already winding up, some of it gone already.
     pub late: bool,
+    /// No guard stops it: only a dodge.
+    pub heavy: bool,
 }
 
 /// How the watched creature (`Creatures::watch`) was drawn moving, for the gate: how far
@@ -2247,8 +2249,9 @@ pub fn aim(
         fighting.strikes += 1;
     }
     // A left click at one out of reach swings at the air (`Fighting::whiff`): the hand and
-    // a whoosh say the click was heard, and nothing is struck.
-    if target.creature.is_some() && !in_reach && ui.cursor_locked && !player.dead && mouse.just_pressed(MouseButton::Left) {
+    // a whoosh say the click was heard, and nothing is struck. So does one at nothing at all.
+    let at_air = target.creature.is_none() && target.hit.is_none() && target.block_hit.is_none() && combat.ammo(&weapon).is_empty();
+    if (at_air || target.creature.is_some() && !in_reach) && ui.cursor_locked && !player.dead && mouse.just_pressed(MouseButton::Left) {
         fighting.whiff(time.elapsed_secs_f64(), &combat.timing(&weapon));
     }
 }
@@ -2270,7 +2273,7 @@ fn wind_up(shown: &mut Shown, view: &voxmar_protocol::CreatureView, registry: &c
     };
     if let Some(attack) = attack {
         let windup = attack.windup.unwrap_or(creature_windup);
-        told.push(Told { id: view.id, key, windup, reach: species.reach * view.scale + attack.reach, style: attack.style, late });
+        told.push(Told { id: view.id, key, windup, reach: species.reach * view.scale + attack.reach, style: attack.style, late, heavy: attack.heavy });
     }
 }
 

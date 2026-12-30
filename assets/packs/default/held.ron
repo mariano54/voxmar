@@ -1,123 +1,524 @@
-// How things are held in the hand in first person (crates/client/src/held.rs, docs/held.md).
-// Another pack's held.ron replaces any of this, entry by entry: a kind by its tag, and a move
-// or the hand's motion whole. Distances are blocks from the eye: right, up and forward.
-// Turns are degrees: pitch (a tip leaning away is negative), yaw (a face turning to the
-// left is negative) and roll (counter-clockwise as the player sees it is positive, which
-// stands a sword's icon, tip upper right, upright). Every sprite is drawn as its icon: the
-// grip at the lower left and the head or tip at the upper right.
+// The player's own hands and what they hold, seen from their eyes (crates/client/src/held,
+// docs/held.md). Another pack's held.ron replaces any of this part by part: a move, a kind by
+// its tag, a model by what it is of, a ramp or a palette by its name.
+//
+// Places (`at`) are blocks from the eye: right, up and forward. What is held is placed by its
+// grip and turned by where its `tip` points and its `edge`, and so the knuckles, faces: both
+// directions, right, up and forward again. The view shows about 0.58 up and down, and 1.0 to
+// each side of a 16:9 screen, for each block forward.
+//
+// A clip is a movement through `keys`, on a smooth curve from wherever the hand is. A key's
+// `t` is 0 as the blow lands, before that the share of the wind-up still to go (-1 to 0: its
+// length is the weapon class's, combat.ron), after it seconds. The last key is held till
+// `hold` seconds after the blow, ready for the next, then the hand goes back to rest over
+// `back`. `trail` is when the edge leaves its ribbon, in seconds round the blow.
 (
-    hand: Some((
-        breath: 0.006, breath_rate: 0.3,
-        sway: (0.012, 0.01), steps_per_block: 0.8, sway_speed: 4.3,
-        lowered: 0.55, raise_seconds: 0.25,
-        stance_seconds: 0.14,
-        skew: 0.7,
+    body: (
+        breath: 0.0035, breath_rate: 0.27,
+        sway: (0.011, 0.011), roll: 1.6, steps_per_block: 0.8, sway_speed: 4.3, sprint_speed: 5.0,
+        lower_seconds: 0.09, raise_seconds: 0.34,
+        lowered: (at: (0.06, -0.42, -0.10), turn: (-38.0, 0.0, -24.0), seconds: 1.0),
+        stance_seconds: 0.13,
+        // A thing in the hand trails a turning view and swings past it as the view stops.
+        lag: 0.022, lag_most: 5.5, lag_stiffness: 170.0, lag_damping: 0.62,
+        fall: 0.006, fall_most: 0.055,
+        bite: 0.22, bite_seconds: 0.035,
         light_rate: 8.0, measure_seconds: 0.2,
-    )),
-    // What every kind does unless it says otherwise: a slash across the view, a chop down,
-    // a poke forward, the item lifted across the chest to guard or to the mouth to eat.
-    // A blow winds up first (`wind`: drawn back that far over that share of the stroke),
-    // then cuts through. Its peak meets the blow landing: the attack's peak comes as the
-    // weapon class's wind-up (combat.ron) ends, when the server judges the blow, and
-    // `seconds` paces the rest. A dodge leaves the hand behind (as for a dodge to the right;
-    // one to the left mirrors it), and a blow taken unguarded knocks it down and in.
+        elbow: (0.40, -0.62, 0.02), wrist: 0.42,
+        ribbon: (seconds: 0.075, colour: (0.92, 0.97, 1.05), flourish: (1.5, 1.12, 0.45)),
+    ),
     moves: (
-        attack: Some((at: (-0.22, -0.04, 0.12), turn: (-62.0, 22.0, 60.0), seconds: 0.32,
-            wind: Some((at: (0.07, 0.09, -0.05), turn: (18.0, -12.0, -22.0), share: 0.26)))),
-        dig: Some((at: (-0.06, -0.10, 0.14), turn: (-45.0, 0.0, 15.0), seconds: 0.32)),
-        place: Some((at: (-0.05, -0.06, 0.10), turn: (-22.0, 0.0, 0.0), seconds: 0.22)),
-        guard: Some((at: (-0.22, 0.08, -0.02), turn: (-20.0, 30.0, 35.0))),
-        eat: Some((at: (-0.20, 0.30, -0.12), turn: (-30.0, 20.0, 20.0))),
-        dodge: Some((at: (-0.12, -0.10, -0.03), turn: (10.0, 14.0, -18.0), seconds: 0.32)),
-        flinch: Some((at: (0.05, -0.05, -0.04), turn: (14.0, 6.0, -12.0), seconds: 0.3)),
+        // Unless a kind says otherwise: a slash across, a chop at a block, food to the mouth.
+        attack: [
+            (hold: 0.62, back: 0.34, trail: (-0.06, 0.09), keys: [
+                (t: -0.45, at: (0.32, -0.02, 0.50), tip: (0.42, 0.86, -0.25), edge: (0.1, 0.2, 1.0)),
+                (t: 0.0, at: (0.12, -0.11, 0.58), tip: (-0.13, 0.45, 0.88), edge: (-0.65, -0.70, 0.25)),
+                (t: 0.07, at: (-0.05, -0.20, 0.53), tip: (-0.80, 0.10, 0.60), edge: (-0.5, -0.7, -0.5)),
+                (t: 0.22, at: (-0.10, -0.235, 0.49), tip: (-0.80, 0.55, 0.20), edge: (0.0, -0.4, 0.85)),
+            ]),
+        ],
+        dig: (hold: 0.10, back: 0.30, keys: [
+            (t: -0.42, at: (0.34, -0.06, 0.44), tip: (0.20, 0.95, -0.55), edge: (-0.15, 0.4, 1.0)),
+            (t: 0.0, at: (0.20, -0.20, 0.66), tip: (-0.22, 0.45, 1.0), edge: (-0.12, -1.0, 0.45)),
+            (t: 0.05, at: (0.21, -0.21, 0.64), tip: (-0.20, 0.50, 0.95), edge: (-0.12, -1.0, 0.5)),
+        ]),
+        flourish: (hold: 0.62, back: 0.36, trail: (-0.07, 0.10), keys: [
+            (t: -0.40, at: (0.18, 0.10, 0.46), tip: (0.16, 0.84, -0.50), edge: (0.0, 0.50, 0.84)),
+            (t: 0.0, at: (0.08, -0.06, 0.60), tip: (-0.05, 0.40, 0.92), edge: (-0.05, -0.92, 0.40)),
+            (t: 0.06, at: (0.05, -0.22, 0.56), tip: (-0.10, -0.25, 0.95), edge: (-0.05, -0.95, -0.25)),
+            (t: 0.24, at: (0.08, -0.25, 0.50), tip: (-0.40, 0.45, 0.78), edge: (-0.3, -0.80, 0.35)),
+        ]),
+        place: (at: (-0.05, 0.02, 0.10), turn: (-16.0, 6.0, 4.0), seconds: 0.22),
+        guard: (at: (0.10, -0.20, 0.46), tip: (-0.86, 0.50, 0.14), edge: (0.30, 0.55, 0.90)),
+        sprint: (at: (0.32, -0.30, 0.46), tip: (-0.55, 0.80, 0.42), edge: (-0.6, -0.25, 0.8)),
+        eat: (at: (0.07, -0.15, 0.36), tip: (0.55, 0.75, -0.25), edge: (-0.75, 0.55, 0.15)),
+        bite: (at: (0.0, 0.03, -0.03), turn: (9.0, 0.0, 3.0), seconds: 0.21),
+        dodge: (at: (-0.11, -0.08, -0.03), turn: (8.0, 12.0, 16.0), seconds: 0.34),
+        flinch: (at: (0.05, -0.06, -0.05), turn: (14.0, 6.0, -12.0), seconds: 0.30),
     ),
     kinds: [
-        // Blades: a sword stands upright at the lower right, a dagger and a spear lean away.
-        (tag: "sword", pose: (at: (0.34, -0.23, 0.62), turn: (0.0, -18.0, 38.0), size: 0.56)),
-        // A dagger and a spear draw back and thrust.
+        // A sword: across from the right, back from the left, and a cleave from overhead.
         (
-            tag: "dagger", pose: (at: (0.34, -0.26, 0.58), turn: (-10.0, -18.0, 38.0), size: 0.5),
-            moves: (attack: Some((at: (-0.24, 0.06, 0.30), turn: (-40.0, 14.0, 20.0), seconds: 0.22,
-                wind: Some((at: (0.06, -0.04, -0.12), turn: (12.0, -4.0, 0.0), share: 0.22))))),
+            tag: "sword", rest: (at: (0.29, -0.265, 0.55), tip: (-0.13, 0.74, 0.66), edge: (-0.72, -0.30, 0.45)),
+            moves: (
+                attack: [
+                    (hold: 0.62, back: 0.36, trail: (-0.055, 0.10), keys: [
+                        (t: -0.50, at: (0.33, -0.05, 0.50), tip: (0.52, 0.84, -0.12), edge: (0.15, 0.10, 1.0)),
+                        (t: 0.0, at: (0.13, -0.15, 0.58), tip: (-0.02, 0.62, 0.78), edge: (-1.0, -0.12, 0.05)),
+                        (t: 0.055, at: (-0.08, -0.18, 0.52), tip: (-0.90, 0.24, 0.42), edge: (-0.45, -0.35, -0.80)),
+                        (t: 0.14, at: (-0.17, -0.215, 0.47), tip: (-0.98, 0.20, -0.05), edge: (0.0, -0.55, -0.80)),
+                        (t: 0.36, at: (-0.15, -0.235, 0.50), tip: (-0.80, 0.60, 0.10), edge: (0.1, -0.2, 0.95)),
+                    ]),
+                    (hold: 0.62, back: 0.36, trail: (-0.055, 0.10), keys: [
+                        (t: -0.50, at: (-0.22, -0.17, 0.46), tip: (-0.86, 0.52, -0.15), edge: (0.0, 0.3, 0.95)),
+                        (t: 0.0, at: (0.04, -0.16, 0.58), tip: (0.02, 0.58, 0.80), edge: (1.0, 0.08, 0.02)),
+                        (t: 0.055, at: (0.22, -0.14, 0.52), tip: (0.80, 0.42, 0.42), edge: (0.45, 0.20, -0.85)),
+                        (t: 0.14, at: (0.31, -0.13, 0.48), tip: (0.74, 0.70, -0.10), edge: (0.2, 0.1, -0.9)),
+                        (t: 0.36, at: (0.30, -0.18, 0.52), tip: (0.30, 0.95, 0.10), edge: (-0.5, 0.1, 0.85)),
+                    ]),
+                ],
+                flourish: (hold: 0.66, back: 0.40, trail: (-0.06, 0.11), keys: [
+                    (t: -0.45, at: (0.20, 0.10, 0.44), tip: (0.26, 0.78, -0.62), edge: (0.0, 0.65, 0.78)),
+                    (t: 0.0, at: (0.10, -0.10, 0.58), tip: (-0.05, 0.56, 0.84), edge: (-0.12, -0.84, 0.56)),
+                    (t: 0.055, at: (0.05, -0.22, 0.55), tip: (-0.14, -0.22, 0.96), edge: (-0.12, -0.96, -0.22)),
+                    (t: 0.15, at: (0.02, -0.26, 0.50), tip: (-0.24, -0.42, 0.86), edge: (-0.12, -0.86, -0.42)),
+                    (t: 0.40, at: (0.08, -0.25, 0.50), tip: (-0.45, 0.42, 0.78), edge: (-0.30, -0.80, 0.30)),
+                ]),
+            ),
+        ),
+        // A dagger: quick thrusts, high and low, and a stab down.
+        (
+            tag: "dagger", rest: (at: (0.27, -0.216, 0.51), tip: (-0.30, 0.80, 0.70), edge: (-0.60, -0.55, 0.50)),
+            moves: (
+                attack: [
+                    (hold: 0.44, back: 0.30, trail: (-0.04, 0.06), keys: [
+                        (t: -0.45, at: (0.33, -0.170, 0.30), tip: (-0.25, 0.25, 1.0), edge: (-0.35, -0.9, 0.2)),
+                        (t: 0.0, at: (0.10, -0.110, 0.70), tip: (-0.14, 0.13, 1.0), edge: (-0.35, -0.9, 0.1)),
+                        (t: 0.05, at: (0.09, -0.110, 0.69), tip: (-0.14, 0.13, 1.0), edge: (-0.35, -0.9, 0.1)),
+                        (t: 0.18, at: (0.20, -0.220, 0.46), tip: (-0.30, 0.45, 0.90), edge: (-0.5, -0.8, 0.2)),
+                    ]),
+                    (hold: 0.44, back: 0.30, trail: (-0.04, 0.09), keys: [
+                        (t: -0.45, at: (0.12, -0.170, 0.36), tip: (-0.80, 0.55, 0.20), edge: (0.3, 0.2, 0.95)),
+                        (t: 0.0, at: (0.07, -0.120, 0.60), tip: (0.05, 0.32, 0.95), edge: (0.95, -0.15, 0.0)),
+                        (t: 0.05, at: (0.24, -0.130, 0.52), tip: (0.80, 0.30, 0.45), edge: (0.45, -0.2, -0.8)),
+                        (t: 0.18, at: (0.32, -0.200, 0.44), tip: (0.50, 0.80, 0.30), edge: (-0.2, -0.1, 0.9)),
+                    ]),
+                ],
+                flourish: (hold: 0.46, back: 0.34, trail: (-0.05, 0.08), keys: [
+                    (t: -0.45, at: (0.24, 0.080, 0.34), tip: (-0.10, 0.10, 1.0), edge: (-0.1, 0.95, 0.2)),
+                    (t: 0.0, at: (0.08, -0.050, 0.68), tip: (-0.10, -0.12, 1.0), edge: (-0.2, 0.95, 0.1)),
+                    (t: 0.05, at: (0.07, -0.080, 0.68), tip: (-0.10, -0.18, 1.0), edge: (-0.2, 0.95, 0.1)),
+                    (t: 0.22, at: (0.20, -0.200, 0.46), tip: (-0.30, 0.40, 0.90), edge: (-0.4, -0.8, 0.3)),
+                ]),
+            ),
+        ),
+        // A spear: both hands behind long thrusts, the last with the whole back in it.
+        (
+            tag: "spear", off: Haft(along: 0.27, turn: 200.0),
+            rest: (at: (0.31, -0.33, 0.38), tip: (-0.12, 0.60, 0.80), edge: (-0.55, -0.60, 0.40)),
+            moves: (
+                attack: [
+                    (hold: 0.72, back: 0.40, trail: (-0.05, 0.05), keys: [
+                        (t: -0.50, at: (0.31, -0.254, 0.16), tip: (-0.24, 0.22, 0.95), edge: (-0.5, -0.8, 0.1)),
+                        (t: 0.0, at: (0.13, -0.170, 0.66), tip: (-0.11, 0.13, 1.0), edge: (-0.5, -0.8, 0.05)),
+                        (t: 0.06, at: (0.13, -0.170, 0.64), tip: (-0.11, 0.13, 1.0), edge: (-0.5, -0.8, 0.05)),
+                        (t: 0.24, at: (0.27, -0.261, 0.36), tip: (-0.25, 0.28, 0.95), edge: (-0.5, -0.8, 0.1)),
+                    ]),
+                    (hold: 0.72, back: 0.40, trail: (-0.05, 0.05), keys: [
+                        (t: -0.50, at: (0.33, -0.200, 0.18), tip: (-0.28, 0.02, 0.95), edge: (-0.5, -0.8, 0.1)),
+                        (t: 0.0, at: (0.12, -0.120, 0.68), tip: (-0.10, 0.08, 1.0), edge: (-0.5, -0.8, 0.05)),
+                        (t: 0.06, at: (0.12, -0.120, 0.66), tip: (-0.10, 0.08, 1.0), edge: (-0.5, -0.8, 0.05)),
+                        (t: 0.24, at: (0.28, -0.258, 0.36), tip: (-0.26, 0.28, 0.95), edge: (-0.5, -0.8, 0.1)),
+                    ]),
+                ],
+                flourish: (hold: 0.74, back: 0.44, trail: (-0.07, 0.07), keys: [
+                    (t: -0.50, at: (0.33, -0.150, 0.06), tip: (-0.30, 0.10, 0.95), edge: (-0.5, -0.8, 0.1)),
+                    (t: 0.0, at: (0.09, -0.120, 0.80), tip: (-0.08, 0.10, 1.0), edge: (-0.5, -0.8, 0.05)),
+                    (t: 0.10, at: (0.09, -0.130, 0.78), tip: (-0.08, 0.10, 1.0), edge: (-0.5, -0.8, 0.05)),
+                    (t: 0.34, at: (0.28, -0.265, 0.36), tip: (-0.26, 0.30, 0.95), edge: (-0.5, -0.8, 0.1)),
+                ]),
+                guard: (at: (0.26, -0.247, 0.44), tip: (-0.82, 0.48, 0.32), edge: (-0.3, -0.7, 0.6)),
+                sprint: (at: (0.30, -0.247, 0.41), tip: (-0.55, 0.55, 0.62), edge: (-0.5, -0.7, 0.3)),
+                dig: (hold: 0.10, back: 0.30, keys: [
+                    (t: -0.45, at: (0.31, -0.254, 0.22), tip: (-0.24, 0.16, 0.95), edge: (-0.5, -0.8, 0.1)),
+                    (t: 0.0, at: (0.18, -0.200, 0.52), tip: (-0.15, 0.13, 1.0), edge: (-0.5, -0.8, 0.05)),
+                    (t: 0.05, at: (0.19, -0.210, 0.50), tip: (-0.15, 0.13, 1.0), edge: (-0.5, -0.8, 0.05)),
+                ]),
+            ),
+        ),
+        // A club: raised high and brought down, and swept back up across.
+        (
+            tag: "mace", rest: (at: (0.29, -0.265, 0.54), tip: (-0.10, 0.80, 0.58), edge: (-0.60, -0.35, 0.60)),
+            moves: (
+                attack: [
+                    (hold: 0.86, back: 0.44, trail: (-0.06, 0.09), keys: [
+                        (t: -0.40, at: (0.31, 0.03, 0.50), tip: (0.34, 0.86, -0.38), edge: (0.05, 0.40, 0.90)),
+                        (t: 0.0, at: (0.13, -0.13, 0.58), tip: (-0.12, 0.50, 0.86), edge: (-0.45, -0.80, 0.40)),
+                        (t: 0.07, at: (0.0, -0.20, 0.54), tip: (-0.55, -0.12, 0.82), edge: (-0.45, -0.80, -0.35)),
+                        (t: 0.17, at: (-0.07, -0.24, 0.50), tip: (-0.78, -0.18, 0.58), edge: (-0.35, -0.80, -0.50)),
+                        (t: 0.46, at: (-0.08, -0.24, 0.50), tip: (-0.72, 0.62, 0.30), edge: (-0.1, -0.40, 0.90)),
+                    ]),
+                    (hold: 0.86, back: 0.44, trail: (-0.06, 0.09), keys: [
+                        (t: -0.45, at: (-0.16, -0.20, 0.50), tip: (-0.86, 0.50, 0.0), edge: (0.0, 0.1, 1.0)),
+                        (t: 0.0, at: (0.05, -0.15, 0.58), tip: (-0.02, 0.50, 0.86), edge: (0.92, 0.34, 0.0)),
+                        (t: 0.07, at: (0.22, -0.08, 0.52), tip: (0.68, 0.62, 0.38), edge: (0.55, 0.15, -0.8)),
+                        (t: 0.17, at: (0.30, -0.05, 0.48), tip: (0.62, 0.78, -0.10), edge: (0.2, 0.1, -0.9)),
+                        (t: 0.46, at: (0.30, -0.18, 0.51), tip: (0.22, 0.95, 0.15), edge: (-0.4, 0.0, 0.9)),
+                    ]),
+                ],
+                flourish: (hold: 0.90, back: 0.48, trail: (-0.08, 0.10), keys: [
+                    (t: -0.40, at: (0.18, 0.11, 0.46), tip: (0.16, 0.84, -0.52), edge: (0.0, 0.52, 0.84)),
+                    (t: 0.0, at: (0.08, -0.09, 0.60), tip: (-0.05, 0.52, 0.86), edge: (-0.05, -0.86, 0.52)),
+                    (t: 0.06, at: (0.05, -0.24, 0.56), tip: (-0.10, -0.30, 0.95), edge: (-0.05, -0.95, -0.30)),
+                    (t: 0.18, at: (0.04, -0.28, 0.52), tip: (-0.16, -0.42, 0.88), edge: (-0.05, -0.88, -0.42)),
+                    (t: 0.50, at: (0.10, -0.25, 0.50), tip: (-0.42, 0.52, 0.72), edge: (-0.3, -0.75, 0.40)),
+                ]),
+            ),
+        ),
+        // A bow in the left hand; the right draws its string to the cheek and lets go.
+        (
+            tag: "bow", left: true, rest: (at: (-0.20, -0.20, 0.62), tip: (0.30, 0.94, 0.12), edge: (-0.62, 0.0, 0.80)),
+            off: String((at: (0.36, -0.338, 0.36), tip: (-0.40, 0.88, 0.10), edge: (-0.25, 0.10, 0.95))),
+            moves: (
+                attack: [(hold: 0.34, back: 0.42, keys: [
+                    (t: -0.82, at: (-0.17, -0.18, 0.64), tip: (0.34, 0.94, 0.06), edge: (-0.52, 0.06, 0.85), draw: 0.10),
+                    (t: -0.34, at: (-0.11, -0.12, 0.68), tip: (0.33, 0.94, 0.02), edge: (-0.40, 0.12, 0.91), draw: 0.95),
+                    (t: 0.0, at: (-0.105, -0.115, 0.68), tip: (0.33, 0.94, 0.02), edge: (-0.39, 0.12, 0.91), draw: 1.0),
+                    (t: 0.018, at: (-0.105, -0.11, 0.71), tip: (0.33, 0.94, 0.12), edge: (-0.39, 0.10, 0.91), draw: 0.0),
+                    (t: 0.16, at: (-0.14, -0.15, 0.66), tip: (0.40, 0.88, 0.25), edge: (-0.48, 0.05, 0.88)),
+                ])],
+                flourish: (hold: 0.36, back: 0.44, keys: [
+                    (t: -0.82, at: (-0.17, -0.18, 0.64), tip: (0.34, 0.94, 0.06), edge: (-0.52, 0.06, 0.85), draw: 0.10),
+                    (t: -0.34, at: (-0.11, -0.12, 0.68), tip: (0.33, 0.94, 0.02), edge: (-0.40, 0.12, 0.91), draw: 0.95),
+                    (t: 0.0, at: (-0.105, -0.115, 0.7), tip: (0.33, 0.94, 0.02), edge: (-0.39, 0.12, 0.91), draw: 1.0),
+                    (t: 0.018, at: (-0.105, -0.11, 0.73), tip: (0.33, 0.94, 0.12), edge: (-0.39, 0.10, 0.91), draw: 0.0),
+                    (t: 0.16, at: (-0.14, -0.15, 0.66), tip: (0.52, 0.80, 0.30), edge: (-0.48, 0.05, 0.88)),
+                ]),
+                dig: (hold: 0.10, back: 0.30, keys: [
+                    (t: -0.45, at: (-0.24, -0.200, 0.44), tip: (0.30, 0.92, -0.20), edge: (0.10, 0.2, 1.0)),
+                    (t: 0.0, at: (-0.12, -0.200, 0.64), tip: (0.40, 0.70, 0.60), edge: (0.10, -0.6, 0.8)),
+                    (t: 0.05, at: (-0.13, -0.210, 0.62), tip: (0.40, 0.72, 0.55), edge: (0.10, -0.6, 0.8)),
+                ]),
+                guard: (at: (-0.10, -0.200, 0.46), tip: (0.90, 0.42, 0.10), edge: (-0.10, 0.2, 1.0)),
+                sprint: (at: (-0.24, -0.240, 0.51), tip: (0.62, 0.72, 0.35), edge: (0.10, -0.3, 0.9)),
+                eat: (at: (-0.24, -0.275, 0.46), tip: (0.62, 0.72, 0.35), edge: (0.10, -0.3, 0.9)),
+                place: (at: (0.04, 0.020, 0.06), turn: (-10.0, -4.0, 0.0), seconds: 0.22),
+            ),
+        ),
+        // A sling, its stone hanging: swung up behind the shoulder and whipped over.
+        (
+            tag: "sling", rest: (at: (0.27, -0.05, 0.62), tip: (-0.05, 0.98, 0.15), edge: (-0.45, 0.0, 0.90)),
+            moves: (
+                attack: [(hold: 0.40, back: 0.40, keys: [
+                    (t: -0.62, at: (0.31, -0.04, 0.52), tip: (0.62, 0.10, -0.78), edge: (0.1, 0.95, 0.2), draw: 1.0),
+                    (t: -0.28, at: (0.29, 0.03, 0.50), tip: (0.26, 0.86, -0.44), edge: (0.0, 0.45, 0.90), draw: 1.0),
+                    (t: 0.0, at: (0.17, 0.0, 0.60), tip: (0.0, 0.74, 0.67), edge: (-0.05, -0.67, 0.74), draw: 1.0),
+                    (t: 0.06, at: (0.09, -0.12, 0.60), tip: (-0.10, -0.20, 0.97), edge: (-0.05, -0.97, -0.2), draw: 1.0),
+                    (t: 0.22, at: (0.12, -0.18, 0.56), tip: (-0.10, 0.30, 0.95), edge: (-0.05, -0.92, 0.3), draw: 0.4),
+                ])],
+            ),
+        ),
+        // Tools: an axe strikes as heavily as a club, and every one works at a block its own way.
+        (
+            tag: "pickaxe", rest: (at: (0.29, -0.27, 0.54), tip: (-0.10, 0.80, 0.58), edge: (-0.72, -0.25, 0.55)),
+            moves: (
+                attack: [(hold: 0.62, back: 0.36, trail: (-0.055, 0.08), keys: [
+                    (t: -0.45, at: (0.30, 0.0, 0.50), tip: (0.26, 0.90, -0.34), edge: (0.0, 0.35, 0.93)),
+                    (t: 0.0, at: (0.12, -0.11, 0.58), tip: (-0.13, 0.42, 0.90), edge: (-0.25, -0.88, 0.40)),
+                    (t: 0.06, at: (0.06, -0.21, 0.55), tip: (-0.30, -0.10, 0.95), edge: (-0.25, -0.95, -0.15)),
+                    (t: 0.24, at: (0.10, -0.24, 0.50), tip: (-0.42, 0.50, 0.75), edge: (-0.3, -0.75, 0.40)),
+                ])],
+                dig: (hold: 0.09, back: 0.30, keys: [
+                    (t: -0.42, at: (0.31, -0.06, 0.48), tip: (0.16, 0.95, -0.24), edge: (-0.10, 0.25, 0.97)),
+                    (t: 0.0, at: (0.19, -0.21, 0.62), tip: (-0.16, 0.62, 0.80), edge: (-0.22, -0.78, 0.62)),
+                    (t: 0.05, at: (0.20, -0.21, 0.60), tip: (-0.15, 0.67, 0.76), edge: (-0.22, -0.72, 0.68)),
+                ]),
+            ),
         ),
         (
-            tag: "spear", pose: (at: (0.38, -0.26, 0.66), turn: (-12.0, -18.0, 28.0), size: 0.8),
-            moves: (attack: Some((at: (-0.20, 0.06, 0.42), turn: (-30.0, 12.0, 18.0), seconds: 0.36,
-                wind: Some((at: (0.04, -0.02, -0.16), turn: (8.0, -4.0, 0.0), share: 0.3))))),
+            tag: "axe", rest: (at: (0.29, -0.27, 0.54), tip: (-0.12, 0.80, 0.58), edge: (-0.80, -0.25, 0.50)),
+            moves: (
+                attack: [
+                    (hold: 0.80, back: 0.42, trail: (-0.06, 0.09), keys: [
+                        (t: -0.42, at: (0.32, 0.02, 0.50), tip: (0.42, 0.86, -0.28), edge: (0.05, 0.25, 0.95)),
+                        (t: 0.0, at: (0.13, -0.13, 0.58), tip: (-0.08, 0.52, 0.85), edge: (-0.78, -0.58, 0.28)),
+                        (t: 0.065, at: (-0.05, -0.20, 0.53), tip: (-0.74, 0.0, 0.67), edge: (-0.5, -0.65, -0.55)),
+                        (t: 0.16, at: (-0.12, -0.235, 0.49), tip: (-0.93, 0.05, 0.30), edge: (-0.25, -0.65, -0.70)),
+                        (t: 0.44, at: (-0.12, -0.24, 0.50), tip: (-0.76, 0.62, 0.20), edge: (0.0, -0.30, 0.90)),
+                    ]),
+                    (hold: 0.80, back: 0.42, trail: (-0.06, 0.09), keys: [
+                        (t: -0.45, at: (-0.19, -0.18, 0.48), tip: (-0.85, 0.52, -0.08), edge: (0.0, 0.2, 0.95)),
+                        (t: 0.0, at: (0.05, -0.15, 0.58), tip: (0.0, 0.52, 0.85), edge: (0.96, 0.24, 0.0)),
+                        (t: 0.065, at: (0.23, -0.11, 0.52), tip: (0.76, 0.52, 0.40), edge: (0.5, 0.2, -0.8)),
+                        (t: 0.16, at: (0.31, -0.09, 0.48), tip: (0.70, 0.72, -0.05), edge: (0.2, 0.2, -0.9)),
+                        (t: 0.44, at: (0.30, -0.19, 0.51), tip: (0.24, 0.94, 0.18), edge: (-0.5, 0.0, 0.85)),
+                    ]),
+                ],
+                flourish: (hold: 0.90, back: 0.48, trail: (-0.08, 0.10), keys: [
+                    (t: -0.40, at: (0.18, 0.11, 0.46), tip: (0.16, 0.84, -0.52), edge: (0.0, 0.52, 0.84)),
+                    (t: 0.0, at: (0.08, -0.09, 0.60), tip: (-0.05, 0.52, 0.86), edge: (-0.05, -0.86, 0.52)),
+                    (t: 0.06, at: (0.05, -0.24, 0.56), tip: (-0.10, -0.30, 0.95), edge: (-0.05, -0.95, -0.30)),
+                    (t: 0.18, at: (0.04, -0.28, 0.52), tip: (-0.16, -0.42, 0.88), edge: (-0.05, -0.88, -0.42)),
+                    (t: 0.50, at: (0.10, -0.25, 0.50), tip: (-0.42, 0.52, 0.72), edge: (-0.3, -0.75, 0.40)),
+                ]),
+                dig: (hold: 0.09, back: 0.30, keys: [
+                    (t: -0.42, at: (0.33, -0.09, 0.48), tip: (0.50, 0.84, -0.12), edge: (0.0, 0.15, 0.98)),
+                    (t: 0.0, at: (0.19, -0.19, 0.60), tip: (-0.14, 0.58, 0.84), edge: (-0.88, -0.38, 0.24)),
+                    (t: 0.05, at: (0.20, -0.19, 0.58), tip: (-0.10, 0.62, 0.80), edge: (-0.88, -0.34, 0.30)),
+                ]),
+            ),
         ),
-        // A club is raised overhead and brought down.
         (
-            tag: "mace", pose: (at: (0.34, -0.23, 0.62), turn: (0.0, -18.0, 38.0), size: 0.56),
-            moves: (attack: Some((at: (-0.10, -0.18, 0.14), turn: (-75.0, 4.0, 22.0), seconds: 0.4,
-                wind: Some((at: (0.0, 0.15, -0.05), turn: (34.0, 0.0, -10.0), share: 0.34))))),
+            tag: "shovel", rest: (at: (0.29, -0.28, 0.52), tip: (-0.16, 0.76, 0.64), edge: (-0.35, -0.60, 0.70)),
+            moves: (
+                attack: [(hold: 0.62, back: 0.36, trail: (-0.055, 0.08), keys: [
+                    (t: -0.45, at: (0.30, 0.0, 0.50), tip: (0.26, 0.90, -0.34), edge: (0.0, 0.35, 0.93)),
+                    (t: 0.0, at: (0.12, -0.11, 0.58), tip: (-0.13, 0.42, 0.90), edge: (-0.25, -0.88, 0.40)),
+                    (t: 0.06, at: (0.06, -0.21, 0.55), tip: (-0.30, -0.10, 0.95), edge: (-0.25, -0.95, -0.15)),
+                    (t: 0.24, at: (0.10, -0.24, 0.50), tip: (-0.42, 0.50, 0.75), edge: (-0.3, -0.75, 0.40)),
+                ])],
+                // Driven in, levered back and up.
+                dig: (hold: 0.16, back: 0.28, keys: [
+                    (t: -0.45, at: (0.31, -0.180, 0.34), tip: (-0.18, 0.25, 0.95), edge: (-0.10, -0.95, 0.20)),
+                    (t: 0.0, at: (0.19, -0.247, 0.62), tip: (-0.16, 0.10, 1.0), edge: (-0.10, -1.0, 0.10)),
+                    (t: 0.05, at: (0.19, -0.258, 0.62), tip: (-0.16, 0.18, 0.98), edge: (-0.10, -1.0, 0.15)),
+                    (t: 0.13, at: (0.23, -0.251, 0.52), tip: (-0.16, 0.58, 0.80), edge: (-0.10, -0.80, 0.60)),
+                ]),
+            ),
         ),
-        // A bow is drawn back to the cheek and loosed.
         (
-            tag: "bow", pose: (at: (0.30, -0.22, 0.60), turn: (0.0, -10.0, 30.0), size: 0.6),
-            moves: (attack: Some((at: (-0.04, 0.03, 0.06), turn: (-6.0, 0.0, 0.0), seconds: 0.36,
-                wind: Some((at: (-0.06, 0.06, -0.12), turn: (4.0, 6.0, 0.0), share: 0.5))))),
+            tag: "hoe", rest: (at: (0.29, -0.27, 0.54), tip: (-0.12, 0.80, 0.58), edge: (-0.68, -0.30, 0.60)),
+            moves: (
+                dig: (hold: 0.16, back: 0.28, keys: [
+                    (t: -0.45, at: (0.32, -0.100, 0.44), tip: (0.10, 0.85, 0.10), edge: (-0.05, 0.05, 1.0)),
+                    (t: 0.0, at: (0.20, -0.254, 0.66), tip: (-0.12, 0.40, 0.92), edge: (-0.10, -0.92, 0.40)),
+                    (t: 0.06, at: (0.21, -0.265, 0.60), tip: (-0.12, 0.42, 0.90), edge: (-0.10, -0.90, 0.42)),
+                    (t: 0.15, at: (0.25, -0.272, 0.44), tip: (-0.14, 0.52, 0.86), edge: (-0.10, -0.86, 0.50)),
+                ]),
+            ),
         ),
-        // A sling is swung up behind the shoulder and whipped forward overhand.
         (
-            tag: "sling", pose: (at: (0.32, -0.25, 0.58), turn: (0.0, -14.0, 20.0), size: 0.5),
-            moves: (attack: Some((at: (-0.14, 0.02, 0.22), turn: (-58.0, 8.0, 18.0), seconds: 0.36,
-                wind: Some((at: (0.05, 0.17, -0.1), turn: (42.0, -10.0, -24.0), share: 0.42))))),
+            tag: "knife", rest: (at: (0.27, -0.216, 0.51), tip: (-0.32, 0.80, 0.62), edge: (-0.60, -0.55, 0.45)),
+            moves: (
+                attack: [(hold: 0.50, back: 0.32, trail: (-0.05, 0.08), keys: [
+                    (t: -0.45, at: (0.38, -0.080, 0.40), tip: (0.65, 0.70, 0.10), edge: (0.0, 0.0, 1.0)),
+                    (t: 0.0, at: (0.12, -0.130, 0.60), tip: (-0.08, 0.35, 0.95), edge: (-0.95, -0.25, 0.0)),
+                    (t: 0.05, at: (-0.08, -0.220, 0.52), tip: (-0.82, 0.08, 0.55), edge: (-0.5, -0.6, -0.6)),
+                    (t: 0.22, at: (-0.06, -0.254, 0.46), tip: (-0.75, 0.50, 0.40), edge: (0.0, -0.6, 0.75)),
+                ])],
+                dig: (hold: 0.09, back: 0.28, keys: [
+                    (t: -0.45, at: (0.32, -0.140, 0.42), tip: (0.40, 0.75, 0.45), edge: (-0.4, -0.3, 0.85)),
+                    (t: 0.0, at: (0.16, -0.180, 0.62), tip: (-0.25, 0.32, 0.92), edge: (-0.70, -0.68, 0.05)),
+                    (t: 0.06, at: (0.11, -0.220, 0.58), tip: (-0.45, 0.25, 0.85), edge: (-0.65, -0.70, -0.10)),
+                ]),
+            ),
         ),
-        (tag: "weapon", pose: (at: (0.34, -0.23, 0.62), turn: (0.0, -18.0, 38.0), size: 0.56)),
-        // Tools: held up, head forward, and a dig is a chop.
-        (tag: "pickaxe", pose: (at: (0.34, -0.23, 0.62), turn: (0.0, -18.0, 38.0), size: 0.56)),
-        // An axe swings from overhead, like a club, a little across.
         (
-            tag: "axe", pose: (at: (0.34, -0.23, 0.62), turn: (0.0, -18.0, 38.0), size: 0.56),
-            moves: (attack: Some((at: (-0.14, -0.15, 0.14), turn: (-70.0, 12.0, 34.0), seconds: 0.38,
-                wind: Some((at: (0.03, 0.14, -0.05), turn: (30.0, -6.0, -14.0), share: 0.32))))),
+            tag: "shears", rest: (at: (0.26, -0.216, 0.51), tip: (-0.28, 0.72, 0.68), edge: (-0.62, -0.50, 0.45)),
+            moves: (
+                // Open, and shut on what is cut.
+                dig: (hold: 0.10, back: 0.26, keys: [
+                    (t: -0.45, at: (0.24, -0.200, 0.48), tip: (-0.22, 0.38, 0.90), edge: (-0.75, -0.55, 0.05)),
+                    (t: 0.0, at: (0.17, -0.180, 0.62), tip: (-0.18, 0.28, 0.95), edge: (-0.75, -0.60, 0.05), draw: 1.0),
+                    (t: 0.05, at: (0.17, -0.180, 0.61), tip: (-0.18, 0.28, 0.95), edge: (-0.75, -0.60, 0.05), draw: 0.9),
+                ]),
+            ),
         ),
-        (tag: "shovel", pose: (at: (0.34, -0.23, 0.62), turn: (0.0, -18.0, 38.0), size: 0.58)),
+        // A rod is cast overhead when it is used.
         (
-            tag: "hoe", pose: (at: (0.34, -0.23, 0.62), turn: (0.0, -18.0, 38.0), size: 0.56),
-            moves: (dig: Some((at: (-0.04, -0.12, 0.10), turn: (-50.0, 0.0, 20.0), seconds: 0.36))),
+            tag: "rod", rest: (at: (0.32, -0.233, 0.51), tip: (-0.22, 0.72, 0.76), edge: (-0.15, -0.72, 0.65)),
+            moves: (
+                place: (at: (-0.04, 0.080, 0.10), turn: (-42.0, 4.0, 2.0), seconds: 0.42),
+                sprint: (at: (0.34, -0.240, 0.49), tip: (-0.40, 0.88, 0.30), edge: (-0.30, -0.30, 0.85)),
+            ),
         ),
-        (tag: "knife", pose: (at: (0.34, -0.26, 0.58), turn: (-6.0, -18.0, 38.0), size: 0.5)),
-        (tag: "shears", pose: (at: (0.34, -0.26, 0.58), turn: (0.0, -18.0, 30.0), size: 0.5)),
+        // A pail hangs from its bail.
         (
-            tag: "rod", pose: (at: (0.38, -0.22, 0.66), turn: (-14.0, -18.0, 28.0), size: 0.7),
-            moves: (place: Some((at: (-0.08, 0.10, 0.12), turn: (-40.0, 0.0, 10.0), seconds: 0.4))),
+            tag: "pail", rest: (at: (0.30, -0.150, 0.61), tip: (0.05, 1.0, 0.0), edge: (-0.35, 0.0, 0.95)),
+            moves: (
+                sprint: (at: (0.34, -0.180, 0.57), tip: (0.15, 0.98, -0.10), edge: (-0.35, 0.10, 0.95)),
+                place: (at: (-0.05, 0.050, 0.10), turn: (28.0, 4.0, 10.0), seconds: 0.36),
+                dig: (hold: 0.12, back: 0.30, keys: [
+                    (t: -0.45, at: (0.32, -0.140, 0.44), tip: (0.05, 0.98, -0.20), edge: (-0.25, 0.2, 0.95)),
+                    (t: 0.0, at: (0.20, -0.100, 0.62), tip: (0.0, 0.75, 0.65), edge: (-0.20, -0.65, 0.75)),
+                    (t: 0.07, at: (0.22, -0.060, 0.58), tip: (0.0, 0.88, 0.45), edge: (-0.20, -0.45, 0.88)),
+                ]),
+            ),
         ),
-        // A pail hangs upright, a little lower, and a dig with it is a scoop.
+        // Fire in the hand is held up and ahead.
         (
-            tag: "pail", pose: (at: (0.32, -0.27, 0.56), turn: (0.0, -14.0, 0.0), size: 0.46),
-            moves: (dig: Some((at: (-0.06, 0.06, 0.10), turn: (-35.0, 0.0, -10.0), seconds: 0.36))),
+            tag: "firelighter", rest: (at: (0.28, -0.212, 0.57), tip: (-0.10, 0.97, 0.22), edge: (-0.50, 0.0, 0.85)),
+            sits: (at: (0.0, 0.10, 0.0), turn: (0.0, -10.0, 45.0), size: 0.30),
+            moves: (
+                sprint: (at: (0.31, -0.219, 0.55), tip: (0.10, 0.98, 0.10), edge: (-0.50, 0.05, 0.85)),
+            ),
         ),
-        // A torch is carried upright.
-        (tag: "light", pose: (at: (0.34, -0.30, 0.58), turn: (0.0, -12.0, 4.0), size: 0.5)),
-        // Food is held ready to eat, and lifted to the face.
-        (tag: "edible", pose: (at: (0.32, -0.28, 0.54), turn: (0.0, -16.0, 6.0), size: 0.34)),
+        // Food is held ready, and lifted to the mouth to eat.
+        (tag: "edible", fingers: Pinch, rest: (at: (0.30, -0.219, 0.51), tip: (0.10, 0.92, 0.25), edge: (-0.60, 0.0, 0.80)),
+            sits: (at: (-0.062, 0.085, -0.045), turn: (0.0, -14.0, 0.0), size: 0.18)),
     ],
-    // A block is a small cube, a corner towards the player.
-    cube: Some((tag: "cube", pose: (at: (0.34, -0.26, 0.56), turn: (12.0, 36.0, 0.0), size: 0.3))),
-    // Any other item is its icon, thin, facing the player.
-    sprite: Some((tag: "sprite", pose: (at: (0.34, -0.27, 0.56), turn: (0.0, -16.0, 10.0), size: 0.42))),
-    // The empty hand: the fist at `pose`, the forearm and sleeve behind it, each a cube
-    // `spacing` widths further back along the arm (its +z, toward the eye: a positive pitch
-    // brings the elbow down, a positive yaw to the right). Textures in recipes/hand.ron.
-    // A punch drives the fist in toward the crosshair, peaking as the fist's wind-up
-    // (combat.ron) ends; working at a block is a shorter jab; the guard (with a shield worn)
-    // raises the fist before the face.
-    bare: Some((
-        pose: (at: (0.29, -0.24, 0.42), turn: (35.0, 25.0, 0.0), size: 0.15),
-        pieces: ["block/held_fist", "block/held_arm", "block/held_sleeve"],
-        spacing: 1.0,
+    // A block rides on the open palm.
+    cube: (tag: "cube", fingers: Hold, rest: (at: (0.29, -0.235, 0.54), tip: (0.92, -0.10, -0.30), edge: (-0.30, 0.10, 0.92)),
+        sits: (at: (-0.105, 0.0, -0.050), turn: (0.0, 24.0, 90.0), size: 0.165),
         moves: (
-            attack: Some((at: (-0.16, 0.10, 0.26), turn: (-18.0, -12.0, 0.0), seconds: 0.26,
-                wind: Some((at: (0.02, 0.0, -0.05), turn: (6.0, 4.0, 0.0), share: 0.25)))),
-            dig: Some((at: (-0.10, 0.07, 0.18), turn: (-14.0, -10.0, 0.0), seconds: 0.28)),
-            place: Some((at: (-0.07, 0.05, 0.10), turn: (-16.0, -6.0, 0.0), seconds: 0.22)),
-            guard: Some((at: (-0.12, 0.15, -0.02), turn: (30.0, -22.0, 0.0))),
-            // Nothing is eaten from an empty hand; should a bite go on as the hand empties, the
-            // fist comes up toward the mouth, the arm kept clear of the eye.
-            eat: Some((at: (-0.12, 0.12, -0.04), turn: (10.0, -10.0, 0.0))),
-            dodge: Some((at: (-0.10, -0.04, 0.0), turn: (8.0, 12.0, -12.0), seconds: 0.32)),
-            flinch: Some((at: (0.04, -0.03, -0.02), turn: (12.0, 6.0, -10.0), seconds: 0.3)),
-        ),
-    )),
+            place: (at: (-0.10, 0.10, 0.18), turn: (-12.0, 10.0, 0.0), seconds: 0.24),
+        )),
+    // Anything else is held between finger and thumb.
+    sprite: (tag: "sprite", fingers: Pinch, rest: (at: (0.32, -0.225, 0.50), tip: (0.30, 0.86, 0.30), edge: (-0.55, 0.0, 0.85)),
+        sits: (at: (-0.070, 0.115, -0.045), turn: (0.0, -10.0, 0.0), size: 0.24)),
+    // Bare hands: a right, a left, and a heavier right.
+    bare: (tag: "bare", fingers: Loose, clench: Fist,
+        rest: (at: (0.21, -0.215, 0.56), tip: (-0.62, 0.76, 0.18), edge: (-0.42, -0.20, 0.88)),
+        off: Free((at: (-0.34, -0.52, 0.40), tip: (0.50, 0.80, 0.25), edge: (0.30, 0.05, 0.95))),
+        moves: (
+            attack: [
+                (hold: 0.56, back: 0.34, keys: [
+                    (t: -0.45, at: (0.27, -0.19, 0.38), tip: (-0.50, 0.85, 0.10), edge: (-0.15, 0.10, 0.98)),
+                    (t: 0.0, at: (0.055, -0.085, 0.60), tip: (-0.88, 0.46, 0.05), edge: (-0.14, 0.04, 1.0)),
+                    (t: 0.05, at: (0.055, -0.09, 0.585), tip: (-0.88, 0.46, 0.05), edge: (-0.14, 0.02, 1.0)),
+                    (t: 0.22, at: (0.21, -0.20, 0.48), tip: (-0.60, 0.80, 0.15), edge: (-0.25, 0.10, 0.95)),
+                ], off: [
+                    (t: 0.0, at: (-0.24, -0.215, 0.45), tip: (0.58, 0.80, 0.10), edge: (0.28, 0.12, 0.95)),
+                    (t: 0.22, at: (-0.22, -0.205, 0.47), tip: (0.58, 0.80, 0.10), edge: (0.28, 0.12, 0.95)),
+                ]),
+                (hold: 0.56, back: 0.34, keys: [
+                    (t: 0.0, at: (0.23, -0.215, 0.45), tip: (-0.58, 0.80, 0.10), edge: (-0.28, 0.12, 0.95)),
+                    (t: 0.22, at: (0.22, -0.205, 0.47), tip: (-0.58, 0.80, 0.10), edge: (-0.28, 0.12, 0.95)),
+                ], off: [
+                    (t: -0.45, at: (-0.25, -0.18, 0.38), tip: (0.50, 0.85, 0.10), edge: (0.15, 0.10, 0.98)),
+                    (t: 0.0, at: (-0.045, -0.085, 0.60), tip: (0.88, 0.46, 0.05), edge: (0.14, 0.04, 1.0)),
+                    (t: 0.05, at: (-0.045, -0.09, 0.585), tip: (0.88, 0.46, 0.05), edge: (0.14, 0.02, 1.0)),
+                    (t: 0.22, at: (-0.20, -0.20, 0.48), tip: (0.60, 0.80, 0.15), edge: (0.25, 0.10, 0.95)),
+                ]),
+            ],
+            // A hook, round from the right.
+            flourish: (hold: 0.58, back: 0.40, keys: [
+                (t: -0.45, at: (0.36, -0.10, 0.38), tip: (0.05, 0.98, 0.05), edge: (0.10, 0.05, 1.0)),
+                (t: 0.0, at: (0.09, -0.07, 0.56), tip: (0.0, 0.98, 0.12), edge: (-0.92, 0.08, 0.50)),
+                (t: 0.06, at: (-0.09, -0.09, 0.50), tip: (0.05, 0.95, 0.20), edge: (-0.98, 0.0, 0.10)),
+                (t: 0.24, at: (0.14, -0.20, 0.48), tip: (-0.40, 0.88, 0.20), edge: (-0.60, 0.05, 0.80)),
+            ], off: [
+                (t: 0.0, at: (-0.24, -0.215, 0.44), tip: (0.55, 0.82, 0.10), edge: (0.30, 0.15, 0.95)),
+                (t: 0.24, at: (-0.23, -0.205, 0.46), tip: (0.55, 0.82, 0.10), edge: (0.30, 0.15, 0.95)),
+            ]),
+            dig: (hold: 0.08, back: 0.26, keys: [
+                (t: -0.45, at: (0.30, -0.18, 0.36), tip: (-0.35, 0.88, -0.20), edge: (-0.15, 0.30, 0.95)),
+                (t: 0.0, at: (0.13, -0.14, 0.66), tip: (-0.70, 0.68, 0.20), edge: (-0.20, -0.10, 0.98)),
+                (t: 0.05, at: (0.14, -0.15, 0.63), tip: (-0.70, 0.68, 0.20), edge: (-0.20, -0.10, 0.98)),
+            ]),
+            guard: (at: (0.16, -0.18, 0.40), tip: (-0.30, 0.92, 0.0), edge: (-0.35, 0.10, 0.92)),
+            sprint: (at: (0.22, -0.23, 0.50), tip: (-0.45, 0.88, 0.10), edge: (-0.50, -0.05, 0.86)),
+            eat: (at: (0.20, -0.22, 0.40), tip: (-0.30, 0.90, 0.0), edge: (-0.40, 0.10, 0.90)),
+        )),
+    // A shield on the left forearm: low and aside, and before the face.
+    shield: (
+        rest: (at: (-0.46, -0.34, 0.56), tip: (0.42, 0.90, 0.05), edge: (0.10, 0.10, 1.0)),
+        guard: (at: (-0.11, -0.23, 0.52), tip: (0.26, 0.95, -0.12), edge: (0.10, 0.05, 1.0)),
+        swing: (at: (-0.40, -0.40, 0.42), tip: (0.30, 0.92, -0.10), edge: (-0.15, 0.10, 1.0)),
+    ),
+    // What each item is drawn with: the first whose every word is a tag of it or its name.
+    drawn: [
+        (of: ["sword", "metal:iron"], model: "sword", palette: "iron"),
+        (of: ["sword", "metal:bronze"], model: "sword", palette: "bronze"),
+        (of: ["sword", "metal:copper"], model: "sword", palette: "copper"),
+        (of: ["spear", "metal:iron"], model: "spear", palette: "iron"),
+        (of: ["spear", "metal:bronze"], model: "spear", palette: "bronze"),
+        (of: ["spear", "metal:copper"], model: "spear", palette: "copper"),
+        (of: ["axe", "metal:iron"], model: "axe", palette: "iron"),
+        (of: ["axe", "metal:bronze"], model: "axe", palette: "bronze"),
+        (of: ["axe", "metal:copper"], model: "axe", palette: "copper"),
+        (of: ["pickaxe", "metal:iron"], model: "pickaxe", palette: "iron"),
+        (of: ["pickaxe", "metal:bronze"], model: "pickaxe", palette: "bronze"),
+        (of: ["pickaxe", "metal:copper"], model: "pickaxe", palette: "copper"),
+        (of: ["shovel", "metal:iron"], model: "shovel", palette: "iron"),
+        (of: ["shovel", "metal:bronze"], model: "shovel", palette: "bronze"),
+        (of: ["shovel", "metal:copper"], model: "shovel", palette: "copper"),
+        (of: ["hoe", "metal:iron"], model: "hoe", palette: "iron"),
+        (of: ["hoe", "metal:bronze"], model: "hoe", palette: "bronze"),
+        (of: ["hoe", "metal:copper"], model: "hoe", palette: "copper"),
+        (of: ["knife", "metal:iron"], model: "knife", palette: "iron"),
+        (of: ["knife", "metal:bronze"], model: "knife", palette: "bronze"),
+        (of: ["knife", "metal:copper"], model: "knife", palette: "copper"),
+        // Below metal: stone and flint, knapped and lashed to a haft.
+        (of: ["flint_axe"], model: "axe_stone", palette: "flint"),
+        (of: ["flint_pickaxe"], model: "pickaxe_stone", palette: "flint"),
+        (of: ["flint_knife"], model: "knife_stone", palette: "flint"),
+        (of: ["flint_spear"], model: "spear_stone", palette: "flint"),
+        (of: ["digging_stick"], model: "digging_stick", palette: "plain"),
+        (of: ["sword"], model: "sword_stone", palette: "stone"),
+        (of: ["spear"], model: "spear_stone", palette: "stone"),
+        (of: ["axe"], model: "axe_stone", palette: "stone"),
+        (of: ["pickaxe"], model: "pickaxe_stone", palette: "stone"),
+        (of: ["shovel"], model: "shovel_stone", palette: "stone"),
+        (of: ["hoe"], model: "hoe_stone", palette: "stone"),
+        (of: ["knife"], model: "knife_stone", palette: "stone"),
+        (of: ["tusk_club"], model: "club_tusk", palette: "bone"),
+        (of: ["mace"], model: "club", palette: "bone"),
+        (of: ["dagger"], model: "dagger", palette: "bone"),
+        (of: ["bow"], model: "bow", palette: "plain"),
+        // What a bow has on its string as it is drawn.
+        (of: ["arrow"], model: "arrow", palette: "arrow"),
+        (of: ["sling"], model: "sling", palette: "stone"),
+        (of: ["shears"], model: "shears", palette: "iron"),
+        (of: ["fine_rod"], model: "rod", palette: "fine_rod"),
+        (of: ["rod"], model: "rod", palette: "plain"),
+        (of: ["pail"], model: "pail", palette: "iron"),
+        (of: ["torch"], model: "torch", palette: "plain"),
+        (of: ["firebrand"], model: "firebrand", palette: "plain"),
+        (of: ["hide_buckler"], model: "shield_hide", palette: "hide"),
+        (of: ["wooden_shield"], model: "shield_wood", palette: "plain"),
+        (of: ["copper_shield"], model: "shield_metal", palette: "copper"),
+        (of: ["bronze_shield"], model: "shield_metal", palette: "bronze"),
+        (of: ["iron_shield"], model: "shield_metal", palette: "iron"),
+    ],
+    // What each class of weapon looses, as it flies; `tumbles` is its turn for each block.
+    missiles: {
+        "bow": (model: "arrow", palette: "arrow"),
+        "sling": (model: "stone", palette: "stone", tumbles: 2.4),
+    },
+    // What armour on the hands (their skin and nails) and on the body (sleeves and cuffs) is
+    // coloured by.
+    clad: [
+        (of: ["hide"], ramp: "hide", trim: "leather"),
+        (of: ["metal:copper"], ramp: "copper", trim: "copper_dark"),
+        (of: ["metal:bronze"], ramp: "bronze", trim: "bronze_dark"),
+        (of: ["metal:iron"], ramp: "iron", trim: "iron_dark"),
+    ],
+    // Which ramp each part of a skin takes; `plain` fills in what another leaves out.
+    palettes: {
+        "plain": { "metal": "iron", "trim": "iron_dark", "wood": "oak", "wrap": "leather", "skin": "tan", "sleeve": "linen",
+            "cuff": "linen", "accent": "rust", "cord": "twine", "nail": "tan", "glow": "flame", "dark": "dark" },
+        "hand": {},
+        "iron": { "metal": "iron", "trim": "iron_dark" },
+        "bronze": { "metal": "bronze", "trim": "bronze_dark" },
+        "copper": { "metal": "copper", "trim": "copper_dark" },
+        "stone": { "metal": "stone", "trim": "oak" },
+        "flint": { "metal": "flint", "trim": "oak" },
+        "bone": { "accent": "bone", "metal": "stone" },
+        "arrow": { "metal": "flint", "accent": "bone" },
+        "hide": { "accent": "hide" },
+        "fine_rod": { "wood": "yew", "trim": "iron" },
+    },
+    // Colours from darkest to lightest.
+    ramps: {
+        "iron": (shine: 0.55, colours: [(38, 42, 58), (58, 64, 84), (80, 88, 108), (104, 113, 132), (130, 139, 155), (156, 164, 177), (184, 191, 199), (222, 226, 227)]),
+        "iron_dark": (shine: 0.55, colours: [(30, 31, 42), (46, 48, 62), (64, 67, 82), (86, 90, 104), (108, 112, 124), (132, 136, 144), (160, 163, 166), (196, 196, 190)]),
+        "bronze": (shine: 0.55, colours: [(58, 32, 26), (90, 52, 32), (124, 78, 38), (156, 106, 48), (186, 136, 62), (212, 166, 84), (234, 196, 116), (250, 228, 164)]),
+        "bronze_dark": (shine: 0.5, colours: [(40, 26, 26), (60, 40, 32), (82, 58, 40), (104, 76, 48), (128, 96, 58), (150, 116, 72), (174, 140, 92), (202, 172, 124)]),
+        "copper": (shine: 0.5, colours: [(58, 30, 30), (88, 46, 38), (118, 64, 48), (148, 84, 60), (176, 106, 76), (201, 131, 97), (222, 161, 126), (241, 200, 168)]),
+        "copper_dark": (shine: 0.45, colours: [(40, 24, 30), (62, 36, 36), (86, 50, 42), (110, 66, 50), (134, 84, 62), (158, 104, 78), (182, 128, 98), (208, 160, 130)]),
+        "flint": (shine: 0.3, colours: [(20, 21, 28), (32, 34, 43), (46, 49, 59), (62, 65, 76), (80, 83, 93), (102, 105, 113), (130, 132, 137), (168, 168, 168)]),
+        "bone": (shine: 0.08, colours: [(92, 72, 58), (124, 102, 80), (156, 133, 106), (182, 161, 131), (204, 186, 156), (222, 208, 180), (237, 227, 204), (249, 244, 230)]),
+        "hide": (colours: [(48, 30, 22), (72, 46, 32), (96, 64, 44), (120, 83, 56), (143, 103, 71), (165, 124, 88), (187, 147, 110), (208, 173, 138)]),
+        "yew": (shine: 0.1, colours: [(54, 22, 18), (80, 34, 24), (106, 49, 31), (132, 66, 40), (158, 87, 52), (182, 111, 69), (204, 138, 92), (224, 170, 124)]),
+        "stone": (shine: 0.05, colours: [(44, 44, 50), (66, 66, 72), (88, 88, 93), (108, 108, 112), (128, 128, 130), (148, 147, 146), (168, 166, 162), (190, 187, 180)]),
+        "oak": (colours: [(46, 28, 20), (66, 42, 27), (88, 58, 35), (111, 76, 45), (134, 95, 57), (156, 115, 71), (178, 137, 89), (200, 162, 112)]),
+        "leather": (colours: [(34, 19, 18), (52, 30, 25), (73, 43, 32), (95, 58, 40), (117, 75, 50), (139, 94, 63), (162, 116, 80), (187, 143, 104)]),
+        "twine": (colours: [(70, 54, 36), (96, 76, 50), (121, 98, 65), (145, 121, 82), (168, 144, 101), (189, 166, 122), (208, 188, 146), (226, 210, 174)]),
+        "rust": (colours: [(58, 18, 22), (84, 27, 27), (112, 39, 33), (140, 54, 41), (166, 72, 52), (189, 95, 68), (208, 122, 90), (225, 152, 118)]),
+        "tan": (colours: [(92, 48, 38), (124, 68, 50), (156, 92, 66), (184, 118, 86), (206, 144, 108), (222, 168, 130), (236, 192, 154), (248, 214, 180)]),
+        "linen": (colours: [(40, 48, 72), (56, 68, 98), (74, 90, 124), (94, 112, 148), (116, 134, 168), (140, 156, 186), (166, 178, 202), (196, 204, 220)]),
+        "flame": (glows: true, colours: [(120, 32, 10), (172, 56, 12), (216, 86, 16), (244, 124, 26), (255, 162, 46), (255, 194, 84), (255, 222, 138), (255, 244, 204)]),
+        "dark": (colours: [(10, 9, 13), (15, 14, 19), (21, 19, 26), (28, 25, 33), (36, 32, 41), (45, 40, 49), (55, 49, 58), (67, 60, 69)]),
+    },
 )

@@ -856,17 +856,13 @@ fn setup(
         }
         layers[layer].variants = Some(render::Variants { first, count });
     }
-    // The empty hand's pieces (`held.ron`), each a layer of its own after all of those.
-    let mut handled = held::load(source.held_books(), registry);
-    if let Some(handling) = handled.0.as_mut()
-        && let Some(bare) = &handling.bare
-    {
-        for texture in source.held_textures(&bare.pieces, size) {
-            handling.bare_layers.push(block_textures.len() as u16);
-            block_textures.push(texture);
-            layers.push(LayerInfo::default());
-        }
+    // How things are held in the hand (`held.ron`), and the models of those that have one.
+    let handled = held::load(source.held_books(), registry);
+    let mut bank = render::models::ModelBank::default();
+    if let Some(handling) = &handled.0 {
+        commands.insert_resource(held::Catalog::load(handling, registry, &mut bank, |name| source.held_model(name)));
     }
+    commands.insert_resource(bank);
     ui::skin::load(&mut source, &mut images);
     ui::skin::set_font(settings.font, &mut fonts);
     let colormaps = source.colormaps();

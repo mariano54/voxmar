@@ -505,18 +505,11 @@ impl Source {
         [load("grass", [110, 180, 70]), load("foliage", [80, 160, 50])]
     }
 
-    /// The empty hand's textures (`held.ron`'s `bare`), `size`×`size` each; a skin-coloured
-    /// placeholder for one no pack draws.
-    pub fn held_textures(&mut self, names: &[String], size: u32) -> Vec<Rgba> {
-        names
-            .iter()
-            .map(|name| {
-                self.read(name).map(|t| t.square(size)).unwrap_or_else(|| {
-                    bevy::log::warn!("{}: no pack draws `{name}` for the empty hand", crate::held::FILE);
-                    placeholder(size, [196, 146, 108], name)
-                })
-            })
-            .collect()
+    /// The file of the held model `name`: a pack's own, else the game's.
+    pub fn held_model(&mut self, name: &str) -> Option<Vec<u8>> {
+        let path = format!("{}/{name}.glb", crate::held::MODELS);
+        let packed = self.packs.iter_mut().find_map(|pack| pack.files.iter_mut().find_map(|files| files.read(&path)));
+        packed.or_else(|| std::fs::read(voxmar_server::assets_dir().join(path)).ok())
     }
 
     /// A HUD sprite, or a flat fallback.

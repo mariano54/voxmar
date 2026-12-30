@@ -14,7 +14,7 @@
     // `squash` (its own position never moves: there is no knockback). Sparks burst where it
     // was struck, and tufts of its own coat fly. A shelled creature's chips are its shell's.
     hit: (
-        stop: 0.045, stop_per_share: 0.12, stop_most: 0.11, shake: 0.035,
+        stop: 0.05, stop_per_share: 0.12, stop_most: 0.12, shake: 0.035,
         white: 0.08, red: 0.26,
         flinch: 0.22, recoil: 0.2, tilt: 16.0, squash: 0.14,
         // Sized by the creature and the blow (`Weigh`): a wolf or a boar (half a cubic
@@ -23,6 +23,11 @@
         weigh: (mass: 0.5, light: 1.8, heavy: 0.4, glancing: 0.7, telling: 1.5),
         sparks: (count: 5, speed: 4.5, life: 0.22, size: 0.07, color: Some((255, 244, 214))),
         tufts: (count: 5, speed: 2.6, life: 0.55, size: 0.07),
+        // The mark left in the air for `life` seconds: a slash's cut along the way the blade
+        // went, a stab's star, a blunt blow's rays, `size` of the creature's height to its
+        // end (from `least` to `most` blocks). Colours are light, past 1 glowing; a flourish,
+        // counter or killing blow has its own (`strong`) and is `big` times as large.
+        mark: (life: 0.13, size: 0.62, least: 0.42, most: 1.1, colour: (1.6, 1.5, 1.3), strong: (3.0, 1.9, 0.6), big: 1.35),
     ),
     // Each kind of blow scales the hit: its freeze, its sparks, and how far the camera
     // dips with it (`punch`, degrees). On the beat a blow is crisper; a flourish and a
@@ -85,6 +90,9 @@
         sway: 0.22, sway_rate: 1.6, ease: 0.15,
         sparks: (count: 7, speed: 0.9, life: 0.8, size: 0.06, color: Some((255, 238, 150))),
     ),
+    // The glint over a creature as it winds up its blow, and its colour for a heavy one, which
+    // no guard stops: dodge.
+    glint: (life: 0.22, size: 0.42, colour: (2.4, 2.2, 1.7), heavy: (3.2, 0.5, 0.3)),
     // The camera and the hand. A blow that hurts the player tips the view `hurt_roll` toward
     // the side it came from and back over `hurt_seconds`, and reddens the edges of the screen
     // (`vignette`, up to `vignette_alpha`, fading over `vignette_seconds`). A blocked blow jolts
@@ -97,6 +105,8 @@
         vignette: (176, 18, 12), vignette_alpha: 0.42, vignette_seconds: 0.55,
         block_shake: 0.7, block_jolt: 0.07, recoil: 0.05,
         punch_seconds: 0.22,
+        // Degrees the view is carried along with a melee blow that lands.
+        push: 0.55,
         perfect_sparks: (count: 12, speed: 3.2, life: 0.28, size: 0.035, color: Some((255, 236, 170))),
         // The view leans into a dodge, the way the player goes (degrees, seconds).
         dodge_lean: 3.0, dodge_seconds: 0.3,
@@ -258,7 +268,7 @@
     },
     // Shots by the weapon class that looses them (every class that takes ammunition needs
     // one). Loosed from the hand as the draw lets go, timed to reach the creature as the
-    // blow is judged, the missile (`length` by `width` blocks, in `colour`) flies at `speed`
+    // blow is judged, the missile (its model is `held.ron`'s) flies at `speed`
     // blocks a second, rising `arc` blocks over the middle of a 10-block flight (more over a
     // longer one), and leaves a `trail`: a speck every `every` blocks, `size` wide, fading
     // over `life` at `alpha`. The hand kicks back `kick` as it lets go. Where it arrives it
@@ -267,12 +277,12 @@
     // land beyond. A stone is quick and flat with a faint grey streak; an arrow is long and
     // quicker, arcing a little, with a pale streak.
     shots: {
-        "sling": (speed: 34.0, arc: 0.15, length: 0.09, width: 0.09, colour: (128, 124, 118),
+        "sling": (speed: 34.0, arc: 0.15,
             trail: (every: 0.35, size: 0.035, life: 0.18, colour: (205, 200, 192), alpha: 0.5),
             kick: 0.05,
             puff: (count: 6, speed: 1.8, life: 0.4, size: 0.06, color: Some((168, 156, 136))),
             hit: "shot.thud", land: "shot.clatter"),
-        "bow": (speed: 52.0, arc: 0.3, length: 0.62, width: 0.05, colour: (150, 112, 70),
+        "bow": (speed: 52.0, arc: 0.3,
             trail: (every: 0.25, size: 0.04, life: 0.3, colour: (236, 232, 220), alpha: 0.6),
             kick: 0.08,
             puff: (count: 7, speed: 2.0, life: 0.4, size: 0.05, color: Some((168, 156, 136))),
