@@ -379,8 +379,10 @@ impl Mind {
 
     /// Remembers `memory` for `seconds`, refreshing it if already remembered.
     pub fn remember(&mut self, memory: Memory, seconds: f32) {
-        if let Some(entry) = self.memories.iter_mut().find(|(m, _)| *m == memory) {
-            entry.1 = entry.1.max(seconds);
+        // Remembered already, it is the latest again (`attacker` goes by the order).
+        if let Some(at) = self.memories.iter().position(|(m, _)| *m == memory) {
+            let (_, left) = self.memories.remove(at);
+            self.memories.push((memory, left.max(seconds)));
             return;
         }
         if self.memories.len() >= MEMORIES {
@@ -530,10 +532,13 @@ impl Ctx<'_> {
         self.at.players.iter().find(|p| !p.friend)
     }
 
-    /// A player it remembers being hurt by, if they are about.
+    /// The player it most recently remembers being hurt by, of those about: one who has left
+    /// or died is no reason to let be another who hurt it too.
     pub fn attacker(&self) -> Option<&Seen> {
-        let id = self.mind.attacker()?;
-        self.at.players.iter().find(|p| p.id == id)
+        self.mind.memories.iter().rev().find_map(|(m, _)| match m {
+            Memory::HurtBy(id) => self.at.players.iter().find(|p| p.id == *id),
+            _ => None,
+        })
     }
 
     /// A number in 0..1 for this decision and `salt`.
@@ -732,6 +737,9 @@ pub fn think(creature: &Creature, mind: &mut Mind, at: &Situation) -> Decision {
         mind.doing = None;
         return think(creature, mind, &Situation { dt: 0.0, ..*at });
     }
+    if let Some(goal) = decision.goal {
+        decision.speed = modules::on_the_wing(creature, at.position, goal, decision.speed);
+    }
     decision.speed *= mind.personality.pace();
     decision.target = want.target.map(|p| p.id);
     decision
@@ -925,6 +933,15 @@ pub(super) mod tests {
             }
         }
         assert!(hops > flights && flights > 10, "{hops} hops, {flights} flights");
+        // Up in a treetop it hopped into, a hop's way off on the ground below, or below a
+        // bank a hop's way off, it flies there: hopping, it would stand at the edge.
+        for below in [7.0, -2.0] {
+            let mut mind = Mind::new(&finch.def.temperament, 1);
+            think(&finch, &mut mind, &situation(&[]));
+            (mind.goal, mind.pause) = (Some(Vec3::new(2.0, -below, 0.0)), 0.0);
+            let decision = think(&finch, &mut mind, &situation(&[]));
+            assert!(decision.goal.is_some() && flight(decision.speed), "it hopped for a goal {below} below: {decision:?}");
+        }
     }
 
     #[test]
@@ -993,6 +1010,31 @@ pub(super) mod tests {
         mind.hurt(&boar, Some(1), 0.9);
         let decision = think(&boar, &mut mind, &situation(&near));
         assert_eq!((doing(&boar, &mind), decision.attack), ("defend", Some(1)));
+    }
+
+    /// Hurt by two players, it goes for the one of them still about, and for whoever hurt it
+    /// last of two who are. (Provoked by the first once the second had gone, it looked for the
+    /// second, warned the first again, was provoked again, and so without end: the server's
+    /// stack ran out.)
+    #[test]
+    fn hurt_by_two_it_goes_for_the_one_still_about() {
+        let wolf = species(&format!(
+            "(creatures: [(name: \"wolf\", health: 10, level: 5, {BODY}, attack: (damage: (1, 3), reach: 1.0), warn: (near: 3.0, seconds: 1.0, stance: (nod: 0.4)), temperament: (aggression: 0.9), behaviours: [(do: Hunt(radius: 16.0))])])"
+        ));
+        let mut mind = Mind::new(&wolf.def.temperament, 2);
+        mind.hurt(&wolf, Some(1), 1.0);
+        mind.hurt(&wolf, Some(2), 1.0);
+        mind.anger = 0.0;
+        let near = [player(Vec3::new(2.0, 0.0, 0.0))];
+        assert_eq!(near[0].id, 1);
+        let decision = think(&wolf, &mut mind, &situation(&near));
+        assert_eq!((doing(&wolf, &mind) == "warn", decision.target), (false, Some(1)), "it goes for the one who is here");
+        // Both here: the last to hurt it, though it remembered them from before.
+        let both = [near[0], Seen { id: 2, position: Vec3::new(-2.0, 0.0, 0.0), ..near[0] }];
+        for by in [1, 2, 1] {
+            mind.hurt(&wolf, Some(by), 1.0);
+            assert_eq!(think(&wolf, &mut mind, &situation(&both)).target, Some(by), "struck last by {by}");
+        }
     }
 
     /// A hunter that warns stands and warns a player its hunt would go for rather than

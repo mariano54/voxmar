@@ -10,6 +10,7 @@ use std::sync::Arc;
 use voxmar_engine::block::BlockId;
 use voxmar_engine::glam::{IVec2, IVec3, Vec2};
 
+use crate::same::SameAngle;
 use super::canvas::{Canvas, Facing, Frame, Palette, Put, unit};
 use super::culture::{Culture, Listing, Script, Site};
 use super::def::{BYRE_KEEPS, CentreKind, Extra, Form, KanaJoin, LanesDef, Lever, Levers, Prop, PropKind, Roof, RulesDef, SettlementsDef, Shape, Special, Spot, StyleDef, fill};
@@ -1360,7 +1361,7 @@ fn layout(ctx: &Ctx, cell: IVec2, centre: IVec2, fresh: bool, mut rng: Rng, smal
         }
     };
     let ring = square as f32 + 0.5;
-    let from_square = |angle: f32| centre.as_vec2() + Vec2::from_angle(angle) * ring;
+    let from_square = |angle: f32| centre.as_vec2() + crate::same::from_angle(angle) * ring;
     // A straight lane, where the ground between its ends is firm.
     let straight = |ground: &mut Ground, from: Vec2, to: Vec2, half: f32| -> Option<Lane> {
         let n = (from.distance(to) / 2.0).ceil().max(1.0) as i32;
@@ -1380,7 +1381,7 @@ fn layout(ctx: &Ctx, cell: IVec2, centre: IVec2, fresh: bool, mut rng: Rng, smal
             {
                 side = -side;
             }
-            let angle = dir.to_angle() + side * std::f32::consts::FRAC_PI_2 + (rng.unit() - 0.5) * 0.4 * (1.0 - order);
+            let angle = dir.same_angle() + side * std::f32::consts::FRAC_PI_2 + (rng.unit() - 0.5) * 0.4 * (1.0 - order);
             let l = lane_length(rng) * 0.5;
             walk_from(ground, lanes, rng, p, angle, l, side_half, false);
         }
@@ -1402,7 +1403,7 @@ fn layout(ctx: &Ctx, cell: IVec2, centre: IVec2, fresh: bool, mut rng: Rng, smal
                         let s = lane.length() * (0.3 + 0.5 * rng.unit());
                         let (p, dir) = lane.along(s);
                         let side = if rng.chance(0.5) { 1.0 } else { -1.0 };
-                        let angle = dir.to_angle() + side * (0.9 + 0.6 * rng.unit());
+                        let angle = dir.same_angle() + side * (0.9 + 0.6 * rng.unit());
                         let l = lane_length(&mut rng) * 0.6;
                         walk_from(&mut ground, &mut lanes, &mut rng, p, angle, l, side_half, false);
                     }
@@ -1422,7 +1423,7 @@ fn layout(ctx: &Ctx, cell: IVec2, centre: IVec2, fresh: bool, mut rng: Rng, smal
                     let lane = lanes.last().unwrap().clone();
                     let (end, dir) = lane.along(lane.length());
                     for side in [-1.0f32, 1.0] {
-                        let angle = dir.to_angle() + side * (0.5 + 0.4 * rng.unit());
+                        let angle = dir.same_angle() + side * (0.5 + 0.4 * rng.unit());
                         let l = lane_length(&mut rng) * 0.8;
                         walk_from(&mut ground, &mut lanes, &mut rng, end, angle, l, main_half, true);
                     }
@@ -1456,7 +1457,7 @@ fn layout(ctx: &Ctx, cell: IVec2, centre: IVec2, fresh: bool, mut rng: Rng, smal
             for k in 0..=n {
                 let a = start_angle + k as f32 * std::f32::consts::TAU / n as f32;
                 let r = radius + (unit(hash3(ctx.seed ^ 0x5149, cell.x, (k % n) as i32, cell.y)) - 0.5) * 2.0 * wobble;
-                let p = centre.as_vec2() + Vec2::from_angle(a) * r;
+                let p = centre.as_vec2() + crate::same::from_angle(a) * r;
                 let g = ground.at(p.round().as_ivec2());
                 if !walkable(&g) || (g.height - square_height).abs() > lanes_def.ring_rise || !bounds.holds(p.round().as_ivec2()) {
                     whole = false;
@@ -1468,7 +1469,7 @@ fn layout(ctx: &Ctx, cell: IVec2, centre: IVec2, fresh: bool, mut rng: Rng, smal
                 lanes.push(Lane::new(points, side_half + 0.2, false, false));
                 for k in 0..2 {
                     let a = start_angle + 0.4 + k as f32 * std::f32::consts::PI;
-                    if let Some(lane) = straight(&mut ground, from_square(a), centre.as_vec2() + Vec2::from_angle(a) * radius, side_half) {
+                    if let Some(lane) = straight(&mut ground, from_square(a), centre.as_vec2() + crate::same::from_angle(a) * radius, side_half) {
                         lanes.push(lane);
                     }
                 }
@@ -1480,13 +1481,13 @@ fn layout(ctx: &Ctx, cell: IVec2, centre: IVec2, fresh: bool, mut rng: Rng, smal
             for k in 0..out {
                 let angle = start_angle + 1.2 + k as f32 * std::f32::consts::TAU / out as f32 + (rng.unit() - 0.5) * 0.3;
                 let l = lane_length(&mut rng) * 0.7;
-                walk_from(&mut ground, &mut lanes, &mut rng, centre.as_vec2() + Vec2::from_angle(angle) * reach, angle, l, main_half, true);
+                walk_from(&mut ground, &mut lanes, &mut rng, centre.as_vec2() + crate::same::from_angle(angle) * reach, angle, l, main_half, true);
             }
         }
         Shape::Riverside => {
             // A street along the bank of the water near, lanes off it away from the water.
             let toward = water_near(&mut ground, centre, lanes_def.riverside);
-            let along = toward.map_or(start_angle, |t| t.to_angle() + std::f32::consts::FRAC_PI_2);
+            let along = toward.map_or(start_angle, |t| t.same_angle() + std::f32::consts::FRAC_PI_2);
             let l = lane_length(&mut rng) * 1.2;
             walk_from(&mut ground, &mut lanes, &mut rng, from_square(along), along, l, main_half, true);
             let back = along + std::f32::consts::PI;
@@ -1497,8 +1498,8 @@ fn layout(ctx: &Ctx, cell: IVec2, centre: IVec2, fresh: bool, mut rng: Rng, smal
         Shape::Terraces => {
             // Streets along the slope, one above another, joined by paths up from the
             // square.
-            let uphill = slope(&mut ground, centre).unwrap_or_else(|| Vec2::from_angle(start_angle));
-            let along = uphill.to_angle() + std::f32::consts::FRAC_PI_2;
+            let uphill = slope(&mut ground, centre).unwrap_or_else(|| crate::same::from_angle(start_angle));
+            let along = uphill.same_angle() + std::f32::consts::FRAC_PI_2;
             for angle in [along, along + std::f32::consts::PI] {
                 let l = lane_length(&mut rng);
                 walk_from(&mut ground, &mut lanes, &mut rng, from_square(angle), angle, l, main_half, true);
@@ -1591,7 +1592,7 @@ fn layout(ctx: &Ctx, cell: IVec2, centre: IVec2, fresh: bool, mut rng: Rng, smal
     let stalls = wanted.iter().filter(|s| **s == Special::Stall).count();
     for k in 0..stalls {
         let angle = start_angle + 0.5 + k as f32 * std::f32::consts::TAU / stalls.max(1) as f32 + rng.unit() * 0.4;
-        let p = centre.as_vec2() + Vec2::from_angle(angle) * (square as f32 - 2.0);
+        let p = centre.as_vec2() + crate::same::from_angle(angle) * (square as f32 - 2.0);
         let facing = Facing::toward(centre.as_vec2() - p);
         let spec = special_spec(Kind::Stall, 0, 0, &kit, &levers, &mut rng, style, rules);
         let (low, high) = spec.envelope();
@@ -1661,7 +1662,7 @@ fn layout(ctx: &Ctx, cell: IVec2, centre: IVec2, fresh: bool, mut rng: Rng, smal
         while tries < lanes_def.rim.2 && queue.len() > rim_houses {
             tries += 1;
             angle += 0.45 + rng.unit() * 0.5;
-            let p = centre.as_vec2() + Vec2::from_angle(angle) * rim;
+            let p = centre.as_vec2() + crate::same::from_angle(angle) * rim;
             if let Some(lot) = place(&mut town, &mut ground, &mut rng, &queue[0], None, p, Facing::toward(centre.as_vec2() - p), &occupied, &lanes, None) {
                 occupied.extend(lot.taken());
                 town.count(&lot);
@@ -1691,9 +1692,9 @@ fn layout(ctx: &Ctx, cell: IVec2, centre: IVec2, fresh: bool, mut rng: Rng, smal
                 let lane = &street[rng.below(street.len() as u32) as usize];
                 let (p, dir) = lane.along(lane.length() * (0.2 + 0.7 * rng.unit()));
                 let side = if k % 2 == 0 { 1.0 } else { -1.0 };
-                let angle = dir.to_angle() + side * std::f32::consts::FRAC_PI_2 + (rng.unit() - 0.5) * 0.4 * (1.0 - order);
+                let angle = dir.same_angle() + side * std::f32::consts::FRAC_PI_2 + (rng.unit() - 0.5) * 0.4 * (1.0 - order);
                 let length = between(&mut rng, size.lane_length) as f32 * lanes_def.growth.1;
-                let start = p + Vec2::from_angle(angle) * (lane.half + 0.5);
+                let start = p + crate::same::from_angle(angle) * (lane.half + 0.5);
                 let avoid: Vec<(Rect, f32)> = occupied.iter().map(|r| (*r, CLEAR)).chain(kept.iter().map(|r| (*r, side_half + RING as f32 + 0.5))).chain([(square_rect, CLEAR)]).collect();
                 let points = walk(&mut ground, &lanes, &mut rng, start, angle, length, wiggle, &bounds, lanes_def, &avoid);
                 if points.len() >= 4 {
@@ -1864,7 +1865,7 @@ fn layout(ctx: &Ctx, cell: IVec2, centre: IVec2, fresh: bool, mut rng: Rng, smal
             let (end, ahead) = (lane.points[n - 1], (lane.points[n - 1] - lane.points[n - 2]).normalize_or_zero());
             let half = lane.half;
             let out = [0.0f32, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0].into_iter().filter(|_| ahead != Vec2::ZERO).find_map(|turn| {
-                let dir = Vec2::from_angle(turn.to_radians()).rotate(ahead);
+                let dir = crate::same::from_angle(turn.to_radians()).rotate(ahead);
                 let out = (1..=96).map(|t| end + dir * t as f32).find(|&p| !inside(p) && cells.iter().all(|c| c.as_vec2().distance(p) >= GATE_ROAD))?;
                 let steps = end.distance(out).ceil() as i32;
                 (0..=steps)
@@ -2378,7 +2379,7 @@ fn walk(ground: &mut Ground, lanes: &[Lane], rng: &mut Rng, from: Vec2, angle: f
         let mut count = 0;
         for (i, turn) in [-0.45f32, -0.2, 0.0, 0.2, 0.45].into_iter().enumerate() {
             let a = heading + turn;
-            let next = here + Vec2::from_angle(a) * step;
+            let next = here + crate::same::from_angle(a) * step;
             let at = next.round().as_ivec2();
             // Never nearer than `clear` to what it avoids, nor nearer than it is already
             // when it sets out closer, as lanes off the square do.
@@ -2513,7 +2514,7 @@ fn centre_spec(def: &SettlementsDef, index: usize, kit: &Kit, levers: &Levers, r
 fn water_near(ground: &mut Ground, centre: IVec2, reach: i32) -> Option<Vec2> {
     for r in (8..=reach).step_by(8) {
         let ring: [(Vec2, IVec2); 24] = std::array::from_fn(|k| {
-            let dir = Vec2::from_angle(k as f32 * std::f32::consts::TAU / 24.0);
+            let dir = crate::same::from_angle(k as f32 * std::f32::consts::TAU / 24.0);
             (dir, centre + (dir * r as f32).round().as_ivec2())
         });
         // The original decision sums all 24 points before testing this ring.
@@ -2551,7 +2552,7 @@ fn banks_near(ground: &mut Ground, centre: IVec2, reach: i32) -> Vec<(IVec2, Vec
             let mut ring = [IVec2::ZERO; crate::water::SAMPLE_BATCH];
             for (i, at) in ring[..count].iter_mut().enumerate() {
                 let k = first + i as i32;
-                *at = centre + (Vec2::from_angle(k as f32 * std::f32::consts::TAU / n as f32) * r as f32).round().as_ivec2();
+                *at = centre + (crate::same::from_angle(k as f32 * std::f32::consts::TAU / n as f32) * r as f32).round().as_ivec2();
             }
             let points = &ring[..count];
             // This ring is always fully inspected before the >=8 stop below.
@@ -2838,7 +2839,7 @@ fn house_spec(town: &mut Town, want: &Want, kind: Kind, rng: &mut Rng, near_wate
 /// Whether fresh water lies within a few blocks of `at`.
 fn wet(ground: &mut Ground, at: Vec2) -> bool {
     let at = at.round().as_ivec2();
-    (0..8).any(|k| ground.freshwater(at + (Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4) * 7.0).round().as_ivec2()))
+    (0..8).any(|k| ground.freshwater(at + (crate::same::from_angle(k as f32 * std::f32::consts::FRAC_PI_4) * 7.0).round().as_ivec2()))
 }
 
 /// Tries to place a building of `kind` (or `given`) with its front at `front`, facing
@@ -3828,7 +3829,7 @@ mod level_tests {
                 let mut best: Option<(f32, f32, Vec2, i32)> = None;
                 for turn in [-0.45f32, -0.2, 0.0, 0.2, 0.45] {
                     let a = heading + turn;
-                    let next = here + Vec2::from_angle(a) * step;
+                    let next = here + crate::same::from_angle(a) * step;
                     let at = next.round().as_ivec2();
                     let nears = |r: &Rect, clear: f32| (0..=6).map(|k| r.signed(here.lerp(next, k as f32 / 6.0))).fold(f32::MAX, f32::min) < clear.min(r.signed(here) - 0.01);
                     if !bounds.holds(at) || avoid.iter().any(|(r, clear)| nears(r, *clear)) { continue; }
@@ -3933,7 +3934,7 @@ mod level_tests {
             for r in (8..=reach).step_by(8) {
                 let mut sum = Vec2::ZERO;
                 for k in 0..24 {
-                    let dir = Vec2::from_angle(k as f32 * std::f32::consts::TAU / 24.0);
+                    let dir = crate::same::from_angle(k as f32 * std::f32::consts::TAU / 24.0);
                     let g = ground.at(centre + (dir * r as f32).round().as_ivec2());
                     if (g.submerged() || g.river > 0.5) && g.body != Body::Sea { sum += dir; }
                 }
@@ -3946,7 +3947,7 @@ mod level_tests {
             for r in (10..=reach.max(12)).step_by(3) {
                 let n = (r as f32 * std::f32::consts::TAU / 4.0) as i32;
                 for k in 0..n {
-                    let at = centre + (Vec2::from_angle(k as f32 * std::f32::consts::TAU / n as f32) * r as f32).round().as_ivec2();
+                    let at = centre + (crate::same::from_angle(k as f32 * std::f32::consts::TAU / n as f32) * r as f32).round().as_ivec2();
                     if !standing(&ground.at(at)) { continue; }
                     for (dx, dz) in [(2, 0), (-2, 0), (0, 2), (0, -2)] {
                         let g = ground.at(at + IVec2::new(dx, dz));
@@ -4288,7 +4289,7 @@ mod level_tests {
                         let at = (centre + IVec2::new(i % 5 - 2, i / 5 - 2) * 16).as_vec2() + offset;
                         let rounded = at.round().as_ivec2();
                         let expected = (0..8).any(|k| {
-                            let g = original.at(rounded + (Vec2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4) * 7.0).round().as_ivec2());
+                            let g = original.at(rounded + (crate::same::from_angle(k as f32 * std::f32::consts::FRAC_PI_4) * 7.0).round().as_ivec2());
                             (g.submerged() || g.river > 0.5) && g.body != Body::Sea
                         });
                         assert_eq!(wet(&mut fast, at), expected, "seed{seed} at{at}");

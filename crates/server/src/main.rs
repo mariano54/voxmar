@@ -3,9 +3,10 @@
 //!
 //! The world lives in `DIR` (default `./world`) and is created there if it does not exist
 //! yet, with `--seed` and, given `--no-flight`, in survival mode; an existing world keeps
-//! its own seed and mode. It is saved every 30 seconds and when `stop` is typed. Anything
-//! else typed is run as a command, as an admin standing at spawn (`time set noon`,
-//! `weather storm`, `tp Ada 0 100 0`), or said to everyone with `say …`.
+//! its own seed and mode. It is saved every 30 seconds, and as the server stops: when `stop` is
+//! typed, or on Ctrl+C or a request to end (a service manager's). Anything else typed is run
+//! as a command, as an admin standing at spawn (`time set noon`, `weather storm`, `tp Ada 0
+//! 100 0`), or said to everyone with `say …`.
 //!
 //! Names are not authenticated, so an `--admin` name is an admin only when connecting from
 //! this machine (a tunnel that forwards players from elsewhere makes them all look local, so
@@ -17,6 +18,7 @@
 //! or by an admin in game, until they leave.
 
 use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
 
 use voxmar_protocol::{DEFAULT_PORT, tcp};
 use voxmar_server::{ServerConfig, assets_dir, load_content, spawn};
@@ -67,16 +69,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let registry = load_content(&assets_dir())?;
     let server = spawn(config, registry)?;
     let addr = tcp::listen(bind, server.connections())?;
+    // Dropping the server saves the world, whichever way it is told to stop.
+    let server = Arc::new(Mutex::new(Some(server)));
+    let stop = {
+        let server = server.clone();
+        move || {
+            let running = server.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if running.is_some() {
+                tracing::info!("saving the world and stopping");
+            }
+            drop(running);
+        }
+    };
+    let on_signal = stop.clone();
+    ctrlc::set_handler(move || {
+        on_signal();
+        std::process::exit(0);
+    })?;
     tracing::info!("listening on {addr}; type a command (`help` lists them), `say …` or `stop` to save and quit");
     for line in std::io::stdin().lines() {
         match line?.trim() {
             "stop" => {
-                // Dropping the server saves the world.
-                drop(server);
+                stop();
                 return Ok(());
             }
             "" => {}
-            line => server.console(line),
+            line => {
+                if let Some(server) = &*server.lock().unwrap_or_else(|e| e.into_inner()) {
+                    server.console(line);
+                }
+            }
         }
     }
     // Without a console, run until stopped from outside.

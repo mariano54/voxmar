@@ -610,7 +610,18 @@ impl Inventory {
         true
     }
 
-    /// How many of `item` [`Inventory::add`] would take, up to `count`.
+    /// How many of `item` a pouch the player carries has room for.
+    fn pouch_room(&self, item: BlockId) -> u32 {
+        let Some((_, each)) = pouch_holding(item).filter(|&(pouch, _)| self.slots.iter().flatten().any(|s| s.item == pouch)) else { return 0 };
+        match self.pouched.iter().find(|(i, _)| *i == item) {
+            Some(&(_, held)) => each.saturating_sub(held).into(),
+            None if self.pouched.len() < POUCH_KINDS => each.into(),
+            None => 0,
+        }
+    }
+
+    /// How many of `item` [`Inventory::add`] would take, up to `count`: in its pouch, if the
+    /// player carries one, and in the slots.
     pub fn room_for(&self, item: BlockId, count: u8) -> u8 {
         let room: u32 = self
             .slots
@@ -620,7 +631,8 @@ impl Inventory {
                 Some(stack) if stack.item == item && stack.wear == 0 => max_stack(item).saturating_sub(stack.count) as u32,
                 Some(_) => 0,
             })
-            .sum();
+            .sum::<u32>()
+            + self.pouch_room(item);
         room.min(count as u32) as u8
     }
 
@@ -836,6 +848,14 @@ mod tests {
         assert_eq!(inv.pouched(seed), 0);
         let seeds: u32 = inv.slots.iter().flatten().filter(|s| s.item == seed).map(|s| s.count as u32).sum();
         assert_eq!(seeds, 210);
+        // A pack full of dirt still has room for seeds, in the pouch, as `add` finds.
+        inv.slots.iter_mut().filter(|s| s.is_none()).for_each(|s| *s = stack(DIRT, 64));
+        let room = (4 * 64 - 210) as u8;
+        assert_eq!((inv.room_for(seed, 255), inv.room_for(DIRT, 1)), (255, 0));
+        assert!(inv.has_room_for(ItemStack::new(seed, 64)), "a pouch with room picks nothing up");
+        inv.pouched.push((seed, 995));
+        assert_eq!(inv.room_for(seed, 255), 5 + room);
+        assert_eq!(inv.add(seed, 255), 250 - room);
     }
 
     #[test]

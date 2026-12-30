@@ -57,7 +57,9 @@ pub use voxmar_engine::weather::Weather;
 // 59: a firing finished while the player was away (ServerMessage::Fired).
 // 60: ServerMessage::Shown, what stands on the blocks that show what they hold (a shelf's
 // things), a column at a time to the players who have it.
-pub const PROTOCOL_VERSION: u32 = 60;
+// 61: a blow on a creature caught unaware (Blow::Unaware).
+// 62: ClientMessage::GiveUp, the pause menu's Give up.
+pub const PROTOCOL_VERSION: u32 = 62;
 
 /// Lines of news a client shows at once (its toasts). The server keeps one fewer waiting for
 /// a player away, so all of it is seen as they come back on with a line still free for
@@ -128,6 +130,9 @@ pub enum ClientMessage {
     /// The player looks at the station at `block` (a drying rack at work, a kiln's core):
     /// the server answers with `ServerMessage::Station`, if it is near enough to see.
     LookAtStation { block: IVec3 },
+    /// The player gives up (the pause menu's Give up, for one stuck with no way out): a
+    /// death like any other, by nobody's hand.
+    GiveUp,
 }
 
 /// What is on a station: `count` of `item`, making `makes` of `output`, done in `seconds`

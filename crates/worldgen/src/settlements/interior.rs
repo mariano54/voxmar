@@ -21,6 +21,7 @@ use serde::Deserialize;
 use voxmar_engine::block::{BlockId, BlockRegistry};
 use voxmar_engine::glam::{IVec2, IVec3};
 
+use crate::same::Same;
 use super::canvas::{Canvas, Frame, Put};
 use super::def::{Lean, Levers};
 use super::house::{Kind, Spec};
@@ -396,7 +397,7 @@ fn facing_of(d: IVec2) -> usize {
 
 fn count(c: &Count, levers: &Levers, rng: &mut Rng) -> u32 {
     let bias = c.parsed.weigh(1.0, levers).max(0.05);
-    let u = rng.unit().powf(1.0 / bias);
+    let u = rng.unit().same_powf(1.0 / bias);
     (c.range.0 + (u * (c.range.1 - c.range.0 + 1) as f32) as u32).min(c.range.1)
 }
 

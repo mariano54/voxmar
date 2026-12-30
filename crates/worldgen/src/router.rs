@@ -29,6 +29,7 @@
 
 use fastnoise_lite::{DomainWarpType, FastNoiseLite, FractalType, NoiseType};
 
+use crate::same::Same;
 use crate::content::{ContentError, ExprDef, LandDef, OpDef};
 use crate::dials::WorldDials;
 
@@ -862,7 +863,7 @@ fn hermite(x0: f32, y0: f32, d0: f32, x1: f32, y1: f32, d1: f32, x: f32) -> f32 
 
 /// Eases heights above the sea that pass `knee` towards `knee + room`.
 fn ease(above: f32, (knee, room): (f32, f32)) -> f32 {
-    if above > knee { knee + room * ((above - knee) / room).tanh() } else { above }
+    if above > knee { knee + room * ((above - knee) / room).same_tanh() } else { above }
 }
 
 #[cfg(test)]
@@ -1013,7 +1014,7 @@ mod tests {
 
     impl Inputs for Smooth {
         fn climate(&self, x: [f32; 4], z: [f32; 4], _: usize) -> ([f32; 4], [f32; 4]) {
-            (std::array::from_fn(|k| 15.0 + 12.0 * (x[k] / 3000.0).sin()), std::array::from_fn(|k| 1.0 + 0.8 * (z[k] / 2500.0).cos()))
+            (std::array::from_fn(|k| 15.0 + 12.0 * (x[k] / 3000.0).same_sin()), std::array::from_fn(|k| 1.0 + 0.8 * (z[k] / 2500.0).same_cos()))
         }
     }
 

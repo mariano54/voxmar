@@ -19,6 +19,10 @@ mod death;
 #[cfg(test)]
 mod doors;
 #[cfg(test)]
+mod fuzz;
+#[cfg(test)]
+mod leaving;
+#[cfg(test)]
 mod seats;
 mod guests;
 mod hearth;
@@ -72,13 +76,14 @@ use voxmar_engine::field::Field;
 use voxmar_engine::fluid::Fluids;
 use voxmar_engine::glam::{IVec3, Vec3};
 use voxmar_engine::world::{Column, VoxelWorld};
-use voxmar_protocol::{KEEPALIVE, PlayerId, ServerConnection, ServerMessage, TICKS_PER_SECOND};
+use voxmar_engine::lang::Words;
+use voxmar_protocol::{ChatKind, KEEPALIVE, PlayerId, ServerConnection, ServerMessage, TICKS_PER_SECOND};
 use voxmar_worldgen::{ContentError, Generator, Overworld, WorldContent};
 
 use crate::actions::Executor;
 use crate::player::Player;
 use crate::process::Process;
-use crate::save::{GameMode, WorldMeta, WorldSave};
+use crate::save::{GameMode, SavedPlayer, WorldMeta, WorldSave};
 use crate::weather::WeatherState;
 
 pub struct ServerConfig {
@@ -284,6 +289,13 @@ impl GameMode {
 
 /// How often edited columns, players and the time of day are saved.
 const SAVE_INTERVAL: u64 = 30 * TICKS_PER_SECOND as u64;
+/// How many saves players leaving bring in a burst, and the ticks until another may come
+/// after it: a save is the whole world, and one joining and leaving over and over must not
+/// have the server do nothing else. Those who leave at once share one in any case.
+const LEAVING_SAVES: u64 = 4;
+const LEAVING_SAVE_EVERY: u64 = TICKS_PER_SECOND as u64;
+/// Threads a save writes its columns on.
+const SAVE_THREADS: usize = 8;
 /// Time a new world starts at: early morning.
 const FIRST_TICK: u64 = 2000;
 
@@ -587,6 +599,8 @@ impl Drop for ServerHandle {
 /// Starts a server thread. With `config.world` set, opens the world saved there (or
 /// creates it); the server saves it periodically and when the handle is dropped.
 pub fn spawn(mut config: ServerConfig, content: Content) -> std::io::Result<ServerHandle> {
+    // Before anything in it is read or written, and until its last save is.
+    let lock = config.world.as_deref().map(save::lock).transpose()?;
     let (save, mut meta) = open_world(&mut config)?;
     // Land made from different worldgen data than before may not line up with it: warned
     // about, never refused (content-only changes keep the generator's version).
@@ -615,6 +629,7 @@ pub fn spawn(mut config: ServerConfig, content: Content) -> std::io::Result<Serv
         std::thread::Builder::new()
             .name("server".into())
             .spawn(move || {
+                let _lock = lock;
                 frame_class();
                 let mut server = Server::new(config, meta, save, state, content, incoming, lines);
                 server.generation_changed = generation_changed;
@@ -745,6 +760,16 @@ pub(crate) struct Server {
     /// files a failed save left can never pass for a later one's.
     generation: u64,
     save: Option<WorldSave>,
+    /// Whether someone left who is still to be saved, and the tick by which the saves those
+    /// leaving brought are paid off, `LEAVING_SAVE_EVERY` for each (`save_leavers`).
+    save_wanted: bool,
+    leaving_paid: u64,
+    /// Whether the last save failed, which its players have been told.
+    save_failing: bool,
+    /// Those who left, by `player_key`, as they were and under the name they played: kept
+    /// until a save holding them counts, since until then their file is older than what they
+    /// left in chests and on the ground. One who joins again before then takes this.
+    leavers: FxHashMap<String, (String, SavedPlayer)>,
     content: Content,
     generator: Arc<dyn Generator>,
     /// The same generator, for what commands ask about the land.
@@ -956,6 +981,10 @@ impl Server {
             generation: meta.generation,
             meta,
             save,
+            save_wanted: false,
+            leaving_paid: 0,
+            save_failing: false,
+            leavers: FxHashMap::default(),
             content,
             generator,
             overworld,
@@ -1204,7 +1233,11 @@ impl Server {
         self.world.insert(pos, Arc::new(loaded.column));
         self.fluids.column_loaded(&self.content.blocks, &self.world, pos, self.tick, loaded.saved);
         self.show_grown_crops(pos);
-        self.reconcile_machines(pos, loaded.saved);
+        // Land made in place of a file that could not be read says nothing of what stood
+        // there: the machines keep what they hold until the file can be read again.
+        if !loaded.keep_file {
+            self.reconcile_machines(pos, loaded.saved);
+        }
         self.flames_loaded(pos);
     }
 
@@ -1239,21 +1272,36 @@ impl Server {
             }
         }
         self.heard = Some(heard);
+        self.save_leavers();
     }
 
     /// Lets a player go. Leaving dead buries first, or rejoining would revive them with
     /// everything they carried. One who had joined is saved with the whole world: what they
     /// hold is saved as one with what machines and the ground hold, or a crash could double
-    /// it. A connection that never said hello holds nothing, and opening and closing sockets
-    /// must not make the server save.
+    /// it. Should that save fail, or come too soon after others, they are kept as they left
+    /// (`leavers`) for the next. A connection that never said hello holds nothing, and opening
+    /// and closing sockets must not make the server save.
     fn leave(&mut self, id: PlayerId) {
         self.bury_if_dead(id);
         let player = &self.players[&id];
         if player.joined {
             tracing::info!("{} left", player.name);
-            self.save();
+            if self.save.is_some() {
+                let saved = player.saved(&self.content.skills, &self.content.effects);
+                self.leavers.insert(player_key(&player.name), (player.name.clone(), saved));
+                self.save_wanted = true;
+            }
         }
         self.players.remove(&id);
+    }
+
+    /// Saves the world for those who left, unless it was saved for leavers too often of late:
+    /// then a later tick does. Before the others are told they are gone, in the usual case.
+    fn save_leavers(&mut self) {
+        if self.save_wanted && self.leaving_paid <= self.tick + (LEAVING_SAVES - 1) * LEAVING_SAVE_EVERY {
+            self.leaving_paid = self.leaving_paid.max(self.tick) + LEAVING_SAVE_EVERY;
+            self.save();
+        }
     }
 
     /// The dropped items to save, and loot still waiting for a creature's body to fall,
@@ -1315,6 +1363,7 @@ impl Server {
         if self.tick.is_multiple_of(SAVE_INTERVAL) {
             self.save();
         }
+        self.save_leavers();
         if self.tick.is_multiple_of(60 * TICKS_PER_SECOND as u64) {
             self.forget_old_kits();
         }
@@ -1336,11 +1385,12 @@ impl Server {
         // the last whole one, and what a player holds never also stays in a machine.
         let generation = self.generation.max(self.meta.generation) + 1;
         self.generation = generation;
+        self.save_wanted = false;
         save.begin(generation);
-        let mut ok = true;
+        let mut why: Option<String> = None;
         let mut failed = |what: &str, e: std::io::Error| {
             tracing::error!("could not save {what}: {e}");
-            ok = false;
+            why.get_or_insert_with(|| e.to_string());
         };
         let (world, registry, kept) = (&self.world, &self.content.blocks, &self.kept);
         // A column no longer in the world has nothing left to save, and one whose file
@@ -1355,10 +1405,17 @@ impl Server {
             }
             true
         });
+        // Side by side: each waits for the disk to have its file, and one after another a
+        // hundred columns held the server up for a fifth of a second.
         let mut written = FxHashSet::default();
-        for &pos in &self.dirty {
-            let Some(column) = world.column(pos) else { continue };
-            match save.write_column(pos, column, registry) {
+        let columns: Vec<(ColumnPos, &Column)> = self.dirty.iter().filter_map(|&pos| Some((pos, &**world.column(pos)?))).collect();
+        let results: Vec<_> = std::thread::scope(|scope| {
+            let share = columns.len().div_ceil(SAVE_THREADS).max(1);
+            let writers: Vec<_> = columns.chunks(share).map(|some| scope.spawn(move || some.iter().map(|&(pos, column)| (pos, save.write_column(pos, column, registry))).collect::<Vec<_>>())).collect();
+            writers.into_iter().flat_map(|writer| writer.join().expect("a column writer does not panic")).collect()
+        });
+        for (pos, result) in results {
+            match result {
                 Ok(()) => {
                     written.insert(pos);
                 }
@@ -1377,6 +1434,11 @@ impl Server {
                 failed(&format!("player {}", player.name), e);
             }
         }
+        for (name, player) in self.leavers.values() {
+            if let Err(e) = save.write_player(name, player, registry) {
+                failed(&format!("player {name}"), e);
+            }
+        }
         if let Err(e) = save.write_items(&self.saved_items()) {
             failed("dropped items", e);
         }
@@ -1393,16 +1455,18 @@ impl Server {
         if let Err(e) = save.write_crops(&self.farm.saved(|id| crops.get(id).def.name.clone())) {
             failed("crops", e);
         }
-        if !ok {
+        if why.is_some() {
             // A part missing would let what moved since the last save be in two places, or
             // none: the world stays as last saved.
             save.abandon();
             tracing::error!("save {generation} of {} abandoned", save.dir().display());
+            self.tell_saving(why);
             return;
         }
         let mut meta = self.meta.clone();
         meta.time = self.tick;
         meta.placed = self.placed.iter().map(|p| p.to_array()).collect();
+        meta.placed.sort_unstable();
         let mut quest_placed: Vec<([i32; 3], String, String)> = self.quest_placed.iter().map(|(cell, (owner, item))| (cell.to_array(), owner.clone(), item.clone())).collect();
         quest_placed.sort();
         meta.quest_placed = quest_placed;
@@ -1429,14 +1493,34 @@ impl Server {
         match save.commit(&meta) {
             Ok(moved) => {
                 self.meta = meta;
-                // Columns saved are clean; any not moved into place are written again next time.
+                // Columns saved are clean, and those who left are in their files; any not moved
+                // into place are written again next time.
                 if moved {
+                    self.leavers.clear();
                     self.dirty.retain(|pos| !written.contains(pos));
                 }
             }
-            Err(e) => tracing::error!("could not save {}: {e}", save.dir().display()),
+            Err(e) => {
+                tracing::error!("could not save {}: {e}", save.dir().display());
+                why = Some(e.to_string());
+            }
         }
+        self.tell_saving(why);
         tracing::debug!("saved {} columns and {} players in {:?}", written.len(), self.players.len(), started.elapsed());
+    }
+
+    /// Tells everyone playing when the world begins to fail to save (`why`, a full disk), and
+    /// when it is saved again: played on in silence, hours could be lost.
+    fn tell_saving(&mut self, why: Option<String>) {
+        if why.is_some() == self.save_failing {
+            return;
+        }
+        self.save_failing = why.is_some();
+        let (kind, text) = match why {
+            Some(why) => (ChatKind::Error, Words::key("save.failed").with("why", Words::text(why))),
+            None => (ChatKind::Info, Words::key("save.again")),
+        };
+        self.broadcast(ServerMessage::Chat { kind, text });
     }
 
     /// The clocks, as players are told them.
