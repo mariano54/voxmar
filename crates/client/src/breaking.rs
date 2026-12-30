@@ -23,7 +23,6 @@ use crate::render::cracks::{Crack, STAGES};
 use crate::render::pack::ActivePack;
 use crate::render::particles::{Look, Motion, Particle, Particles, TexturePieces};
 use crate::settings::Settings;
-use crate::sfx::{Cue, SoundCue};
 use crate::world::ClientWorld;
 
 /// Blocks per second squared, and the share of speed lost per second.
@@ -33,9 +32,8 @@ const DRAG: f32 = 0.4;
 const PIECES: u32 = 4;
 /// Chips per second from the face being mined.
 const CHIPS: f32 = 12.0;
-/// Bursts and break sounds at most per frame, and how far away others' breaks still show.
+/// Bursts at most per frame, and how far away others' breaks still show.
 const MAX_BURSTS: usize = 16;
-const MAX_SOUNDS: usize = 4;
 pub const SHOWN_WITHIN: f32 = 32.0;
 /// How far up an open sky is looked for, and how far down a floor.
 const SKY_SCAN: i32 = 48;
@@ -52,7 +50,7 @@ impl Plugin for BreakingPlugin {
             .init_resource::<ToolsWorn>()
             .add_systems(
                 Update,
-                (cracks, chips, bursts, sounds, tool_chips).in_set(EffectSystems).after(InteractSystems).run_if(in_state(Screen::InGame)),
+                (cracks, chips, bursts, crate::sfx::felling::hear_breaks, tool_chips).in_set(EffectSystems).after(InteractSystems).run_if(in_state(Screen::InGame)),
             )
             .add_systems(Update, amount.run_if(resource_changed::<Settings>.or_eager(resource_changed::<ActivePack>)))
             .add_systems(OnExit(Screen::InGame), |mut crack: ResMut<Crack>| crack.at = None);
@@ -196,14 +194,6 @@ fn chips(
         let mut particle = piece(&world, &pieces, dice, pos, info, hit.face, light, position, velocity, size);
         particle.life = 0.3 + 0.5 * dice.roll();
         particles.spawn(&particle);
-    }
-}
-
-/// Break sounds, from where each block was: a few a frame at most, so a command that
-/// clears a room does not roar.
-fn sounds(mut broken: MessageReader<BlockBroken>, world: Res<ClientWorld>, mut cues: MessageWriter<SoundCue>) {
-    for &BlockBroken { pos, block } in broken.read().take(MAX_SOUNDS) {
-        cues.write(SoundCue::for_block(&world, block, Cue::Break).at(pos.as_vec3() + 0.5));
     }
 }
 

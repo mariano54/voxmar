@@ -62,6 +62,8 @@
     now_playing: (shown: 6.0, fade: 1.0),
     // Seconds a track takes to fade out when a game starts or ends.
     fade_out: 1.5,
+    // Seconds a track takes to come in (a motif opens as it was written).
+    fade_in: 1.2,
     // Seconds before another pick when a borrowed track cannot be read or played, and
     // before a track when music is turned back on with M.
     retry_after: 2.0,

@@ -999,24 +999,9 @@ fn blend_over(texture: &mut Rgba, overlay: &Rgba) {
     }
 }
 
-/// Stands in for Bevy's audio plugin in a silent run: the game's sounds are still made and
-/// spawned, but with no audio output nothing plays them. One-shot sounds are despawned as
-/// they arrive, as playing would have; loops and music simply never start.
+/// Stands in for Bevy's audio plugin in a silent run: the game's sounds are still asked for
+/// and loaded, but there is no desk to play them (`mix`), which drops each as it arrives.
 fn silence(app: &mut App) {
-    use bevy::audio::{AudioLoader, AudioPlayer, AudioSource, GlobalVolume, PlaybackMode, PlaybackSettings, Volume};
-    fn drop_sounds(mut commands: Commands, sounds: Query<(Entity, &PlaybackSettings), Added<AudioPlayer>>) {
-        for (entity, settings) in &sounds {
-            match settings.mode {
-                PlaybackMode::Despawn => commands.entity(entity).despawn(),
-                PlaybackMode::Remove => {
-                    commands.entity(entity).remove::<(AudioPlayer, PlaybackSettings)>();
-                }
-                PlaybackMode::Once | PlaybackMode::Loop => {}
-            }
-        }
-    }
-    app.init_asset::<AudioSource>()
-        .init_asset_loader::<AudioLoader>()
-        .insert_resource(GlobalVolume::new(Volume::SILENT))
-        .add_systems(PostUpdate, drop_sounds);
+    use bevy::audio::{AudioLoader, AudioSource, GlobalVolume, Volume};
+    app.init_asset::<AudioSource>().init_asset_loader::<AudioLoader>().insert_resource(GlobalVolume::new(Volume::SILENT));
 }

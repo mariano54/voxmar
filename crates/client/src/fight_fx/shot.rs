@@ -187,6 +187,12 @@ pub(super) fn fly(
         hand.add(now, shot.kick, 0.16);
         heard.knocks += 1;
         heard.shots += 1;
+        // The string let go and the missile's rush.
+        let swing = format!("swing.{}", loose.class);
+        if let Some(name) = resolve(&look, &swing) {
+            *heard.asked.entry(name.to_owned()).or_default() += 1;
+            queued.0.push((name.to_owned(), 1.0, 1.0, false, None));
+        }
         let (mesh, material) = made
             .entry(loose.class.clone())
             .or_insert_with(|| missile(&mut meshes, &mut materials, shot.width, shot.length, shot.colour.color()))
@@ -298,7 +304,7 @@ pub(super) fn fly(
         if let Some(name) = resolve(&look, sound) {
             *heard.asked.entry(name.to_owned()).or_default() += 1;
             let far = (6.0 / eye.distance(here).max(6.0)).sqrt();
-            queued.0.push((name.to_owned(), far, 1.0, false));
+            queued.0.push((name.to_owned(), far, 1.0, false, Some(here)));
         }
         commands.entity(entity).despawn();
     }
