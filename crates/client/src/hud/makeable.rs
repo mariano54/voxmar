@@ -1,11 +1,11 @@
-//! What the player can make, under the inventory's slots: from what is in the pack (and,
+//! What the player can make, beside the inventory's slots: from what is in the pack (and,
 //! standing in their home, its stores, as laying a recipe takes from them too), the
 //! recipes ready to make now first, then those that want a crafting table, a level or a
 //! station, then those nearly there (half or more of what they take is in the pack). A
 //! click on one ready to make lays it in the grid (`core:lay`, Shift for as many sets as a
-//! stack holds); on any other, the recipe viewer opens on it. The line under the cells
-//! says what the one pointed at still wants: the items short and how many, the table, the
-//! level, or the station it is made at.
+//! stack holds); on any other, the recipe viewer opens on it. Each says what it takes, what
+//! is short in red, and shows where or at what level it is made; the line under the list
+//! puts that in words for the one pointed at.
 //!
 //! It reads the recipe book (`voxmar_engine::recipe_book`), so a package's recipes show
 //! here with no more work.
@@ -19,15 +19,15 @@ use voxmar_engine::craft::Recipe;
 use voxmar_engine::recipe_book::{Method, RecipeBook};
 use voxmar_engine::skill::SkillId;
 
-use super::{HudImages, SLOT};
-use crate::lang::{Locale, Localized};
+use super::HudImages;
+use crate::lang::{Locale, TightLine};
 use crate::menu::Screen;
 use crate::net::Net;
 use crate::player::{LocalPlayer, UiState};
 use crate::session::Launch;
 use crate::ui::skin::{PX, Piece};
 use crate::ui::sound::Silent;
-use crate::ui::widgets::{BODY, GOLD, MUTED, ScrollList, shadowed, space, text};
+use crate::ui::widgets::{BODY, ERROR, HoverLight, MUTED, SOFT, ScrollList, UiFont, shadowed, space, spawn_scroll_more, text};
 
 pub struct MakeablePlugin;
 
@@ -79,6 +79,8 @@ pub(crate) struct Makeable {
     /// it, as the recipe book's entry has them.
     pub recipes: Option<(usize, usize)>,
     pub reach: Reach,
+    /// What it takes by its nearest way: each item, how many, and whether they are here.
+    pub needs: Vec<(BlockId, u32, bool)>,
 }
 
 /// What the pack holds, by item, for laying: its slots, its pouches, the crafting grid and
@@ -124,6 +126,21 @@ pub(crate) fn reach(recipe: &Recipe, have: &FxHashMap<BlockId, u32>, at_table: b
     })
 }
 
+/// What `recipe` takes from `have`: what is here first, then what is short.
+fn needs(recipe: &Recipe, have: &FxHashMap<BlockId, u32>) -> Vec<(BlockId, u32, bool)> {
+    let mut left = have.clone();
+    let mut here: Vec<(BlockId, u32, bool)> = Vec::new();
+    for accepts in recipe.alternatives().into_iter().flatten() {
+        let Some(&item) = accepts.iter().find(|item| left.get(item).copied().unwrap_or(0) > 0) else { continue };
+        *left.get_mut(&item).expect("found with some left") -= 1;
+        match here.iter_mut().find(|(known, ..)| *known == item) {
+            Some((_, n, _)) => *n += 1,
+            None => here.push((item, 1, true)),
+        }
+    }
+    here.into_iter().chain(recipe.short(have).into_iter().map(|(item, n)| (item, n, false))).collect()
+}
+
 /// Everything the player can make or nearly, from the book and what they hold, in the
 /// order it is shown; each thing once, by its nearest way.
 #[cfg(test)]
@@ -145,19 +162,20 @@ pub(crate) fn plan_cooking_from(content: &Content, book: &RecipeBook, have: &FxH
                 .iter()
                 .skip(*first)
                 .take(*ways)
-                .filter_map(|recipe| reach(recipe, have, at_table, lacks))
-                .min_by_key(Reach::rank)
-                .map(|reach| Makeable { output: entry.output, recipes: Some((*first, *ways)), reach }),
+                .filter_map(|recipe| reach(recipe, have, at_table, lacks).map(|reach| (reach, recipe)))
+                .min_by_key(|(reach, _)| reach.rank())
+                .map(|(reach, recipe)| Makeable { output: entry.output, recipes: Some((*first, *ways)), reach, needs: needs(recipe, have) }),
             // Cooked: from what is in hand, as many as one go takes, with what else it takes
             // (three copper ingots and a tin ore make bronze), or short of those.
             Method::Cook { input, uses, with, station, .. } if cooks.get(input).is_some_and(|&n| n > 0) => {
                 let count = |item: &BlockId| cooks.get(item).copied().unwrap_or(0);
+                let needs = std::iter::once((*input, *uses)).chain(with.iter().copied()).map(|(item, n)| (item, n as u32, count(&item) >= n as u32)).collect();
                 let short: Vec<(BlockId, u32)> = std::iter::once((*input, *uses))
                     .chain(with.iter().copied())
                     .filter_map(|(item, n)| (count(&item) < n as u32).then(|| (item, n as u32 - count(&item))))
                     .collect();
                 let reach = if short.is_empty() { Reach::Station(station.clone()) } else { Reach::Short(short) };
-                Some(Makeable { output: entry.output, recipes: None, reach })
+                Some(Makeable { output: entry.output, recipes: None, reach, needs })
             }
             _ => None,
         };
@@ -216,13 +234,14 @@ pub(crate) fn words(locale: &Locale, content: &Content, output: BlockId, reach: 
     }
 }
 
-/// The cells' rows shown at once; more scroll.
-const ROWS: f32 = 2.0;
+/// Things side by side on the list.
+const COLUMNS: u16 = 2;
+/// Ingredients a thing shows at most.
+const NEEDS: usize = 5;
 
-/// The section: its title and the line saying what the one pointed at wants, then the
-/// cells.
+/// The section: the list, then the line saying what the one pointed at wants.
 #[derive(Component)]
-struct MakeSection;
+pub(super) struct MakeSection;
 #[derive(Component)]
 pub(crate) struct MakeList;
 #[derive(Component)]
@@ -235,26 +254,29 @@ pub(crate) struct MakeCell(pub usize);
 #[derive(Resource, Default)]
 pub(crate) struct Drawn(pub Vec<Makeable>);
 
-/// The section under the inventory's slots, `columns` cells across.
-pub(crate) fn spawn(card: &mut ChildSpawnerCommands, font: &Handle<Font>, columns: usize) {
-    let width = columns as f32 * SLOT + (columns as f32 - 1.0) * PX;
-    let section = Node { width: Val::Px(width), flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), margin: UiRect::top(Val::Px(space::GAP)), ..default() };
-    card.spawn((section, MakeSection)).with_children(|section| {
-        section.spawn(Node { justify_content: JustifyContent::SpaceBetween, column_gap: Val::Px(space::GAP), ..default() }).with_children(|top| {
-            top.spawn((Localized("make.title"), shadowed(font, "", BODY, GOLD)));
+/// The section, taking what room `parent` leaves it.
+pub(super) fn spawn(parent: &mut ChildSpawnerCommands, font: &Handle<Font>) {
+    let section = Node { flex_grow: 1.0, min_height: Val::ZERO, flex_direction: FlexDirection::Column, row_gap: Val::Px(space::GAP), ..default() };
+    parent.spawn((section, MakeSection)).with_children(|section| {
+        let tray = Node { flex_grow: 1.0, flex_basis: Val::ZERO, min_height: Val::ZERO, padding: UiRect::all(Val::Px(space::HAIR + PX)), ..default() };
+        section.spawn((tray, Piece::Tray.image())).with_children(|tray| {
+            let list = Node {
+                display: Display::Grid,
+                width: Val::Percent(100.0),
+                grid_template_columns: RepeatedGridTrack::flex(COLUMNS, 1.0),
+                // As tall as its words, however little room the list has: it scrolls.
+                grid_auto_rows: vec![GridTrack::max_content()],
+                align_content: AlignContent::Start,
+                row_gap: Val::Px(PX),
+                column_gap: Val::Px(PX),
+                overflow: Overflow::scroll_y(),
+                ..default()
+            };
+            let list = tray.spawn((list, MakeList, ScrollList)).id();
+            spawn_scroll_more(tray, font, list);
         });
-        let list = Node {
-            display: Display::Grid,
-            grid_template_columns: RepeatedGridTrack::px(columns as u16, SLOT),
-            grid_auto_rows: vec![GridTrack::px(SLOT)],
-            row_gap: Val::Px(PX),
-            column_gap: Val::Px(PX),
-            height: Val::Px(ROWS * SLOT + (ROWS - 1.0) * PX),
-            overflow: Overflow::scroll_y(),
-            ..default()
-        };
-        section.spawn((list, MakeList, ScrollList));
-        section.spawn((MakeLine, text(font, "", BODY, MUTED)));
+        // Two lines' room, so the list above stands still whatever is said.
+        section.spawn((Node { height: Val::Px(20.0 * PX), align_items: AlignItems::Center, flex_shrink: 0.0, ..default() },)).with_child((MakeLine, text(font, "", BODY, MUTED)));
     });
 }
 
@@ -265,44 +287,81 @@ fn draw(
     ui: Res<UiState>,
     player: Res<LocalPlayer>,
     launch: Res<Launch>,
-    images: Res<HudImages>,
+    (images, font, locale): (Res<HudImages>, Res<UiFont>, Res<Locale>),
     viewer: Res<super::recipes::RecipeViewer>,
     list: Query<Entity, With<MakeList>>,
-    mut section: Query<&mut Node, With<MakeSection>>,
     mut drawn: ResMut<Drawn>,
 ) {
     let (Some(book), Ok(list)) = (viewer.book(), list.single()) else { return };
     if !ui.inventory_open {
         return;
     }
-    // An open store takes the crafting grid's place, and with it what is laid there.
-    let display = if player.inventory.store.is_some() { Display::None } else { Display::Flex };
-    if let Ok(mut node) = section.single_mut()
-        && node.display != display
-    {
-        node.display = display;
-    }
     let content = &launch.content;
     let lacks = lacks(content, &player);
     let plan = plan_cooking_from(content, book, &within_reach(&player), &held(&player.inventory), player.station.is_some(), &lacks);
-    if drawn.0 == plan {
+    if drawn.0 == plan && !locale.is_changed() {
         return;
     }
+    let icon = |item: BlockId| images.icons.get(item.0 as usize).cloned().unwrap_or_default();
+    let font = &font.0;
     commands.entity(list).despawn_children().with_children(|list| {
         for (i, makeable) in plan.iter().enumerate() {
             let ready = makeable.reach == Reach::Ready;
-            let node = Node { width: Val::Px(SLOT), height: Val::Px(SLOT), ..default() };
-            let piece = if ready { Piece::WellFocus } else { Piece::Well };
-            list.spawn((Button, Silent, MakeCell(i), RelativeCursorPosition::default(), crate::ui::widgets::HoverLight, node, piece.image())).with_children(|cell| {
-                let inset = (SLOT - 16.0 * PX) / 2.0;
-                let icon = Node { position_type: PositionType::Absolute, left: Val::Px(inset), top: Val::Px(inset), width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), ..default() };
+            let row = Node {
+                min_height: Val::Px(26.0 * PX),
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(space::INNER),
+                padding: UiRect::all(Val::Px(space::INNER)),
+                min_width: Val::ZERO,
+                ..default()
+            };
+            let piece = if ready { Piece::SlotReady } else { Piece::Slot };
+            list.spawn((Button, Silent, MakeCell(i), RelativeCursorPosition::default(), HoverLight, row, piece.image())).with_children(|row| {
+                let side = Val::Px(16.0 * PX);
                 // Not ready, faint: there, but not yet.
-                let tint = if ready { Color::WHITE } else { Color::srgba(1.0, 1.0, 1.0, 0.45) };
-                cell.spawn((icon, ImageNode::new(images.icons.get(makeable.output.0 as usize).cloned().unwrap_or_default()).with_color(tint)));
+                let tint = if ready { Color::WHITE } else { Color::srgba(1.0, 1.0, 1.0, 0.55) };
+                row.spawn((Node { width: side, height: side, flex_shrink: 0.0, ..default() }, ImageNode::new(icon(makeable.output)).with_color(tint)));
+                let words = Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(PX), min_width: Val::ZERO, flex_basis: Val::ZERO, flex_grow: 1.0, ..default() };
+                row.spawn(words).with_children(|words| {
+                    let def = content.blocks.def(makeable.output);
+                    let color = if ready { crate::ui::widgets::rarity_color(def.rarity) } else { SOFT };
+                    words.spawn(shadowed(font, locale.block(def), BODY, color));
+                    words.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::HAIR), ..default() }).with_children(|needs| {
+                        for &(item, count, here) in makeable.needs.iter().take(NEEDS) {
+                            spawn_small(needs, icon(item));
+                            needs.spawn((text(font, count.to_string(), BODY, if here { MUTED } else { ERROR }), TightLine));
+                        }
+                        // Where it is made, or the level it wants.
+                        match &makeable.reach {
+                            Reach::Table | Reach::Station(_) => {
+                                let tag = if let Reach::Station(tag) = &makeable.reach { tag } else { "crafting_table" };
+                                if let Some(station) = content.blocks.tagged(tag).next() {
+                                    needs.spawn((text(font, "·", BODY, MUTED), TightLine));
+                                    spawn_small(needs, icon(station));
+                                }
+                            }
+                            Reach::Level(skill, level) => {
+                                needs.spawn((text(font, "·", BODY, MUTED), TightLine));
+                                spawn_small(needs, images.skills.get(skill.0 as usize).cloned().unwrap_or_default());
+                                needs.spawn((text(font, level.to_string(), BODY, ERROR), TightLine));
+                            }
+                            Reach::Age(_) => {
+                                needs.spawn((Node { width: Val::Px(8.0 * PX), height: Val::Px(8.0 * PX), flex_shrink: 0.0, ..default() }, Piece::QuestLocked.image()));
+                            }
+                            Reach::Ready | Reach::Short(_) => {}
+                        }
+                    });
+                });
             });
         }
     });
     drawn.0 = plan;
+}
+
+/// A picture half a slot across, beside its count.
+fn spawn_small(parent: &mut ChildSpawnerCommands, image: Handle<Image>) {
+    let side = Val::Px(8.0 * PX);
+    parent.spawn((Node { width: side, height: side, flex_shrink: 0.0, ..default() }, ImageNode::new(image)));
 }
 
 /// A click on one ready lays it in the grid (Shift: as many sets as a stack holds); on any

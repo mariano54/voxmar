@@ -26,7 +26,7 @@ impl Plugin for PlayerPlugin {
             .init_resource::<SprintFov>()
             .add_systems(
                 Update,
-                ((grab_cursor, zoom, look, movement, follow_camera).chain().run_if(in_state(Screen::InGame)), set_fov.after(zoom)),
+                ((grab_cursor.in_set(crate::hud::screens::ScreenSystems).after(crate::hud::screens::switch), zoom, look, movement, follow_camera).chain().run_if(in_state(Screen::InGame)), set_fov.after(zoom)),
             )
             .add_systems(
                 OnExit(Screen::InGame),

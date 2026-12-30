@@ -1,25 +1,29 @@
 //! The journal (J): everything there is to discover, a page for each kind (animals,
-//! monsters, plants, fish, biomes, ores, drops and more). Each entry is an outline with a
-//! hint until the player finds it, then its picture and name; studied, it adds where it
-//! lives; mastered, everything. The server keeps what the player has found
-//! (`voxmar_engine::journal`, docs/journal.md); this draws it.
+//! monsters, plants, fish, biomes, ores, drops and more), as an open book: what the page
+//! holds on its left leaf, what is picked on its right. Each entry is a shape in brown ink
+//! with a hint until the player finds it, then its picture and name (a creature's drawn from
+//! its own body, `portraits`); studied, it adds where it lives; mastered, everything. The
+//! server keeps what the player has found (`voxmar_engine::journal`, docs/journal.md); this
+//! draws it.
 
 use bevy::prelude::*;
 use voxmar_engine::block::BlockId;
-use voxmar_engine::creature::Kind;
+use voxmar_engine::creature::{CreatureId, Kind};
 use voxmar_engine::journal::{Page, Stage};
 use voxmar_engine::lang::{def_key, title_from_id};
 
 use super::HudImages;
 use super::screens::{GameScreen, mark_screen};
-use super::SLOT;
 use crate::lang::{Locale, Localized, TightLine};
 use crate::menu::Screen;
 use crate::player::{LocalPlayer, UiState};
 use crate::session::Launch;
 use crate::ui::skin::{PX, Piece};
+use crate::portraits::Portrait;
+use crate::ui::presence::{Presence, Wanted};
 use crate::ui::widgets::{
-    ButtonStyle, GOLD, MUTED, SCRIM, SOFT, ScrollList, TEXT, UiFont, panel, screen, shadowed, space, spawn_heading, spawn_rule, spawn_scroll_more, text, BODY,
+    BODY, ButtonStyle, HoverShade, LARGE, MUTED, SCRIM, ScrollList, TEXT, UiFont, ink, panel, screen, shadowed, space, spawn_heading, spawn_rule, spawn_scroll_more,
+    text,
 };
 
 pub struct JournalPlugin;
@@ -29,7 +33,7 @@ impl Plugin for JournalPlugin {
         app.init_resource::<JournalView>()
             .init_resource::<JournalDrawn>()
             .add_systems(PostStartup, (spawn, open_start_page))
-            .add_systems(Update, (show, pick, draw).chain().after(crate::ui::prune::PruneWakeSystems).run_if(in_state(Screen::InGame)));
+            .add_systems(Update, (pick, draw).chain().after(crate::ui::presence::PresenceSystems).run_if(in_state(Screen::InGame)));
     }
 }
 
@@ -86,6 +90,8 @@ pub fn page_name(page: Page) -> &'static str {
 pub struct Findable {
     pub name: String,
     pub item: Option<BlockId>,
+    /// The creature it is, whose portrait shows in place of an item.
+    pub creature: Option<CreatureId>,
     pub title: String,
     pub hint: String,
     /// What it shows once studied: where it lives.
@@ -112,9 +118,9 @@ pub fn findables(locale: &Locale, launch: &Launch, biomes: &[String], page: Page
     let creatures = |kinds: &[Kind], bosses: bool| -> Vec<Findable> {
         let registry = &content.creatures;
         (0..registry.len())
-            .map(|i| registry.get(voxmar_engine::creature::CreatureId(i as u16)))
-            .filter(|creature| kinds.contains(&creature.def.kind) && creature.def.boss == bosses)
-            .map(|creature| {
+            .map(|i| (CreatureId(i as u16), registry.get(CreatureId(i as u16))))
+            .filter(|(_, creature)| kinds.contains(&creature.def.kind) && creature.def.boss == bosses)
+            .map(|(id, creature)| {
                 let def = &creature.def;
                 let home = creature_home(locale, def);
                 let hint = match &home {
@@ -122,7 +128,7 @@ pub fn findables(locale: &Locale, launch: &Launch, biomes: &[String], page: Page
                     None => locale.get(&format!("journal.hint.{}", page_name(page))).to_owned(),
                 };
                 let item = creature.loot.first().map(|drop| drop.item);
-                Findable { name: def.name.clone(), item, title: locale.creature(def), hint, studied: home }
+                Findable { name: def.name.clone(), item, creature: Some(id), title: locale.creature(def), hint, studied: home }
             })
             .collect()
     };
@@ -137,7 +143,7 @@ pub fn findables(locale: &Locale, launch: &Launch, biomes: &[String], page: Page
             })
             .map(|id| {
                 let def = blocks.def(id);
-                Findable { name: def.name.clone(), item: Some(id), title: locale.block(def), hint: hint.clone(), studied: None }
+                Findable { name: def.name.clone(), item: Some(id), creature: None, title: locale.block(def), hint: hint.clone(), studied: None }
             })
             .collect()
     };
@@ -158,11 +164,11 @@ pub fn findables(locale: &Locale, launch: &Launch, biomes: &[String], page: Page
         Page::Ores => items(ids().filter(|&id| { let def = blocks.def(id); def.has_tag("ore") || def.has_tag("gem") || (def.has_tag("stone") && def.has_tag("natural")) }).collect()),
         Page::Collection => {
             let registry = &content.creatures;
-            items((0..registry.len()).flat_map(|i| registry.get(voxmar_engine::creature::CreatureId(i as u16)).loot.iter().map(|drop| drop.item)).collect())
+            items((0..registry.len()).flat_map(|i| registry.get(CreatureId(i as u16)).loot.iter().map(|drop| drop.item)).collect())
         }
         Page::Biomes => {
             let hint = locale.get("journal.hint.biomes").to_owned();
-            biomes.iter().map(|name| Findable { name: name.clone(), item: None, title: biome_name(name), hint: hint.clone(), studied: None }).collect()
+            biomes.iter().map(|name| Findable { name: name.clone(), item: None, creature: None, title: biome_name(name), hint: hint.clone(), studied: None }).collect()
         }
         // Their finds come later (bosses, breeds, places, sky, music, books, discoveries).
         _ => Vec::new(),
@@ -175,35 +181,43 @@ struct JournalScreen;
 struct PageButton(usize);
 #[derive(Component)]
 struct PageCount(usize);
+/// The page's name and how much of it is found, over its entries.
+#[derive(Component)]
+struct Head;
 #[derive(Component)]
 struct Entries;
 #[derive(Component)]
 struct EntryButton(String);
-/// What the picked entry is, under the entries.
+/// What the picked entry is, on the right leaf.
 #[derive(Component)]
 struct Detail;
 
 /// The panel's width, and the column of pages down its left.
-const WIDTH: f32 = 540.0 * PX;
-const PAGES: f32 = 120.0 * PX;
-/// The entries' area's height: the same whatever the page, so the panel never jumps.
-const HEIGHT: f32 = 200.0 * PX;
+const WIDTH: f32 = 580.0 * PX;
+const PAGES: f32 = 108.0 * PX;
+/// The leaves' height: the same whatever the page, so the panel never jumps.
+const HEIGHT: f32 = 238.0 * PX;
+/// The right leaf's width.
+const LEAF: f32 = 158.0 * PX;
+/// Pictures across the left leaf, of creatures and of items.
+const CREATURES: u16 = 5;
+const ITEMS: u16 = 10;
 
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
-    commands.spawn((JournalScreen, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Journal), screen(SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
+    commands.spawn((JournalScreen, Presence::new(Wanted::Journal), screen(SCRIM), GlobalZIndex(1))).with_children(|root| {
         root.spawn(panel(WIDTH)).with_children(|card| {
-            card.spawn(Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, ..default() }).with_children(|heading| spawn_heading(heading, font, "screen.journal"));
-            card.spawn(Node { column_gap: Val::Px(space::GAP), ..default() }).with_children(|columns| {
-                let side = Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), width: Val::Px(PAGES), flex_shrink: 0.0, ..default() };
+            spawn_heading(card, font, "screen.journal");
+            card.spawn(Node { height: Val::Px(HEIGHT), column_gap: Val::Px(space::INNER), ..default() }).with_children(|columns| {
+                let side = Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::SpaceBetween, width: Val::Px(PAGES), flex_shrink: 0.0, ..default() };
                 columns.spawn(side).with_children(|side| {
                     for (i, page) in Page::ALL.into_iter().enumerate() {
                         let node = Node {
-                            min_height: Val::Px(14.0 * PX),
+                            height: Val::Px(16.0 * PX),
                             flex_shrink: 0.0,
                             justify_content: JustifyContent::SpaceBetween,
                             align_items: AlignItems::Center,
-                            padding: UiRect::axes(Val::Px(space::INNER), Val::Px(space::HAIR)),
+                            padding: UiRect::horizontal(Val::Px(space::INNER)),
                             ..default()
                         };
                         let style = ButtonStyle::Secondary;
@@ -213,20 +227,21 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
                         });
                     }
                 });
-                let right = Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, row_gap: Val::Px(space::GAP), min_width: Val::ZERO, ..default() };
-                columns.spawn(right).with_children(|right| {
-                    let list = Node {
-                        height: Val::Px(HEIGHT),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(space::HAIR),
-                        padding: UiRect::all(Val::Px(space::GAP)),
-                        overflow: Overflow::scroll_y(),
-                        ..default()
-                    };
-                    let list = right.spawn((Entries, ScrollList, list, Piece::Well.image())).id();
-                    spawn_scroll_more(right, font, list);
-                    let detail = Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), min_height: Val::Px(40.0 * PX), ..default() };
-                    right.spawn((Detail, detail));
+                // The two leaves, a shadow between them where the book folds.
+                let leaf = Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::INNER), padding: UiRect::all(Val::Px(space::GAP + PX)), min_width: Val::ZERO, height: Val::Percent(100.0), ..default() };
+                columns.spawn(Node { flex_grow: 1.0, min_width: Val::ZERO, ..default() }).with_children(|book| {
+                    let left = Node { flex_grow: 1.0, flex_basis: Val::ZERO, ..leaf.clone() };
+                    book.spawn((left, Piece::Page.image())).with_children(|leaf| {
+                        leaf.spawn((Head, Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), flex_shrink: 0.0, ..default() }));
+                        let list = Node { flex_grow: 1.0, flex_basis: Val::ZERO, min_height: Val::ZERO, flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), overflow: Overflow::scroll_y(), ..default() };
+                        let list = leaf.spawn((Entries, ScrollList, list)).id();
+                        spawn_scroll_more(leaf, font, list);
+                    });
+                    let right = Node { width: Val::Px(LEAF), flex_shrink: 0.0, ..leaf };
+                    book.spawn((right, Piece::Page.image())).with_children(|leaf| {
+                        leaf.spawn((Detail, Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), flex_grow: 1.0, ..default() }));
+                        leaf.spawn((Node { position_type: PositionType::Absolute, left: Val::ZERO, top: Val::Px(PX), bottom: Val::Px(PX), width: Val::Px(9.0 * PX), ..default() }, fold(true)));
+                    });
                 });
             });
             spawn_rule(card, space::GAP);
@@ -234,6 +249,13 @@ fn spawn(mut commands: Commands, font: Res<UiFont>) {
         });
         mark_screen(root, GameScreen::Journal);
     });
+}
+
+/// The shade a leaf falls into toward the fold, at its left or its right.
+fn fold(left: bool) -> BackgroundGradient {
+    let (dark, clear) = (ink::TEXT.with_alpha(0.34), ink::TEXT.with_alpha(0.0));
+    let (from, to) = if left { (dark, clear) } else { (clear, dark) };
+    BackgroundGradient::from(LinearGradient::to_right(vec![ColorStop::percent(from, 0.0), ColorStop::percent(to, 100.0)]))
 }
 
 fn page_key(page: Page) -> &'static str {
@@ -252,12 +274,6 @@ fn page_key(page: Page) -> &'static str {
         Page::Music => "journal.page.music",
         Page::Books => "journal.page.books",
         Page::Discoveries => "journal.page.discoveries",
-    }
-}
-
-fn show(ui: Res<UiState>, mut root: Query<&mut Visibility, (With<JournalScreen>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>) {
-    if let Ok(mut visibility) = root.single_mut() {
-        visibility.set_if_neq(if ui.journal_open { Visibility::Inherited } else { Visibility::Hidden });
     }
 }
 
@@ -280,6 +296,12 @@ fn biome_names(generator: &crate::render::lod::WorldGenerator) -> Vec<String> {
     generator.content().biomes.iter().map(|biome| biome.name.clone()).collect()
 }
 
+/// A picture `side` interface pixels across, dark until found.
+fn item_picture(image: Handle<Image>, side: f32, found: bool) -> (Node, ImageNode) {
+    let tint = if found { Color::WHITE } else { Color::srgba(0.20, 0.15, 0.11, 0.85) };
+    (Node { width: Val::Px(side), height: Val::Px(side), flex_shrink: 0.0, ..default() }, ImageNode::new(image).with_color(tint))
+}
+
 /// Draws the open page, again when the player finds something or picks an entry.
 #[allow(clippy::too_many_arguments)]
 fn draw(
@@ -292,8 +314,8 @@ fn draw(
     font: Res<UiFont>,
     images: Res<HudImages>,
     generator: Res<crate::render::lod::WorldGenerator>,
-    entries: Query<Entity, With<Entries>>,
-    detail: Query<Entity, With<Detail>>,
+    (head, entries, detail): (Query<Entity, With<Head>>, Query<Entity, With<Entries>>, Query<Entity, With<Detail>>),
+    mut scroll: Query<&mut ScrollPosition, With<Entries>>,
     mut buttons: Query<(Entity, &PageButton, Has<crate::ui::widgets::Selected>)>,
     mut counts: Query<(&PageCount, &mut Text)>,
     mut drawn: Local<Option<(JournalView, usize)>>,
@@ -308,7 +330,12 @@ fn draw(
     if drawn.as_ref() == Some(&wanted) && !locale.is_changed() {
         return;
     }
-    *drawn = Some(wanted);
+    let before = drawn.replace(wanted);
+    if before.is_none_or(|(was, _)| was.page != view.page)
+        && let Ok(mut scroll) = scroll.single_mut()
+    {
+        scroll.0 = Vec2::ZERO;
+    }
     done.0 = Some((view.page, locale.code().to_owned()));
     let biomes = biome_names(&generator);
     // Each page's count: found of how many.
@@ -336,67 +363,104 @@ fn draw(
     let things = findables(&locale, &launch, &biomes, page);
     let font = &font.0;
     let icon_of = |item: Option<BlockId>| item.and_then(|item| images.icons.get(item.0 as usize).cloned()).unwrap_or_default();
+    if let Ok(head) = head.single() {
+        let found = player.journal.found(page);
+        commands.entity(head).despawn_children().with_children(|head| {
+            head.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|line| {
+                line.spawn((Localized(page_key(page)), text(font, "", LARGE, ink::HEAD), TightLine));
+                if !things.is_empty() {
+                    line.spawn((text(font, format!("{found}/{}", things.len()), BODY, ink::SOFT), TightLine));
+                }
+            });
+            // How much of the page is found, as a line of ink.
+            let share = found as f32 / things.len().max(1) as f32;
+            let track = Node { height: Val::Px(2.0 * PX), ..default() };
+            head.spawn((track, BackgroundColor(ink::MUTED.with_alpha(0.3)))).with_child((Node { width: Val::Percent(share * 100.0), height: Val::Percent(100.0), ..default() }, BackgroundColor(ink::HEAD)));
+        });
+    }
     if let Ok(list) = entries.single() {
         commands.entity(list).despawn_children().with_children(|list| {
             if things.is_empty() {
-                list.spawn((Localized("journal.empty"), text(font, "", BODY, MUTED)));
+                list.spawn((Localized("journal.empty"), text(font, "", BODY, ink::MUTED)));
                 return;
             }
-            // Pictures in rows, outlines (dark) until found.
-            list.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(PX), row_gap: Val::Px(PX), flex_shrink: 0.0, ..default() }).with_children(|grid| {
+            // Creatures large, items small, and what has no picture by its name.
+            let columns = if things.iter().any(|t| t.creature.is_some()) { CREATURES } else if things.iter().any(|t| t.item.is_some()) { ITEMS } else { 2 };
+            let grid = Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::flex(columns, 1.0), row_gap: Val::Px(PX), column_gap: Val::Px(PX), flex_shrink: 0.0, ..default() };
+            list.spawn(grid).with_children(|grid| {
                 for thing in &things {
-                    let entry = player.journal.get(page, &thing.name);
+                    let found = player.journal.get(page, &thing.name).is_some();
                     let picked = view.picked.as_deref() == Some(thing.name.as_str());
-                    let node = Node { width: Val::Px(SLOT), height: Val::Px(SLOT), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() };
-                    let piece = if picked { Piece::WellFocus } else { Piece::Well };
-                    grid.spawn((Button, crate::ui::widgets::HoverLight, EntryButton(thing.name.clone()), node, piece.image())).with_children(|cell| {
-                        let tint = if entry.is_some() { Color::WHITE } else { Color::srgba(0.0, 0.0, 0.0, 0.85) };
-                        match thing.item {
-                            Some(item) => {
-                                cell.spawn((Node { width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), ..default() }, ImageNode::new(icon_of(Some(item))).with_color(tint)));
-                            }
-                            // No picture of its own: its first letter, or a question mark.
-                            None => {
-                                let mark = if entry.is_some() { thing.title.chars().next().map(String::from).unwrap_or_default() } else { "?".into() };
-                                cell.spawn((shadowed(font, mark, BODY, if entry.is_some() { GOLD } else { MUTED }), TightLine));
-                            }
+                    let node = Node {
+                        min_height: Val::Px(14.0 * PX),
+                        padding: UiRect::all(Val::Px(PX)),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        border: UiRect::all(Val::Px(PX)),
+                        min_width: Val::ZERO,
+                        ..default()
+                    };
+                    let edge = if picked { ink::HEAD } else { Color::NONE };
+                    grid.spawn((Button, HoverShade(ink::SHADE), EntryButton(thing.name.clone()), node, BorderColor::all(edge))).with_children(|cell| match (thing.creature, thing.item) {
+                        (Some(creature), _) => {
+                            cell.spawn(Portrait { creature, known: found, large: false }.framed());
+                        }
+                        (None, Some(item)) => {
+                            cell.spawn(item_picture(icon_of(Some(item)), 16.0 * PX, found));
+                        }
+                        (None, None) => {
+                            let words = if found { thing.title.clone() } else { locale.get("journal.blank").to_owned() };
+                            cell.spawn((text(font, words, BODY, if found { ink::TEXT } else { ink::MUTED.with_alpha(0.6) }), TightLine));
                         }
                     });
                 }
             });
         });
     }
-    // The picked entry: its name and stage once found, else its hint.
+    // The picked entry: its picture, its name and how well it is known once found, else a hint.
     if let Ok(detail) = detail.single() {
         commands.entity(detail).despawn_children().with_children(|detail| {
             let Some(thing) = view.picked.as_deref().and_then(|name| things.iter().find(|t| t.name == name)) else {
-                detail.spawn((Localized("journal.pick"), text(font, "", BODY, MUTED)));
+                detail.spawn((Localized("journal.pick"), text(font, "", BODY, ink::MUTED)));
                 return;
             };
-            match player.journal.get(page, &thing.name) {
-                Some(entry) => {
-                    let stage = match entry.stage {
-                        Stage::Seen => "journal.stage.seen",
-                        Stage::Studied => "journal.stage.studied",
-                        Stage::Mastered => "journal.stage.mastered",
-                    };
-                    detail.spawn(shadowed(font, thing.title.clone(), BODY, GOLD));
-                    let words = if entry.count == 0 {
-                        locale.get(stage).to_owned()
-                    } else {
-                        format!("{}{}{}", locale.get(stage), locale.get("language.dot"), locale.format("journal.count", &[("count", &entry.count)]))
-                    };
-                    detail.spawn(text(font, words, BODY, SOFT));
-                    if entry.stage >= Stage::Studied
-                        && let Some(home) = &thing.studied
-                    {
-                        detail.spawn(text(font, locale.format("journal.hint.lives_in", &[("biome", home)]), BODY, TEXT));
-                    }
+            let entry = player.journal.get(page, &thing.name);
+            let frame = Node { justify_content: JustifyContent::Center, align_items: AlignItems::Center, padding: UiRect::vertical(Val::Px(space::HAIR)), min_height: Val::Px(40.0 * PX), ..default() };
+            // A wash of light behind it, as if the page were painted there.
+            let wash = RadialGradient::new(UiPosition::CENTER, RadialGradientShape::ClosestSide, vec![ColorStop::percent(Color::srgba(1.0, 0.97, 0.88, 0.75), 0.0), ColorStop::percent(Color::srgba(1.0, 0.97, 0.88, 0.0), 100.0)]);
+            detail.spawn((frame, BackgroundGradient::from(wash))).with_children(|frame| match (thing.creature, thing.item) {
+                (Some(creature), _) => {
+                    frame.spawn(Portrait { creature, known: entry.is_some(), large: true }.framed());
                 }
-                None => {
-                    detail.spawn(shadowed(font, locale.get("journal.unknown").to_owned(), BODY, MUTED));
-                    detail.spawn(text(font, thing.hint.clone(), BODY, SOFT));
+                (None, Some(item)) => {
+                    frame.spawn(item_picture(icon_of(Some(item)), 32.0 * PX, entry.is_some()));
                 }
+                (None, None) => {
+                    frame.spawn(text(font, if entry.is_some() { "◆" } else { "?" }, LARGE, ink::MUTED));
+                }
+            });
+            let Some(entry) = entry else {
+                detail.spawn(text(font, locale.get("journal.unknown").to_owned(), LARGE, ink::MUTED));
+                detail.spawn(text(font, thing.hint.clone(), BODY, ink::SOFT));
+                return;
+            };
+            detail.spawn(text(font, thing.title.clone(), LARGE, ink::HEAD));
+            // The three steps of knowing it, those taken ticked.
+            for (stage, words) in [(Stage::Seen, "journal.stage.seen"), (Stage::Studied, "journal.stage.studied"), (Stage::Mastered, "journal.stage.mastered")] {
+                let reached = entry.stage >= stage;
+                detail.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::INNER), ..default() }).with_children(|step| {
+                    let tick = if reached { Piece::CheckOn } else { Piece::Check };
+                    step.spawn((Node { width: Val::Px(9.0 * PX), height: Val::Px(9.0 * PX), flex_shrink: 0.0, ..default() }, tick.image()));
+                    step.spawn((Localized(words), text(font, "", BODY, if reached { ink::TEXT } else { ink::MUTED })));
+                });
+            }
+            if entry.count > 0 {
+                detail.spawn(text(font, locale.format("journal.count", &[("count", &entry.count)]), BODY, ink::SOFT));
+            }
+            if entry.stage >= Stage::Studied
+                && let Some(home) = &thing.studied
+            {
+                detail.spawn(text(font, locale.format("journal.hint.lives_in", &[("biome", home)]), BODY, ink::TEXT));
             }
         });
     }

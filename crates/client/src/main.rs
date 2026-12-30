@@ -55,6 +55,7 @@ mod mix;
 mod music;
 mod net;
 mod player;
+mod portraits;
 mod priority;
 mod render;
 mod screenshot;
@@ -509,7 +510,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.add_plugins((creatures::CreaturesPlugin, creature_sounds::CreatureSoundsPlugin, butterflies::ButterfliesPlugin));
     app.add_plugins((emitters::EmittersPlugin, fx::FxPlugin));
     app.add_plugins(held::HeldPlugin);
-    app.add_plugins(figures::FiguresPlugin);
+    app.add_plugins((figures::FiguresPlugin, portraits::PortraitsPlugin));
     app.add_plugins(fight_fx::FightFxPlugin);
     // GPU time per render pass (timestamp queries, Vulkan and DX12), which captures print
     // beside their frame statistics.
@@ -921,7 +922,10 @@ fn setup(
                 Rgba { width: cube.width, height: cube.height, pixels: cube.pixels }
             }
         });
-        icons.push(images.add(ui_image(&icon)));
+        // Kept on this side too: the player's figure is dressed and armed from them (`doll`).
+        let mut icon = ui_image(&icon);
+        icon.asset_usage = bevy::asset::RenderAssetUsages::all();
+        icons.push(images.add(icon));
     }
     let crosshair = images.add(ui_image(&source.sprite("crosshair", (15, 15, [255, 255, 255, 0]))));
     // Each skill's icon, `ui/skill/<name>` in the packs, or the unknown skill's.

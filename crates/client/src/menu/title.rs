@@ -1,14 +1,18 @@
-//! The title screen: the name of the game over the menu backdrop, and the way into
-//! everything else.
+//! The title screen: the game's name cut out of its own ground, over a living view of a
+//! world, and the way into everything else down its left. The last world played is one
+//! click (or Enter) away.
 
 use bevy::prelude::*;
+use voxmar_server::ServerConfig;
+use voxmar_server::save::{list_worlds, unix_time};
 
-use crate::ui::skin::{PX, font_size};
-use crate::ui::widgets::{
-    ACCENT, BODY, ButtonStyle, ERROR, GOLD, MUTED, Pressed, UiFont, button_row, panel, shadowed, spawn_button, text,
-};
-use crate::ui::widgets::space;
+use super::worlds::{ago, worlds_dir};
 use super::{Notice, Screen};
+use crate::lang::{Locale, Localized, TightLine};
+use crate::session::{self, Launch};
+use crate::ui::motion::Arrive;
+use crate::ui::skin::{PX, Piece};
+use crate::ui::widgets::{BODY, ButtonStyle, ERROR, MUTED, Pressed, SOFT, TEXT, UiFont, button_row, shadowed, space, spawn_button, text};
 
 pub struct TitlePlugin;
 
@@ -18,20 +22,33 @@ impl Plugin for TitlePlugin {
     }
 }
 
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone, Copy, PartialEq)]
 enum Action {
+    /// Into the world played last.
+    Continue,
     Singleplayer,
     Multiplayer,
     Settings,
     Quit,
 }
 
-fn spawn(mut commands: Commands, font: Res<UiFont>, mut notice: ResMut<Notice>) {
+/// The world played last, which Continue opens.
+#[derive(Resource)]
+struct LastWorld(std::path::PathBuf);
+
+/// The menu's width, and how far in from the window's left edge it and the logo stand.
+const WIDTH: f32 = 172.0 * PX;
+const IN: f32 = 44.0 * PX;
+/// Seconds between one button's coming in and the next's.
+const STAGGER: f32 = 0.045;
+
+fn spawn(mut commands: Commands, font: Res<UiFont>, locale: Res<Locale>, mut notice: ResMut<Notice>) {
     let font = &font.0;
-    // Darken towards the bottom, behind the buttons, leaving the sky clear.
-    let shade = LinearGradient::to_bottom(vec![
-        ColorStop::new(Color::NONE, Val::Percent(25.0)),
-        ColorStop::new(Color::srgba(0.0, 0.0, 0.0, 0.45), Val::Percent(100.0)),
+    // Dark behind the menu at the left, fading out over the view, and a little along the foot.
+    let night = Color::srgb(0.02, 0.03, 0.07);
+    let shade = BackgroundGradient(vec![
+        LinearGradient::to_right(vec![ColorStop::percent(night.with_alpha(0.72), 0.0), ColorStop::percent(night.with_alpha(0.40), 26.0), ColorStop::percent(night.with_alpha(0.0), 58.0)]).into(),
+        LinearGradient::to_bottom(vec![ColorStop::percent(night.with_alpha(0.0), 72.0), ColorStop::percent(night.with_alpha(0.45), 100.0)]).into(),
     ]);
     let root = Node {
         position_type: PositionType::Absolute,
@@ -39,48 +56,87 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, mut notice: ResMut<Notice>) 
         height: Val::Percent(100.0),
         flex_direction: FlexDirection::Column,
         justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
+        align_items: AlignItems::FlexStart,
+        padding: UiRect::left(Val::Px(IN)),
         ..default()
     };
-    commands.spawn((DespawnOnExit(Screen::Title), root, BackgroundGradient::from(shade))).with_children(|root| {
-        // The name in big gold pixels, between teal diamonds.
-        let title = Node { align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), margin: UiRect::bottom(Val::Px(space::OUTER + space::GAP)), ..default() };
-        root.spawn(title).with_children(|title| {
-            title.spawn(shadowed(font, "◆", font_size(4), ACCENT));
-            title.spawn(shadowed(font, "VOXMAR", font_size(10), GOLD));
-            title.spawn(shadowed(font, "◆", font_size(4), ACCENT));
-        });
+    let last = worlds_dir().and_then(|dir| list_worlds(&dir).into_iter().next());
+    commands.spawn((DespawnOnExit(Screen::Title), root, shade)).with_children(|root| {
+        let logo = Piece::Logo.size();
+        // The letters' outline starts a little in from the art's edge: their face lines up
+        // with the buttons.
+        let node = Node { width: Val::Px(logo.x), height: Val::Px(logo.y), margin: UiRect::new(Val::Px(-3.0 * PX), Val::ZERO, Val::ZERO, Val::Px(space::OUTER + space::SECTION)), ..default() };
+        root.spawn((node, Piece::Logo.image(), Arrive::slide(Vec2::new(0.0, -26.0))));
 
-        let mut card = panel(200.0 * PX);
-        card.0.row_gap = Val::Px(space::INNER);
-        root.spawn(card).with_children(|card| {
-            card.spawn(button_row(0.0)).with_children(|row| {
-                spawn_button(row, font, "menu.singleplayer", ButtonStyle::Primary, Action::Singleplayer);
-            });
-            card.spawn(button_row(0.0)).with_children(|row| {
-                spawn_button(row, font, "menu.multiplayer", ButtonStyle::Secondary, Action::Multiplayer);
-            });
-            card.spawn(button_row(0.0)).with_children(|row| {
-                spawn_button(row, font, "menu.settings", ButtonStyle::Secondary, Action::Settings);
-                spawn_button(row, font, "menu.quit", ButtonStyle::Secondary, Action::Quit);
-            });
+        root.spawn(Node { width: Val::Px(WIDTH), flex_direction: FlexDirection::Column, row_gap: Val::Px(space::INNER), ..default() }).with_children(|menu| {
+            let mut turn = 0.0;
+            let mut come = || {
+                turn += 1.0;
+                Arrive::slide(Vec2::new(-40.0, 0.0)).after(turn * STAGGER)
+            };
+            if let Some((_, meta)) = &last {
+                // The last world, by its name and when it was played.
+                menu.spawn((button_row(0.0), come())).with_children(|row| {
+                    let button = spawn_button(row, font, "", ButtonStyle::Primary, Action::Continue);
+                    let node = Node { height: Val::Px(32.0 * PX), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::Center, row_gap: Val::Px(space::HAIR), flex_grow: 1.0, ..default() };
+                    row.commands().entity(button).insert(node).despawn_children().with_children(|words| {
+                        words.spawn((Localized("menu.continue"), shadowed(font, "", BODY, TEXT), TightLine));
+                        let world = format!("{}{}{}", meta.name, locale.get("language.dot"), ago(&locale, meta.last_played, unix_time()));
+                        words.spawn(Node::default()).with_child((shadowed(font, world, BODY, SOFT), TightLine));
+                    });
+                });
+            }
+            let first = if last.is_some() { ButtonStyle::Secondary } else { ButtonStyle::Primary };
+            for (key, style, action) in [
+                ("menu.singleplayer", first, Action::Singleplayer),
+                ("menu.multiplayer", ButtonStyle::Secondary, Action::Multiplayer),
+                ("menu.settings", ButtonStyle::Secondary, Action::Settings),
+                ("menu.quit", ButtonStyle::Secondary, Action::Quit),
+            ] {
+                menu.spawn((button_row(0.0), come())).with_children(|row| {
+                    spawn_button(row, font, key, style, action);
+                });
+            }
             if let Some(message) = notice.0.take() {
-                let node = Node { max_width: Val::Px(170.0 * PX), margin: UiRect::top(Val::Px(4.0)), ..default() };
-                card.spawn((node, text(font, message, BODY, ERROR)));
+                menu.spawn(text(font, message, BODY, ERROR));
             }
         });
 
-        let corner = Node { position_type: PositionType::Absolute, left: Val::Px(space::GAP), bottom: Val::Px(space::GAP), ..default() };
+        let corner = Node { position_type: PositionType::Absolute, left: Val::Px(IN), bottom: Val::Px(space::SECTION), ..default() };
         root.spawn((corner, shadowed(font, concat!("voxmar ", env!("CARGO_PKG_VERSION")), BODY, MUTED)));
     });
+    match last {
+        Some((save, _)) => commands.insert_resource(LastWorld(save.dir().to_owned())),
+        None => commands.remove_resource::<LastWorld>(),
+    }
 }
 
-fn click(buttons: Query<(&Action, &Interaction), Pressed>, mut next: ResMut<NextState<Screen>>, mut exit: MessageWriter<AppExit>) {
-    for (action, interaction) in &buttons {
-        if *interaction != Interaction::Pressed {
-            continue;
-        }
+#[allow(clippy::too_many_arguments)]
+fn click(
+    mut commands: Commands,
+    buttons: Query<(&Action, &Interaction), Pressed>,
+    keys: Res<ButtonInput<KeyCode>>,
+    last: Option<Res<LastWorld>>,
+    launch: Res<Launch>,
+    mut notice: ResMut<Notice>,
+    mut next: ResMut<NextState<Screen>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let pressed = buttons.iter().filter(|(_, interaction)| **interaction == Interaction::Pressed).map(|(action, _)| *action);
+    let entered = keys.just_pressed(KeyCode::Enter).then_some(if last.is_some() { Action::Continue } else { Action::Singleplayer });
+    for action in pressed.chain(entered) {
         match action {
+            Action::Continue => {
+                let Some(last) = &last else { continue };
+                match launch.singleplayer(ServerConfig { world: Some(last.0.clone()), ..ServerConfig::default() }) {
+                    Ok(net) => session::play(&mut commands, &mut next, net),
+                    // The worlds' screen says why, beside the others to try.
+                    Err(error) => {
+                        notice.0 = Some(error);
+                        next.set(Screen::Worlds);
+                    }
+                }
+            }
             Action::Singleplayer => next.set(Screen::Worlds),
             Action::Multiplayer => next.set(Screen::Join),
             Action::Settings => next.set(Screen::Settings),

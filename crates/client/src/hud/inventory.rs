@@ -35,11 +35,13 @@ use crate::menu::Screen;
 use crate::net::Net;
 use crate::player::{LocalPlayer, UiState};
 use crate::settings::Settings;
-use crate::ui::skin::{PX, Piece};
+use crate::ui::skin::{PLAIN_RIM, PX, Piece};
 use crate::ui::sound::{Silent, UiSound};
 use crate::session::Launch;
-use crate::ui::widgets::{BODY, ERROR, GOLD, LARGE, MUTED, SCRIM, SOFT, TEXT, UiFont, panel, screen, shadowed, spawn_heading, text};
-use crate::ui::widgets::space;
+use crate::ui::motion::Arrive;
+use crate::ui::presence::{Presence, StandsStill, Wanted};
+pub use crate::ui::widgets::rarity_color;
+use crate::ui::widgets::{BODY, ButtonStyle, ERROR, GOLD, MUTED, SCRIM, SOFT, TEXT, UiFont, key_cap, panel, screen, shadowed, space, spawn_heading, spawn_rule, spawn_section, text};
 use crate::world::ClientWorld;
 
 pub struct InventoryPlugin;
@@ -52,7 +54,7 @@ impl Plugin for InventoryPlugin {
             .add_systems(PostStartup, spawn)
             .add_systems(
                 Update,
-                ((toggle, fit_grid, fit_store, click, find_near, craft, number_keys, put_away, preview).chain().in_set(InventorySystems).after(crate::ui::prune::PruneWakeSystems), (follow_pointer, tooltip, tap, hover_item, show_worn_glyphs).after(InventorySystems))
+                (toggle.in_set(super::screens::ScreenSystems).after(super::screens::switch), (fit_grid, fit_store, click, sort_pack, find_near, craft, number_keys, put_away, preview).chain().in_set(InventorySystems).after(crate::ui::presence::PresenceSystems), (follow_pointer, tooltip, tap, hover_item, show_worn_glyphs, show_help, show_vitals).after(InventorySystems))
                     .run_if(in_state(Screen::InGame)),
             )
             .add_systems(OnExit(Screen::InGame), |mut gesture: ResMut<Gesture>, mut tips: Query<&mut Visibility, With<Tooltip>>| {
@@ -260,7 +262,10 @@ struct PointerStack;
 #[derive(Component)]
 struct Tooltip;
 /// How wide the tooltip grows.
-const TIP_WIDTH: f32 = 180.0 * PX;
+const TIP_WIDTH: f32 = 198.0 * PX;
+
+/// Better than what is in use.
+const GOOD: Color = Color::srgb(0.52, 0.86, 0.46);
 
 /// One tooltip line's box: as wide as the tooltip's inside at most, so a line that wraps is
 /// measured, and the tooltip's backing grows, by every line it wraps to.
@@ -280,136 +285,188 @@ struct OutputIcon;
 struct CraftName;
 #[derive(Component)]
 struct CraftHint;
-/// Room for those words, wrapped.
-const CRAFT_WORDS: f32 = 120.0 * PX;
 #[derive(Component)]
 struct OutputCount;
+/// Room for those words beside the crafting grid.
+const CRAFT_WORDS: f32 = 64.0 * PX;
+/// The crafting square's room: three slots a side, so the window stands as tall at a
+/// crafting table as away from one.
+const SQUARE: f32 = 3.0 * SLOT + 2.0 * PX;
+/// The figure's pane: the player, and what they wear down both its sides.
+const PANE: f32 = 122.0 * PX;
+/// The slots down the pane's left, then its right, by `combat::Slot`'s order.
+const WORN_SIDES: [&[usize]; 2] = [&[0, 1, 2, 4], &[3, 5, 6]];
+/// The whole window, across.
+pub(super) const CARD: f32 = PANE + space::SECTION + 9.0 * SLOT + 8.0 * PX + 2.0 * space::OUTER;
+
+/// A number under the figure: what it counts.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum Vital {
+    Health,
+    Armour,
+    Combat,
+}
+#[derive(Component)]
+struct SortButton;
+/// The key that shows the mouse and key moves while the pointer is on it, and those moves.
+#[derive(Component)]
+struct HelpKey;
+#[derive(Component)]
+struct HelpCard;
+
+/// An item slot that takes clicks and shows what is in it.
+fn spawn_slot(parent: &mut ChildSpawnerCommands, font: &Handle<Font>, slot: usize) {
+    let node = Node { width: Val::Px(SLOT), height: Val::Px(SLOT), flex_shrink: 0.0, ..default() };
+    parent.spawn((Button, Silent, InventorySlot(slot), RelativeCursorPosition::default(), node, Piece::Slot.image())).with_children(|cell| {
+        // A worn slot shows faintly what it takes, under the piece worn in it.
+        if let Some(glyph) = worn_glyph(slot) {
+            let inset = (SLOT - 16.0 * PX) / 2.0;
+            let at = Node { position_type: PositionType::Absolute, left: Val::Px(inset), top: Val::Px(inset), width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), ..default() };
+            cell.spawn((at, glyph.image(), WornGlyph(slot)));
+        }
+        slot_contents(cell, font, slot)
+    });
+}
+
+/// A grid of slots as wide as the hotbar.
+fn slot_grid() -> Node {
+    Node {
+        display: Display::Grid,
+        grid_template_columns: RepeatedGridTrack::px(HOTBAR_SLOTS as u16, SLOT),
+        row_gap: Val::Px(PX),
+        column_gap: Val::Px(PX),
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
 
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
-    let columns = HOTBAR_SLOTS as f32;
-    let grid_width = columns * SLOT + (columns - 1.0) * PX;
-    commands.spawn((InventoryScreen, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Inventory), screen(SCRIM), Visibility::Hidden, GlobalZIndex(1))).with_children(|root| {
-        // Room for the worn wells, two across, beside the crafting square.
-        let worn_width = 2.0 * SLOT + PX + space::SECTION;
-        let mut card = panel(grid_width + 76.0 * PX + worn_width);
-        card.0.align_items = AlignItems::Center;
-        root.spawn((card, InventoryCard, RelativeCursorPosition::default())).with_children(|card| {
-            card.spawn(Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, ..default() })
-                .with_children(|heading| spawn_heading(heading, font, "screen.inventory"));
-            let grid = |top: f32| Node {
-                display: Display::Grid,
-                grid_template_columns: RepeatedGridTrack::px(HOTBAR_SLOTS as u16, SLOT),
-                row_gap: Val::Px(PX),
-                column_gap: Val::Px(PX),
-                margin: UiRect::top(Val::Px(top)),
-                ..default()
-            };
-            let spawn_placed = |grid: &mut ChildSpawnerCommands, slot: usize, grid_row: GridPlacement, grid_column: GridPlacement| {
-                let node = Node { width: Val::Px(SLOT), height: Val::Px(SLOT), grid_row, grid_column, ..default() };
-                grid.spawn((Button, Silent, InventorySlot(slot), RelativeCursorPosition::default(), node, Piece::Well.image())).with_children(|cell| {
-                    // A worn well shows faintly what it takes, under the piece worn in it.
-                    if let Some(glyph) = worn_glyph(slot) {
-                        let inset = (SLOT - 16.0 * PX) / 2.0;
-                        let at = Node { position_type: PositionType::Absolute, left: Val::Px(inset), top: Val::Px(inset), width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), ..default() };
-                        cell.spawn((at, glyph.image(), WornGlyph(slot)));
-                    }
-                    slot_contents(cell, font, slot)
-                });
-            };
-            let spawn_slot = |grid: &mut ChildSpawnerCommands, slot: usize| spawn_placed(grid, slot, GridPlacement::auto(), GridPlacement::auto());
-            // An open store's slots and its name, in place of the crafting grid (`fit_store`).
-            let store = Node {
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                row_gap: Val::Px(space::HAIR),
-                margin: UiRect::bottom(Val::Px(space::GAP)),
-                display: Display::None,
-                ..default()
-            };
-            card.spawn((store, StoreSection)).with_children(|section| {
-                section.spawn((shadowed(font, "", BODY, TEXT), StoreName));
-                section.spawn(grid(0.0)).with_children(|grid| (STORE..STORE + STORE_SLOTS).for_each(|slot| spawn_slot(grid, slot)));
-            });
-            // The crafting grid and what it makes, above the pack.
-            let crafting = Node { align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), margin: UiRect::bottom(Val::Px(space::GAP)), ..default() };
-            card.spawn(crafting).with_children(|row| {
-                // What is worn: head and body, legs and hands, feet and shield in pairs, and a
-                // charm beside them at the middle row, so the wells stand no taller than a
-                // crafting table's grid and the screen keeps its height.
-                let worn = Node {
-                    display: Display::Grid,
-                    grid_template_columns: RepeatedGridTrack::px(3, SLOT),
-                    row_gap: Val::Px(PX),
-                    column_gap: Val::Px(PX),
-                    margin: UiRect::right(Val::Px(space::SECTION)),
-                    ..default()
-                };
-                row.spawn(worn).with_children(|grid| {
-                    for slot in WORN..=LAST {
-                        let at = slot - WORN;
-                        let (row, column) = if slot == LAST { (2, 3) } else { (at as i16 / 2 + 1, at as i16 % 2 + 1) };
-                        spawn_placed(grid, slot, GridPlacement::start(row), GridPlacement::start(column));
-                    }
-                });
-                // The grid, its arrow, what it makes and its words: an open store's slots
-                // take their place (`fit_store`), while what is worn stays.
-                let craft = Node { align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), ..default() };
-                row.spawn((craft, CraftRow)).with_children(|craft| {
-                    let square = Node {
-                        display: Display::Grid,
-                        grid_template_columns: RepeatedGridTrack::px(2, SLOT),
-                        row_gap: Val::Px(PX),
-                        column_gap: Val::Px(PX),
-                        ..default()
-                    };
-                    // Two by two, or three by three at a crafting table (`fit_grid`).
-                    craft.spawn((square, CraftSquare)).with_children(|grid| {
-                        for cell in 0..GRID {
-                            let node = Node { width: Val::Px(SLOT), height: Val::Px(SLOT), ..default() };
-                            grid.spawn((Button, Silent, InventorySlot(CRAFT + cell), CraftCell(cell), RelativeCursorPosition::default(), node, Piece::Well.image()))
-                                .with_children(|slot| slot_contents(slot, font, CRAFT + cell));
-                        }
+    commands.spawn((InventoryScreen, Presence::new(Wanted::Inventory), screen(SCRIM), GlobalZIndex(1))).with_children(|root| {
+        // The window, and beside it, as tall, what can be made (`makeable`, `creative`).
+        root.spawn(Node { column_gap: Val::Px(space::SECTION), ..default() }).with_children(|both| {
+        let mut card = panel(CARD);
+        card.0.flex_shrink = 0.0;
+        // As tall as what it holds, though the catalogue beside it is taller.
+        card.0.align_self = AlignSelf::FlexStart;
+        both.spawn((card, InventoryCard, RelativeCursorPosition::default())).with_children(|card| {
+            spawn_heading(card, font, "screen.inventory");
+            card.spawn(Node { column_gap: Val::Px(space::SECTION), ..default() }).with_children(|columns| {
+                spawn_pane(columns, font);
+                let right = Node { width: Val::Px(9.0 * SLOT + 8.0 * PX), flex_shrink: 0.0, flex_direction: FlexDirection::Column, row_gap: Val::Px(space::GAP), ..default() };
+                columns.spawn(right).with_children(|right| {
+                    // An open store's slots and its name, in place of the crafting grid (`fit_store`).
+                    let store = Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::INNER), display: Display::None, ..default() };
+                    right.spawn((store, StoreSection)).with_children(|section| {
+                        section.spawn((shadowed(font, "", BODY, GOLD), StoreName));
+                        section.spawn(slot_grid()).with_children(|grid| (STORE..STORE + STORE_SLOTS).for_each(|slot| spawn_slot(grid, font, slot)));
                     });
-                    craft.spawn(shadowed(font, "→", LARGE, GOLD));
-                    let node = Node { width: Val::Px(SLOT + 4.0 * PX), height: Val::Px(SLOT + 4.0 * PX), ..default() };
-                    craft.spawn((Button, Silent, OutputSlot, RelativeCursorPosition::default(), node, Piece::Frame.image())).with_children(|cell| {
-                        let inset = (SLOT + 4.0 * PX - 16.0 * PX) / 2.0;
-                        let icon = Node { position_type: PositionType::Absolute, left: Val::Px(inset), top: Val::Px(inset), width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), ..default() };
-                        cell.spawn((icon, ImageNode::default(), Visibility::Hidden, OutputIcon));
-                        let corner = Node { position_type: PositionType::Absolute, right: Val::Px(super::COUNT_INSET + 2.0 * PX), bottom: Val::Px(super::COUNT_INSET + 2.0 * PX), ..default() };
-                        super::spawn_count(cell, font, corner, OutputCount);
+                    spawn_craft(right, font);
+                    let head = Node { align_items: AlignItems::Center, column_gap: Val::Px(space::HAIR), height: Val::Px(14.0 * PX), flex_shrink: 0.0, ..default() };
+                    right.spawn(head).with_children(|head| {
+                        head.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, ..default() }).with_children(|line| spawn_section(line, font, "inventory.pack"));
+                        let small = Node { height: Val::Px(14.0 * PX), padding: UiRect::horizontal(Val::Px(space::INNER)), align_items: AlignItems::Center, ..default() };
+                        head.spawn((Button, ButtonStyle::Secondary, small.clone(), Piece::Button.image(), SortButton)).with_child((Localized("inventory.sort"), shadowed(font, "", BODY, TEXT), TightLine));
+                        let key = Node { justify_content: JustifyContent::Center, min_width: Val::Px(14.0 * PX), ..small };
+                        head.spawn((Button, Silent, key, Piece::KeyCap.image(), HelpKey)).with_children(|key| {
+                            key.spawn((shadowed(font, "?", BODY, SOFT), TightLine));
+                            spawn_help(key, font);
+                        });
                     });
-                    // What the grid makes and how to take it, or how to find a recipe.
-                    let words = Node { width: Val::Px(CRAFT_WORDS), flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), ..default() };
-                    craft.spawn(words).with_children(|words| {
-                        words.spawn((shadowed(font, "", BODY, TEXT), CraftName));
-                        words.spawn((text(font, "", BODY, MUTED), CraftHint));
-                    });
+                    right.spawn(slot_grid()).with_children(|grid| (HOTBAR_SLOTS..SLOTS).for_each(|slot| spawn_slot(grid, font, slot)));
+                    right.spawn(slot_grid()).with_children(|grid| (0..HOTBAR_SLOTS).for_each(|slot| spawn_slot(grid, font, slot)));
                 });
             });
-            card.spawn(grid(0.0)).with_children(|grid| (HOTBAR_SLOTS..SLOTS).for_each(|slot| spawn_slot(grid, slot)));
-            card.spawn(grid(5.0 * PX)).with_children(|grid| (0..HOTBAR_SLOTS).for_each(|slot| spawn_slot(grid, slot)));
-            // What the pack can make, ready first.
-            super::makeable::spawn(card, font, HOTBAR_SLOTS);
-            spawn_legend(card, font);
+        });
+        super::creative::spawn(both, font);
         });
         super::screens::mark_screen(root, super::screens::GameScreen::Inventory);
         // The held stack belongs to the inventory; the tooltip also serves recipe and
         // quest icons, so it must live outside this screen's visibility hierarchy.
         let pointer = Node { position_type: PositionType::Absolute, width: Val::Px(SLOT), height: Val::Px(SLOT), ..default() };
-        root.spawn((PointerStack, pointer, GlobalZIndex(3))).with_children(|cell| slot_contents(cell, font, CURSOR));
+        root.spawn((PointerStack, StandsStill, pointer, GlobalZIndex(3))).with_children(|cell| slot_contents(cell, font, CURSOR));
     });
     let tip = Node {
         position_type: PositionType::Absolute,
         flex_direction: FlexDirection::Column,
         row_gap: Val::Px(PX),
         max_width: Val::Px(TIP_WIDTH),
-        padding: UiRect::axes(Val::Px(space::GAP), Val::Px(space::INNER)),
+        padding: UiRect::axes(Val::Px(space::GAP), Val::Px(space::INNER + PX)),
         ..default()
     };
     commands.spawn((Tooltip, TooltipLines, tip, Piece::Tooltip.image(), Visibility::Hidden, GlobalZIndex(10)));
 }
+
+/// The player, dressed as they are, in an alcove between what they wear, over their health,
+/// armour and combat level.
+fn spawn_pane(columns: &mut ChildSpawnerCommands, font: &Handle<Font>) {
+    let pane = Node { width: Val::Px(PANE), flex_direction: FlexDirection::Column, padding: UiRect::all(Val::Px(space::HAIR + PX)), row_gap: Val::Px(space::HAIR), flex_shrink: 0.0, ..default() };
+    columns.spawn((pane, Piece::Tray.image())).with_children(|pane| {
+        let alcove = Node { flex_grow: 1.0, justify_content: JustifyContent::SpaceBetween, padding: UiRect::all(Val::Px(PX)), ..default() };
+        pane.spawn(alcove).with_children(|alcove| {
+            let whole = Node { position_type: PositionType::Absolute, left: Val::ZERO, right: Val::ZERO, top: Val::ZERO, bottom: Val::ZERO, justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() };
+            alcove.spawn(whole).with_children(|middle| {
+                super::doll::spawn(middle);
+            });
+            for side in WORN_SIDES {
+                alcove.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0 * PX), ..default() }).with_children(|column| {
+                    for &slot in side {
+                        spawn_slot(column, font, WORN + slot);
+                    }
+                });
+            }
+        });
+        let vitals = Node { height: Val::Px(14.0 * PX), justify_content: JustifyContent::SpaceEvenly, align_items: AlignItems::Center, flex_shrink: 0.0, ..default() };
+        pane.spawn((vitals, BackgroundColor(Color::srgba(0.0, 0.0, 0.02, 0.35)))).with_children(|vitals| {
+            for (vital, icon) in [(Vital::Health, Piece::Heart.image()), (Vital::Armour, Piece::StatArmour.image()), (Vital::Combat, Piece::StatCombat.image())] {
+                vitals.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::HAIR), ..default() }).with_children(|one| {
+                    one.spawn((Node { width: Val::Px(9.0 * PX), height: Val::Px(9.0 * PX), ..default() }, icon));
+                    one.spawn((shadowed(font, "", BODY, TEXT), TightLine, vital));
+                });
+            }
+        });
+    });
+}
+
+/// The crafting grid, what it makes and how to take it.
+fn spawn_craft(right: &mut ChildSpawnerCommands, font: &Handle<Font>) {
+    let craft = Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(space::INNER), ..default() };
+    right.spawn((craft, CraftRow)).with_children(|craft| {
+        spawn_section(craft, font, "inventory.crafting");
+        craft.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), ..default() }).with_children(|row| {
+            let room = Node { width: Val::Px(SQUARE), height: Val::Px(SQUARE), justify_content: JustifyContent::Center, align_items: AlignItems::Center, flex_shrink: 0.0, ..default() };
+            row.spawn(room).with_children(|room| {
+                let square = Node { display: Display::Grid, grid_template_columns: RepeatedGridTrack::px(2, SLOT), row_gap: Val::Px(PX), column_gap: Val::Px(PX), ..default() };
+                // Two by two, or three by three at a crafting table (`fit_grid`).
+                room.spawn((square, CraftSquare)).with_children(|grid| {
+                    for cell in 0..GRID {
+                        let node = Node { width: Val::Px(SLOT), height: Val::Px(SLOT), ..default() };
+                        grid.spawn((Button, Silent, InventorySlot(CRAFT + cell), CraftCell(cell), RelativeCursorPosition::default(), node, Piece::Slot.image()))
+                            .with_children(|slot| slot_contents(slot, font, CRAFT + cell));
+                    }
+                });
+            });
+            row.spawn((Node { width: Val::Px(12.0 * PX), height: Val::Px(9.0 * PX), flex_shrink: 0.0, ..default() }, Piece::Arrow.image()));
+            let node = Node { width: Val::Px(OUTPUT), height: Val::Px(OUTPUT), flex_shrink: 0.0, ..default() };
+            row.spawn((Button, Silent, OutputSlot, RelativeCursorPosition::default(), node, Piece::Frame.image())).with_children(|cell| {
+                let inset = (OUTPUT - 16.0 * PX) / 2.0;
+                let icon = Node { position_type: PositionType::Absolute, left: Val::Px(inset), top: Val::Px(inset), width: Val::Px(16.0 * PX), height: Val::Px(16.0 * PX), ..default() };
+                cell.spawn((icon, ImageNode::default(), Visibility::Hidden, OutputIcon));
+                let corner = Node { position_type: PositionType::Absolute, right: Val::Px(super::COUNT_INSET + 2.0 * PX), bottom: Val::Px(super::COUNT_INSET + 2.0 * PX), ..default() };
+                super::spawn_count(cell, font, corner, OutputCount);
+            });
+            // What the grid makes and how to take it, or how to find a recipe.
+            let words = Node { width: Val::Px(CRAFT_WORDS), flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), ..default() };
+            row.spawn(words).with_children(|words| {
+                words.spawn((shadowed(font, "", BODY, TEXT), CraftName));
+                words.spawn((text(font, "", BODY, MUTED), CraftHint));
+            });
+        });
+    });
+}
+
+/// The crafting result's side.
+const OUTPUT: f32 = 26.0 * PX;
 
 /// A gesture's effect on the inventory.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -511,7 +568,7 @@ fn craft(
         }
         Some((item, _)) => (locale.block(launch.content.blocks.def(item)), locale.get("inventory.craft.take").to_owned()),
         None if filled => (locale.get("inventory.craft.nothing").to_owned(), String::new()),
-        None => (locale.get("inventory.craft").to_owned(), String::new()),
+        None => (String::new(), locale.get("inventory.craft").to_owned()),
     };
     for (query, words) in [(name.single_mut().ok(), title), (hint.single_mut().ok(), how)] {
         if let Some(mut text) = query
@@ -642,7 +699,7 @@ fn show(node: &mut Node, display: Display) {
     }
 }
 
-/// Shows the screen while it is open (`screens` opens and closes it). Closing puts back
+/// What opening and closing the screen does (`screens` does both). Closing puts back
 /// what the pointer holds. A store the player asked open opens it, once the server says
 /// what it holds; one open on the server that the player did not ask for (the screen
 /// closed before the word came) is closed.
@@ -652,7 +709,6 @@ fn toggle(
     net: Res<Net>,
     actions: Res<Actions>,
     mut gesture: ResMut<Gesture>,
-    mut root: Query<&mut Visibility, (With<InventoryScreen>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>,
     mut was_open: Local<bool>,
 ) {
     if player.dead {
@@ -672,10 +728,6 @@ fn toggle(
         }
     }
     *was_open = ui.inventory_open;
-    if let Ok(mut visibility) = root.single_mut() {
-        // The recipe viewer takes the screen while it is open.
-        visibility.set_if_neq(if ui.inventory_open && !ui.recipes_open { Visibility::Inherited } else { Visibility::Hidden });
-    }
 }
 
 /// The slot under the pointer.
@@ -903,11 +955,11 @@ fn follow_pointer(
     let dragged = gesture.drag.as_ref().map_or(&[][..], |(_, slots)| slots.as_slice());
     for (slot, cursor, mut image) in &mut slots {
         let piece = if dragged.contains(&slot.0) {
-            Piece::WellFocus
+            Piece::SlotFocus
         } else if cursor.cursor_over() {
-            Piece::WellHover
+            Piece::SlotHover
         } else {
-            Piece::Well
+            Piece::Slot
         };
         if image.image != piece.handle() {
             image.image = piece.handle();
@@ -937,31 +989,57 @@ fn tap(
     }
 }
 
-/// The colour an item's name is written in, from its rarity.
-pub fn rarity_color(rarity: Rarity) -> Color {
-    match rarity {
-        Rarity::Common => TEXT,
-        Rarity::Uncommon => Color::srgb(1.0, 0.89, 0.48),
-        Rarity::Rare => Color::srgb(0.45, 0.94, 1.0),
-        Rarity::VeryRare => Color::srgb(0.82, 0.58, 1.0),
-        Rarity::Legendary => GOLD,
-    }
+/// How rare an item is, for one that is at all.
+fn rarity_line(locale: &Locale, def: &BlockDef) -> Option<(String, Color)> {
+    let rarity = match def.rarity {
+        Rarity::Common => return None,
+        Rarity::Uncommon => "rarity.uncommon",
+        Rarity::Rare => "rarity.rare",
+        Rarity::VeryRare => "rarity.very_rare",
+        Rarity::Legendary => "rarity.legendary",
+    };
+    Some((locale.get(rarity).to_owned(), rarity_color(def.rarity)))
 }
 
-/// The lines of an item's tooltip after its name: its rarity, what it is good for (from
-/// its tags), and the package it comes from.
+/// How a weapon or a piece of armour does against the one in use: the weapon in hand, or
+/// what is worn where it goes. Each way it differs, green for the better and red for the
+/// worse, under the other's name; nothing for one like it, or with nothing to compare.
+fn comparison(locale: &Locale, content: &voxmar_engine::content::Content, player: &LocalPlayer, item: voxmar_engine::block::BlockId) -> Vec<(String, Color)> {
+    let combat = &content.combat;
+    let level = |skill| content.skills.level(player.skills.xp(skill));
+    let mut changes: Vec<(&str, f32, bool)> = Vec::new();
+    let other = if let Some(weapon) = combat.weapon(item).filter(|w| w.skill.is_some()) {
+        let Some(held) = player.inventory.get(player.selected).map(|s| s.item).filter(|&held| held != item) else { return Vec::new() };
+        let Some(with) = combat.weapon(held).filter(|w| w.skill.is_some()) else { return Vec::new() };
+        let hit = |w: &voxmar_engine::combat::Weapon| w.skill.map_or(0.0, |skill| w.max_hit(level(skill)) as f32);
+        changes.push(("item.compare.hit", hit(weapon) - hit(with), true));
+        changes.push(("item.compare.speed", weapon.cooldown - with.cooldown, false));
+        held
+    } else {
+        let armour = |item| combat.piece(item).map(|p| p.armour).or_else(|| combat.shield(item).map(|s| s.armour)).map(|a| a as f32);
+        let (Some(slot), Some(mine)) = (voxmar_engine::inventory::worn_slot(item), armour(item)) else { return Vec::new() };
+        let Some(worn) = player.inventory.worn.get(slot).copied().flatten().map(|s| s.item).filter(|&worn| worn != item) else { return Vec::new() };
+        changes.push(("item.compare.armour", mine - armour(worn).unwrap_or(0.0), true));
+        worn
+    };
+    let lines: Vec<(String, Color)> = changes
+        .into_iter()
+        .filter(|(_, by, _)| by.abs() > 0.04)
+        .map(|(key, by, more_is_better)| {
+            let by_words = format!("{}{}", if by > 0.0 { "+" } else { "-" }, (by.abs() * 10.0).round() / 10.0);
+            (locale.format(key, &[("change", &by_words)]), if (by > 0.0) == more_is_better { GOOD } else { ERROR })
+        })
+        .collect();
+    if lines.is_empty() {
+        return lines;
+    }
+    std::iter::once((locale.format("item.compare", &[("item", &locale.block(content.blocks.def(other)))]), MUTED)).chain(lines).collect()
+}
+
+/// The lines of an item's tooltip after what it does: what it is good for (from its tags),
+/// and the package it comes from.
 fn details(locale: &Locale, def: &BlockDef, ids: bool) -> Vec<(String, Color)> {
     let mut lines = Vec::new();
-    let rarity = match def.rarity {
-        Rarity::Common => None,
-        Rarity::Uncommon => Some("rarity.uncommon"),
-        Rarity::Rare => Some("rarity.rare"),
-        Rarity::VeryRare => Some("rarity.very_rare"),
-        Rarity::Legendary => Some("rarity.legendary"),
-    };
-    if let Some(rarity) = rarity {
-        lines.push((locale.get(rarity).to_owned(), rarity_color(def.rarity)));
-    }
     let mut uses: Vec<String> = Vec::new();
     for tag in &def.tags {
         match tag.as_str() {
@@ -1236,8 +1314,7 @@ fn pouch_lines(locale: &Locale, registry: &voxmar_engine::block::BlockRegistry, 
     carried.into_iter().chain(empty).chain(fills).chain([(locale.get("pouch.hint").to_owned(), MUTED)]).collect()
 }
 
-/// The mouse and key moves the inventory takes, as key caps with what each does, two to a
-/// row under the slots.
+/// The mouse and key moves the inventory takes, as key caps with what each does.
 const LEGEND: [(&str, &str); 6] = [
     ("inventory.key.right_click", "inventory.hint.half"),
     ("inventory.key.drag", "inventory.hint.spread"),
@@ -1247,24 +1324,119 @@ const LEGEND: [(&str, &str); 6] = [
     ("inventory.key.throw", "inventory.hint.throw"),
 ];
 
-fn spawn_legend(card: &mut ChildSpawnerCommands, font: &Handle<Font>) {
-    let legend = Node {
+/// The moves on a card of their own, over the key they show from.
+fn spawn_help(key: &mut ChildSpawnerCommands, font: &Handle<Font>) {
+    let card = Node {
+        position_type: PositionType::Absolute,
+        right: Val::ZERO,
+        bottom: Val::Px(16.0 * PX),
         display: Display::Grid,
         grid_template_columns: RepeatedGridTrack::auto(2),
-        column_gap: Val::Px(space::SECTION),
+        column_gap: Val::Px(space::GAP),
         row_gap: Val::Px(space::HAIR),
-        margin: UiRect::top(Val::Px(space::SECTION)),
+        align_items: AlignItems::Center,
+        padding: UiRect::all(Val::Px(space::GAP)),
         ..default()
     };
-    card.spawn(legend).with_children(|legend| {
+    key.spawn((card, HelpCard, Piece::Tooltip.image(), Visibility::Hidden, GlobalZIndex(4))).with_children(|card| {
         for (key, hint) in LEGEND {
-            legend.spawn(Node { align_items: AlignItems::Center, column_gap: Val::Px(space::INNER), ..default() }).with_children(|entry| {
-                let cap = Node { padding: UiRect::all(Val::Px(space::INNER)), min_width: Val::Px(crate::ui::skin::CAP_MIN), justify_content: JustifyContent::Center, ..default() };
-                entry.spawn((cap, Piece::Button.image())).with_child((Localized(key), shadowed(font, "", BODY, SOFT), TightLine));
-                entry.spawn((Localized(hint), text(font, "", BODY, MUTED)));
-            });
+            card.spawn(key_cap()).with_child((Localized(key), shadowed(font, "", BODY, TEXT), TightLine, TextLayout::no_wrap()));
+            card.spawn((Localized(hint), text(font, "", BODY, SOFT), TextLayout::no_wrap()));
         }
     });
+}
+
+/// The moves show while the pointer is on their key.
+fn show_help(key: Query<&Interaction, (With<HelpKey>, Changed<Interaction>)>, mut card: Query<&mut Visibility, With<HelpCard>>) {
+    let (Ok(interaction), Ok(mut visibility)) = (key.single(), card.single_mut()) else { return };
+    visibility.set_if_neq(if *interaction == Interaction::None { Visibility::Hidden } else { Visibility::Inherited });
+}
+
+/// The numbers under the figure.
+fn show_vitals(player: Res<LocalPlayer>, launch: Res<Launch>, mut words: Query<(&Vital, &mut Text)>) {
+    let content = &launch.content;
+    for (vital, mut text) in &mut words {
+        let value = match vital {
+            Vital::Health => player.health.to_string(),
+            Vital::Armour => {
+                let level = |skill| content.skills.level(player.skills.xp(skill));
+                let held = player.inventory.get(player.selected).map(|stack| stack.item);
+                content.combat.armour_of(held, &player.inventory.worn, voxmar_engine::combat::Style::Slash, level).to_string()
+            }
+            Vital::Combat => content.skills.combat_level(&player.skills).to_string(),
+        };
+        if text.0 != value {
+            text.0 = value;
+        }
+    }
+}
+
+/// Sort, or a middle click on the pack: stacks of one thing together and the fullest first,
+/// things alike side by side, as moves the server checks like any other.
+fn sort_pack(
+    ui: Res<UiState>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    net: Res<Net>,
+    actions: Res<Actions>,
+    launch: Res<Launch>,
+    mut player: ResMut<LocalPlayer>,
+    button: Query<&Interaction, (With<SortButton>, Changed<Interaction>)>,
+    slots: Query<(&InventorySlot, &RelativeCursorPosition)>,
+    mut sounds: MessageWriter<UiSound>,
+) {
+    let over_pack = || hovered(&slots).is_some_and(|slot| (HOTBAR_SLOTS..SLOTS).contains(&slot));
+    let asked = button.iter().any(|i| *i == Interaction::Pressed) || (mouse.just_pressed(MouseButton::Middle) && over_pack());
+    if !ui.inventory_open || !asked || player.inventory.cursor.is_some() {
+        return;
+    }
+    let blocks = &launch.content.blocks;
+    let moves = sorting(&player.inventory, |item| {
+        let def = blocks.def(item);
+        // Tools and arms, then what is eaten, then the rest, blocks last.
+        let kind = if launch.content.tools.life(item) > 0 || launch.content.combat.weapon(item).is_some() { 0 } else if def.has_tag("edible") { 1 } else if !def.solid { 2 } else { 3 };
+        (kind, item.0)
+    });
+    if !moves.is_empty() {
+        sounds.write(UiSound::Item);
+    }
+    for action in moves {
+        send(&net, &actions, &mut player.inventory, action);
+    }
+}
+
+/// The moves that put the pack in order: part stacks of one thing merged, then every stack
+/// in its place by `rank`, the fullest first.
+fn sorting<K: Ord>(inventory: &Inventory, rank: impl Fn(voxmar_engine::block::BlockId) -> K) -> Vec<Move> {
+    let mut inventory = inventory.clone();
+    let mut moves = Vec::new();
+    let pack = HOTBAR_SLOTS..SLOTS;
+    let mut act = |inventory: &mut Inventory, from: usize, to: usize| {
+        let Some(stack) = inventory.get(from) else { return };
+        if inventory.move_items(from, to, stack.count) {
+            moves.push(Move::Items { from, to, count: stack.count });
+        }
+    };
+    for to in pack.clone() {
+        for from in to + 1..SLOTS {
+            if let (Some(a), Some(b)) = (inventory.get(to), inventory.get(from))
+                && a.item == b.item
+                && a.wear == b.wear
+                && a.count < voxmar_engine::inventory::max_stack(a.item)
+            {
+                act(&mut inventory, from, to);
+            }
+        }
+    }
+    for to in pack.clone() {
+        let best = (to..SLOTS).filter_map(|slot| inventory.get(slot).map(|s| ((rank(s.item), std::cmp::Reverse(s.count), slot), slot))).min().map(|(_, slot)| slot);
+        let Some(best) = best.filter(|&best| best != to) else { continue };
+        // A stack no better than the one here stays where it is.
+        if inventory.get(to).is_some_and(|here| inventory.get(best).is_some_and(|b| (rank(here.item), std::cmp::Reverse(here.count)) == (rank(b.item), std::cmp::Reverse(b.count)))) {
+            continue;
+        }
+        act(&mut inventory, best, to);
+    }
+    moves
 }
 
 /// Tells the recipe viewer which item the pointer is over: a slot's, or what the crafting
@@ -1306,7 +1478,7 @@ fn tooltip(
     gesture: Res<Gesture>,
     window: Query<&Window, With<PrimaryWindow>>,
     slots: Query<(&InventorySlot, &RelativeCursorPosition)>,
-    mut tip: Query<(Entity, &mut Node, &mut Visibility, &ComputedNode), With<Tooltip>>,
+    mut tip: Query<(Entity, &mut Node, &mut Visibility, &ComputedNode, &mut ImageNode), With<Tooltip>>,
     mut shown: Local<Option<(voxmar_engine::block::BlockId, bool, bool, u32, u16, usize)>>,
     launch: Res<Launch>,
     locale: Res<Locale>,
@@ -1324,7 +1496,7 @@ fn tooltip(
         ),
     ),
 ) {
-    let Ok((entity, mut node, mut visibility, computed)) = tip.single_mut() else { return };
+    let Ok((entity, mut node, mut visibility, computed, mut rim)) = tip.single_mut() else { return };
     // Where a tip would rather not go: over the words of the screen under it (its own
     // aside), on the view the interface is laid out on.
     let pinned = forced.as_ref().map(|f| f.0);
@@ -1358,6 +1530,7 @@ fn tooltip(
         };
         let key = voxmar_engine::combat::Slot::ALL[slot - WORN].key();
         let name = locale.get_or(&format!("item.slot.{key}"), key).to_owned();
+        rim.color = PLAIN_RIM;
         commands.entity(entity).despawn_children().with_children(|lines| {
             lines.spawn((shadowed(&font.0, name, BODY, TEXT), tip_line()));
             lines.spawn((text(&font.0, locale.get("item.slot.empty").to_owned(), BODY, MUTED), tip_line()));
@@ -1401,24 +1574,38 @@ fn tooltip(
             }
             // Where it comes from and what it goes into, before the rest.
             let book = viewer.book().map(|book| origins_and_uses(&locale, &launch.content, book, item)).unwrap_or_default();
-            let lines_after = seed_line(&locale, &launch.content, &player, item)
-                .into_iter()
-                .chain(tool_line(&locale, &launch.content, item))
-                .chain(opens_line(&locale, &launch.content, item))
-                .chain(wear_lines(&locale, &launch.content, item, wear))
-                .chain(weapon_lines(&locale, &launch.content, &player, item))
-                .chain(armour_lines(&locale, &launch.content, &player, item))
-                .chain(pouch_lines(&locale, &world.registry, &player, item))
-                .chain(reap_line(&locale, &launch.content, item))
-                .chain(book.into_iter().map(|line| (line, SOFT)))
-                .chain(details(&locale, def, settings.debug_overlay));
-            for (line, color) in lines_after {
-                lines.spawn((text(&font.0, line, BODY, color), tip_line()));
+            if let Some((words, color)) = rarity_line(&locale, def) {
+                lines.spawn((text(&font.0, words, BODY, color), tip_line()));
             }
-            // How to look it up.
+            let content = &launch.content;
+            // What it does, how that compares, then where it comes from and how to look it up.
+            let does: Vec<(String, Color)> = weapon_lines(&locale, content, &player, item)
+                .into_iter()
+                .chain(armour_lines(&locale, content, &player, item))
+                .chain(tool_line(&locale, content, item))
+                .chain(opens_line(&locale, content, item))
+                .chain(reap_line(&locale, content, item))
+                .chain(seed_line(&locale, content, &player, item))
+                .chain(wear_lines(&locale, content, item, wear))
+                .chain(pouch_lines(&locale, &world.registry, &player, item))
+                .collect();
+            let compared = if pointed.is_some_and(|slot| slot == player.selected || slot >= WORN) { Vec::new() } else { comparison(&locale, content, &player, item) };
             let keys = [("recipes", settings.recipes_key.name(&locale)), ("uses", settings.uses_key.name(&locale))];
-            lines.spawn((text(&font.0, locale.format("tooltip.lookup", &[(keys[0].0, &keys[0].1), (keys[1].0, &keys[1].1)]), BODY, MUTED), tip_line()));
+            let look_up = (locale.format("tooltip.lookup", &[(keys[0].0, &keys[0].1), (keys[1].0, &keys[1].1)]), MUTED);
+            let about = book.into_iter().map(|line| (line, SOFT)).chain(details(&locale, def, settings.debug_overlay)).chain([look_up]).collect();
+            for section in [does, compared, about] {
+                if section.is_empty() {
+                    continue;
+                }
+                spawn_rule(lines, space::HAIR);
+                for (line, color) in section {
+                    lines.spawn((text(&font.0, line, BODY, color), tip_line()));
+                }
+            }
         });
+        // Rimmed in its rarity's colour, and up with a small pop.
+        rim.color = if def.rarity == Rarity::Common { PLAIN_RIM } else { rarity_color(def.rarity) };
+        commands.entity(entity).insert(Arrive::pop());
     }
     visibility.set_if_neq(Visibility::Inherited);
     place_tip(&mut node, computed, window.single().ok(), scale.0, pinned, &places, &words, view);

@@ -7,6 +7,7 @@ use voxmar_server::ServerConfig;
 use voxmar_server::save::{GameMode, WorldMeta, WorldSave};
 
 use crate::lang::Locale;
+use crate::ui::motion::Arrive;
 use crate::ui::skin::PX;
 use crate::ui::widgets::{
     BODY, ButtonStyle, ERROR, MUTED, Pressed, SCRIM, Selected, TextField, UiFont, button_row, label, panel, spawn_heading,
@@ -47,7 +48,7 @@ struct ErrorText;
 fn spawn(mut commands: Commands, font: Res<UiFont>, locale: Res<Locale>) {
     let font = &font.0;
     commands.spawn((DespawnOnExit(Screen::CreateWorld), screen(SCRIM))).with_children(|root| {
-        root.spawn(panel(260.0 * PX)).with_children(|panel| {
+        root.spawn((panel(260.0 * PX), Arrive::rise())).with_children(|panel| {
             spawn_heading(panel, font, "create.title");
             panel.spawn(label(font, "create.name"));
             spawn_text_field(panel, font, locale.get("create.default_name"), "create.name", 32, 0, true, NameField);

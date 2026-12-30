@@ -17,14 +17,15 @@ use voxmar_engine::coords::ColumnPos;
 use voxmar_protocol::MAX_FLY_SPEED;
 
 use crate::keys::Key;
-use crate::lang::{Locale, Localized};
+use crate::lang::{Locale, Localized, TightLine};
 use crate::menu::Screen;
 use crate::music::MusicCategories;
 use crate::ui::skin::{InterfaceFont, PX, Piece};
 use crate::ui::sound::{Silent, UiSounds};
+use crate::ui::presence::{Presence, Wanted};
 use crate::ui::widgets::{
-    ACCENT, BODY, ButtonStyle, GOLD, LARGE, MUTED, Pressed, SCRIM, SOFT, Selected, TEXT, UiFont, button_row, panel, screen,
-    shadowed, spawn_button, spawn_rule, text,
+    ACCENT, BODY, ButtonStyle, GOLD, LARGE, MUTED, Pressed, SCRIM, SOFT, ScrollList, Selected, TEXT, UiFont, button_row, panel, screen,
+    shadowed, spawn_button, spawn_plate, spawn_rule, spawn_scroll_more, text,
 };
 use crate::ui::widgets::{HoverLight, space};
 use crate::net::Net;
@@ -65,7 +66,7 @@ impl Plugin for SettingsPlugin {
                     show_menu,
                 )
                     .chain()
-                    .after(crate::ui::prune::PruneWakeSystems),
+                    .after(crate::ui::presence::PresenceSystems),
                 (apply, select_pack).run_if(resource_changed::<Settings>),
                 fit_lod_hole,
                 autosave,
@@ -165,6 +166,8 @@ pub struct Settings {
     pub font: InterfaceFont,
     /// How large the interface is drawn, in percent: one of `UI_SCALES`.
     pub ui_scale: i32,
+    /// Whether screens, notes and icons show where they end up at once, without moving there.
+    pub reduce_motion: bool,
     /// The tips shown already (`hud::tips`), each once.
     pub tips_seen: Vec<String>,
     /// The quests followed on screen (`hud::quests`), at most three.
@@ -193,7 +196,7 @@ pub struct Settings {
 
 /// The sizes the interface can be drawn at, in percent. Steps of a quarter keep the pixel
 /// art whole on a Retina screen (each art pixel a whole number of the screen's).
-pub const UI_SCALES: [i32; 5] = [50, 75, 100, 125, 150];
+pub const UI_SCALES: [i32; 6] = [50, 75, 100, 125, 150, 200];
 
 /// The step of `steps` nearest `value`.
 fn nearest(steps: &[i32], value: i32) -> i32 {
@@ -378,6 +381,7 @@ impl Default for Settings {
             font: InterfaceFont::default(),
             // A little smaller than the art's own size: still whole pixels on a Retina screen.
             ui_scale: 75,
+            reduce_motion: false,
             tips_seen: Vec::new(),
             pinned_quests: Vec::new(),
             ui_sounds: UiSounds::default(),
@@ -680,6 +684,7 @@ enum Toggle {
     ToggleGuard,
     DamageNumbers,
     ScreenShake,
+    ReduceMotion,
     WayHomeMarker,
     DoubleTapSprint,
     FovEffects,
@@ -723,6 +728,7 @@ impl Toggle {
             Toggle::ToggleGuard => "settings.toggle_guard",
             Toggle::DamageNumbers => "settings.damage_numbers",
             Toggle::ScreenShake => "settings.screen_shake",
+            Toggle::ReduceMotion => "settings.reduce_motion",
             Toggle::WayHomeMarker => "settings.way_home_marker",
             Toggle::DoubleTapSprint => "settings.double_tap_sprint",
             Toggle::FovEffects => "settings.fov_effects",
@@ -741,6 +747,7 @@ impl Toggle {
             Toggle::ToggleGuard => settings.toggle_guard,
             Toggle::DamageNumbers => settings.damage_numbers,
             Toggle::ScreenShake => settings.screen_shake,
+            Toggle::ReduceMotion => settings.reduce_motion,
             Toggle::WayHomeMarker => settings.way_home_marker,
             Toggle::DoubleTapSprint => settings.double_tap_sprint,
             Toggle::FovEffects => settings.fov_effects,
@@ -766,6 +773,7 @@ impl Toggle {
             Toggle::ToggleGuard => &mut settings.toggle_guard,
             Toggle::DamageNumbers => &mut settings.damage_numbers,
             Toggle::ScreenShake => &mut settings.screen_shake,
+            Toggle::ReduceMotion => &mut settings.reduce_motion,
             Toggle::WayHomeMarker => &mut settings.way_home_marker,
             Toggle::DoubleTapSprint => &mut settings.double_tap_sprint,
             Toggle::FovEffects => &mut settings.fov_effects,
@@ -1165,6 +1173,7 @@ const SECTIONS: [(&str, &[Control]); 6] = [
             Control::Slider(Slider::HudRaise),
             Control::Switch(Toggle::DamageNumbers),
             Control::Switch(Toggle::ScreenShake),
+            Control::Switch(Toggle::ReduceMotion),
             Control::Switch(Toggle::WayHomeMarker),
             Control::Switch(Toggle::DebugOverlay),
         ],
@@ -1246,7 +1255,7 @@ struct OpenDropdown(Option<Dropdown>);
 
 /// The binding waiting for its new key, after its button was clicked.
 #[derive(Resource, Default)]
-pub(crate) struct Rebinding(Option<Binding>);
+pub struct Rebinding(Option<Binding>);
 
 /// The tab showing; kept while the panel is closed, so it opens where it was left.
 #[derive(Resource, Default)]
@@ -1264,7 +1273,7 @@ fn open_start_tab(start: Option<Res<StartTab>>, mut open: ResMut<OpenSection>) {
     }
 }
 
-const PANEL_WIDTH: f32 = 430.0 * PX;
+const PANEL_WIDTH: f32 = 468.0 * PX;
 const TAB_WIDTH: f32 = 72.0 * PX;
 const ROW: f32 = 18.0 * PX;
 /// A control's height: room for a line of any language's letters inside its frame.
@@ -1327,17 +1336,12 @@ fn pages(music: &[MusicSwitch]) -> Vec<(&'static str, Vec<Control>)> {
 fn spawn_menu(mut commands: Commands, font: Res<UiFont>, categories: Option<Res<MusicCategories>>) {
     let font = &font.0;
     let pages = pages(&categories.map(|categories| music_switches(&categories)).unwrap_or_default());
-    let tallest = pages.iter().map(|(_, controls)| controls.len()).max().unwrap_or(0) as f32;
-    commands.spawn((MenuRoot, crate::ui::prune::PruneWhenHidden::new(crate::ui::prune::PruneKind::Menu), screen(SCRIM), GlobalZIndex(1), Visibility::Hidden)).with_children(|root| {
+    commands.spawn((MenuRoot, Presence::new(Wanted::Menu), screen(SCRIM), GlobalZIndex(1))).with_children(|root| {
         root.spawn(panel(PANEL_WIDTH)).with_children(|panel| {
-            let title = Node { justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: Val::Px(space::INNER), ..default() };
-            panel.spawn(title).with_children(|row| {
-                row.spawn(shadowed(font, "◆", BODY, ACCENT));
-                row.spawn((MenuTitle, shadowed(font, "", LARGE, GOLD)));
-                row.spawn(shadowed(font, "◆", BODY, ACCENT));
+            spawn_plate(panel, |plate| {
+                plate.spawn((MenuTitle, shadowed(font, "", LARGE, GOLD), TightLine));
             });
-            spawn_rule(panel, 4.0 * PX);
-            let body = Node { column_gap: Val::Px(space::SECTION), min_height: Val::Px(tallest * ROW), ..default() };
+            let body = Node { column_gap: Val::Px(space::SECTION), height: Val::Px(PAGE), ..default() };
             panel.spawn(body).with_children(|body| {
                 let tabs = Node { width: Val::Px(TAB_WIDTH), flex_direction: FlexDirection::Column, row_gap: Val::Px(space::HAIR), ..default() };
                 body.spawn(tabs).with_children(|tabs| {
@@ -1347,15 +1351,21 @@ fn spawn_menu(mut commands: Commands, font: Res<UiFont>, categories: Option<Res<
                         });
                     }
                 });
-                body.spawn(Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, ..default() }).with_children(|pages_node| {
-                    for (index, (_, controls)) in pages.iter().enumerate() {
+                // The page open, in a tray of one height: a longer one scrolls.
+                let tray = Node { flex_grow: 1.0, flex_direction: FlexDirection::Column, padding: UiRect::all(Val::Px(space::HAIR + PX)), ..default() };
+                body.spawn((tray, Piece::Tray.image())).with_children(|tray| {
+                    let list = Node { flex_grow: 1.0, flex_basis: Val::ZERO, min_height: Val::ZERO, flex_direction: FlexDirection::Column, overflow: Overflow::scroll_y(), ..default() };
+                    let mut pages_node = tray.spawn((ScrollList, list));
+                    let list = pages_node.id();
+                    pages_node.with_children(|pages_node| for (index, (_, controls)) in pages.iter().enumerate() {
                         let page = Node { flex_direction: FlexDirection::Column, display: Display::None, ..default() };
                         pages_node.spawn((SectionPage(index), page)).with_children(|page| {
                             for &control in controls {
                                 spawn_row(page, font, control);
                             }
                         });
-                    }
+                    });
+                    spawn_scroll_more(tray, font, list);
                 });
             });
             spawn_rule(panel, 4.0 * PX);
@@ -1375,9 +1385,12 @@ fn spawn_menu(mut commands: Commands, font: Res<UiFont>, categories: Option<Res<
     });
 }
 
+/// How tall a page shows before it scrolls.
+const PAGE: f32 = 184.0 * PX;
+
 /// A label on the left and its control on the right.
 fn spawn_row(panel: &mut ChildSpawnerCommands, font: &Handle<Font>, control: Control) {
-    let node = Node { height: Val::Px(ROW), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() };
+    let node = Node { height: Val::Px(ROW), flex_shrink: 0.0, padding: UiRect::horizontal(Val::Px(space::INNER)), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() };
     let mut row = panel.spawn((Button, Silent, SettingRow(control), node, BackgroundColor(Color::NONE)));
     if control == Control::Slider(Slider::FlySpeed) {
         row.insert(ShownWhen::Admin);
@@ -1414,7 +1427,7 @@ fn spawn_slider(row: &mut ChildSpawnerCommands, font: &Handle<Font>, slider: Sli
         ..default()
     };
     let value = Node { width: Val::Px(VALUE_WIDTH), justify_content: JustifyContent::FlexEnd, ..default() };
-    row.spawn(Node { width: Val::Px(CONTROL_WIDTH), align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), ..default() }).with_children(|control| {
+    row.spawn(Node { width: Val::Px(CONTROL_WIDTH), flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), ..default() }).with_children(|control| {
         control.spawn((Button, SliderTrack(slider), RelativeCursorPosition::default(), area)).with_children(|area| {
             area.spawn((track, Piece::Well.image())).with_children(|track| {
                 track.spawn((SliderFill(slider), fill, Piece::Bar.image())).with_child((knob, Piece::Knob.image(), HoverLight));
@@ -1435,7 +1448,7 @@ fn spawn_switch(row: &mut ChildSpawnerCommands, font: &Handle<Font>, toggle: Tog
         ..default()
     };
     let knob = Node { width: Val::Px(size.x), height: Val::Px(size.y), ..default() };
-    let cell = Node { width: Val::Px(CONTROL_WIDTH), align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), ..default() };
+    let cell = Node { width: Val::Px(CONTROL_WIDTH), flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: Val::Px(space::GAP), ..default() };
     row.spawn(cell).with_children(|cell| {
         cell.spawn((Button, Switch(toggle), track, Piece::Well.image(), HoverLight)).with_child((knob, Piece::KnobSmall.image(), HoverLight));
         cell.spawn((SwitchLabel(toggle), text(font, "", BODY, SOFT)));
@@ -1450,7 +1463,7 @@ struct SwitchLabel(Toggle);
 /// click back.
 fn spawn_choice(row: &mut ChildSpawnerCommands, font: &Handle<Font>, choice: Choice) {
     let mut button = Entity::PLACEHOLDER;
-    row.spawn(Node { width: Val::Px(CONTROL_WIDTH), ..default() }).with_children(|cell| {
+    row.spawn(Node { width: Val::Px(CONTROL_WIDTH), flex_shrink: 0.0, ..default() }).with_children(|cell| {
         button = spawn_button(cell, font, "", ButtonStyle::Secondary, ChoiceButton(choice));
     });
     row.commands().entity(button).insert(Node {
@@ -1466,7 +1479,7 @@ fn spawn_choice(row: &mut ChildSpawnerCommands, font: &Handle<Font>, choice: Cho
 /// A button showing the bound key; clicked, it waits for the next key pressed.
 fn spawn_key(row: &mut ChildSpawnerCommands, font: &Handle<Font>, binding: Binding) {
     let mut button = Entity::PLACEHOLDER;
-    row.spawn(Node { width: Val::Px(CONTROL_WIDTH), ..default() }).with_children(|cell| {
+    row.spawn(Node { width: Val::Px(CONTROL_WIDTH), flex_shrink: 0.0, ..default() }).with_children(|cell| {
         button = spawn_button(cell, font, "", ButtonStyle::Secondary, KeyButton(binding));
     });
     row.commands().entity(button).insert(Node {
@@ -1482,7 +1495,7 @@ fn spawn_key(row: &mut ChildSpawnerCommands, font: &Handle<Font>, binding: Bindi
 /// A button showing the current option; clicked, it drops the list of options under it.
 fn spawn_dropdown(row: &mut ChildSpawnerCommands, font: &Handle<Font>, dropdown: Dropdown) {
     let mut button = Entity::PLACEHOLDER;
-    row.spawn(Node { width: Val::Px(CONTROL_WIDTH), ..default() }).with_children(|cell| {
+    row.spawn(Node { width: Val::Px(CONTROL_WIDTH), flex_shrink: 0.0, ..default() }).with_children(|cell| {
         button = spawn_button(cell, font, "", ButtonStyle::Secondary, DropdownButton(dropdown));
         let list = Node {
             position_type: PositionType::Absolute,
@@ -1803,7 +1816,7 @@ fn sync_controls(
     }
 }
 
-/// Shows the menu while it is open in game or the title screen's Settings is up, with the
+/// Heads the menu for where it is open, in game or as the title screen's Settings, with the
 /// buttons that fit and admin-only rows for admins (and on the title screen), and saves
 /// the settings when it closes.
 #[allow(clippy::too_many_arguments)]
@@ -1814,7 +1827,6 @@ fn show_menu(
     player: Res<LocalPlayer>,
     net: Option<Res<Net>>,
     mut was_open: Local<bool>,
-    mut root: Query<&mut Visibility, (With<MenuRoot>, bevy::ecs::query::Allow<bevy::ecs::entity_disabling::Disabled>)>,
     mut nodes: Query<(&mut Node, &ShownWhen)>,
     quit_to_title: Query<(&MenuButton, &Children)>,
     mut title: Query<&mut Text, With<MenuTitle>>,
@@ -1829,9 +1841,6 @@ fn show_menu(
         rebinding.0 = None;
     }
     *was_open = open;
-    if let Ok(mut visibility) = root.single_mut() {
-        visibility.set_if_neq(if open { Visibility::Inherited } else { Visibility::Hidden });
-    }
     if !open {
         return;
     }

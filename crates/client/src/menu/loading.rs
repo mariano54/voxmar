@@ -9,7 +9,7 @@ use voxmar_engine::coords::ColumnPos;
 use super::Screen;
 use crate::lang::Locale;
 use crate::ui::skin::{PX, Piece};
-use crate::ui::widgets::{BODY, GOLD, LARGE, MUTED, UiFont, shadowed};
+use crate::ui::widgets::{BODY, GOLD, LARGE, SOFT, UiFont, shadowed};
 use crate::ui::widgets::space;
 use crate::net::Net;
 use crate::player::LocalPlayer;
@@ -77,17 +77,19 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, assets: Res<AssetServer>) {
         }
         // A wash of night blue over the reel keeps the text readable.
         cover.spawn((full(), BackgroundColor(Color::srgba(0.03, 0.05, 0.12, 0.45))));
+        let logo = Piece::Logo.size();
+        cover.spawn((Node { width: Val::Px(logo.x), height: Val::Px(logo.y), margin: UiRect::bottom(Val::Px(space::OUTER)), ..default() }, Piece::Logo.image()));
         cover.spawn((Title, shadowed(font, "", LARGE, GOLD)));
-        cover.spawn((Detail, shadowed(font, "", BODY, MUTED)));
+        cover.spawn((Detail, shadowed(font, "", BODY, SOFT)));
         let track = Node {
             width: Val::Px(BAR),
-            height: Val::Px(6.0 * PX),
+            height: Val::Px(8.0 * PX),
             margin: UiRect::top(Val::Px(space::SECTION)),
-            padding: UiRect::all(Val::Px(PX)),
+            padding: UiRect::all(Val::Px(2.0 * PX)),
             ..default()
         };
         let pulse = Node { width: Val::Px(PULSE), height: Val::Percent(100.0), ..default() };
-        cover.spawn((track, Piece::Well.image())).with_child((Pulse, pulse, Piece::Bar.image()));
+        cover.spawn((track, Piece::Meter.image())).with_child((Pulse, pulse, Piece::Bar.image()));
     });
 }
 
@@ -169,6 +171,6 @@ fn update(
     if let Ok(mut node) = pulse.single_mut() {
         // Back and forth along the track.
         let phase = (time.elapsed_secs() * 1.4).sin() * 0.5 + 0.5;
-        node.left = Val::Px((phase * (BAR - 2.0 * PX - PULSE) / PX).round() * PX);
+        node.left = Val::Px((phase * (BAR - 4.0 * PX - PULSE) / PX).round() * PX);
     }
 }

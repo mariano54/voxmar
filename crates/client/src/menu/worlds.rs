@@ -7,6 +7,7 @@ use voxmar_server::ServerConfig;
 use voxmar_server::save::{GameMode, WorldMeta, WorldSave, list_worlds, unix_time};
 
 use crate::lang::{Locale, Localized};
+use crate::ui::motion::Arrive;
 use crate::ui::skin::{PX, Piece};
 use crate::ui::widgets::{
     BODY, ButtonStyle, Disabled, ERROR, GOLD, MUTED, Pressed, SCRIM, SOFT, ScrollList, TEXT, UiFont, button_row, panel, screen,
@@ -70,7 +71,7 @@ fn spawn(mut commands: Commands, font: Res<UiFont>, locale: Res<Locale>, mut not
     let worlds = worlds_dir().map(|dir| list_worlds(&dir)).unwrap_or_default();
     let selected = (!worlds.is_empty()).then_some(0);
     commands.spawn((DespawnOnExit(Screen::Worlds), screen(SCRIM))).with_children(|root| {
-        root.spawn(panel(340.0 * PX)).with_children(|panel| {
+        root.spawn((panel(340.0 * PX), Arrive::rise())).with_children(|panel| {
             spawn_heading(panel, font, "menu.singleplayer");
             let list = Node {
                 flex_direction: FlexDirection::Column,
@@ -136,7 +137,7 @@ fn spawn_rows(list: &mut ChildSpawnerCommands, font: &Handle<Font>, locale: &Loc
 }
 
 /// How long ago `then` was, in words.
-fn ago(locale: &voxmar_engine::lang::Lang, then: u64, now: u64) -> String {
+pub(super) fn ago(locale: &voxmar_engine::lang::Lang, then: u64, now: u64) -> String {
     const MINUTE: u64 = 60;
     const HOUR: u64 = 60 * MINUTE;
     const DAY: u64 = 24 * HOUR;

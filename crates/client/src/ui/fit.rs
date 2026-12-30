@@ -117,6 +117,11 @@ fn clipped(world: &World, parents: &mut QueryState<&ChildOf>, boxes: &mut QueryS
 #[derive(Component)]
 pub struct Decoration;
 
+/// A part of a window made to stand out of it (its nameplate, astride its edge): the texts in
+/// it answer to what lies within it, not to the window.
+#[derive(Component)]
+pub struct Overhang;
+
 /// Whether a text is on screen to be checked: visible, saying something, and laid out (a
 /// node in a part of the screen not displayed has no size, and its layout is stale).
 fn shown(text: &Text, layout: &TextLayoutInfo, node: &ComputedNode, visible: &InheritedVisibility) -> bool {
@@ -283,6 +288,9 @@ pub fn find(world: &mut World) -> Vec<Spill> {
         let mut at = entity;
         while let Ok(parent) = parents.get(world, at).map(ChildOf::parent) {
             at = parent;
+            if world.get::<Overhang>(at).is_some() {
+                break;
+            }
             let Ok((node, transform, style, image, background, visible)) = boxes.get(world, at) else { break };
             let drawn = image || background.is_some_and(|b| b.0.alpha() > 0.0);
             let clips = style.overflow.x != OverflowAxis::Visible || style.overflow.y != OverflowAxis::Visible;

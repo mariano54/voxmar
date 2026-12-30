@@ -11,6 +11,7 @@
 
 use std::collections::VecDeque;
 
+use bevy::math::Rot2;
 use bevy::prelude::*;
 use serde::Deserialize;
 use voxmar_engine::content::ContentFile;
@@ -25,7 +26,7 @@ use crate::render::particles::{Motion, Particle, Particles};
 use crate::session::Launch;
 use crate::ui::skin::{PX, Piece};
 use crate::ui::sound::UiSound;
-use crate::ui::widgets::{ACCENT, BODY, GOLD, LARGE, SHADOW, TEXT, UiFont, shadowed, space};
+use crate::ui::widgets::{ACCENT, BODY, GOLD, LARGE, SHADOW, TEXT, UiFont, shadowed};
 use voxmar_engine::block::ParticleBlend;
 
 pub const FILE: &str = "celebrations.ron";
@@ -398,6 +399,12 @@ struct BannerRow;
 struct BannerPlate;
 #[derive(Component)]
 struct BannerIcon;
+/// The rays turning behind the icon.
+#[derive(Component)]
+struct BannerRays;
+/// The nameplate the title stands on.
+#[derive(Component)]
+struct BannerName;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BannerText {
     /// "Quest Complete", "Milestone Reached": over the title, small.
@@ -412,22 +419,26 @@ pub enum BannerText {
 
 fn spawn(mut commands: Commands, font: Res<UiFont>) {
     let font = &font.0;
-    // Centred, under the way home at the top of the screen.
-    let row = Node { position_type: PositionType::Absolute, top: Val::Percent(14.0), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() };
-    let plate = Node {
-        align_items: AlignItems::Center,
-        column_gap: Val::Px(space::GAP),
-        padding: UiRect::axes(Val::Px(space::OUTER), Val::Px(space::GAP)),
-        ..default()
-    };
+    // Centred, under the way home at the top of the screen: the icon before its turning rays,
+    // the title on a nameplate, and the rest under it. No box: play goes on behind it.
+    let row = Node { position_type: PositionType::Absolute, top: Val::Percent(8.0), width: Val::Percent(100.0), justify_content: JustifyContent::Center, ..default() };
+    let plate = Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(PX), ..default() };
     commands.spawn((row, GlobalZIndex(1), BannerRow, Visibility::Hidden)).with_children(|row| {
-        row.spawn((plate, Piece::Tooltip.image(), BannerPlate)).with_children(|plate| {
-            plate.spawn((Node { width: Val::Px(24.0 * PX), height: Val::Px(24.0 * PX), ..default() }, ImageNode::default(), BannerIcon));
-            plate.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() }).with_children(|lines| {
-                for (line, size, color) in [(BannerText::Heading, BODY, ACCENT), (BannerText::Title, LARGE, GOLD), (BannerText::Detail, BODY, TEXT), (BannerText::Opens, BODY, ACCENT)] {
-                    lines.spawn((Node { max_width: Val::Px(160.0 * PX), ..default() }, shadowed(font, "", size, color), line));
-                }
+        row.spawn((plate, BannerPlate)).with_children(|plate| {
+            let line = |lines: &mut ChildSpawnerCommands, line: BannerText, size: f32, color: Color| {
+                lines.spawn((Node { max_width: Val::Px(220.0 * PX), ..default() }, shadowed(font, "", size, color), TextLayout::default().with_justify(Justify::Center), line));
+            };
+            let rays = Piece::Rays.size();
+            let mark = Node { width: Val::Px(rays.x), height: Val::Px(rays.y * 0.62), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() };
+            plate.spawn(mark).with_children(|mark| {
+                mark.spawn((Node { position_type: PositionType::Absolute, width: Val::Px(rays.x), height: Val::Px(rays.y), ..default() }, Piece::Rays.image(), BannerRays));
+                mark.spawn((Node { width: Val::Px(32.0 * PX), height: Val::Px(32.0 * PX), ..default() }, ImageNode::default(), BannerIcon));
             });
+            line(plate, BannerText::Heading, BODY, ACCENT);
+            let name = Node { min_height: Val::Px(19.0 * PX), min_width: Val::Px(90.0 * PX), justify_content: JustifyContent::Center, align_items: AlignItems::Center, padding: UiRect::axes(Val::Px(18.0 * PX), Val::Px(3.0 * PX)), ..default() };
+            plate.spawn((name, Piece::Plate.image(), BannerName)).with_children(|name| line(name, BannerText::Title, LARGE, GOLD));
+            line(plate, BannerText::Detail, BODY, TEXT);
+            line(plate, BannerText::Opens, BODY, ACCENT);
         });
     });
 }
@@ -483,7 +494,11 @@ fn draw(
     images: Option<Res<super::HudImages>>,
     stage: Res<Stage>,
     mut row: Query<&mut Visibility, With<BannerRow>>,
-    mut plate: Query<(&mut ImageNode, &mut UiTransform), (With<BannerPlate>, Without<BannerIcon>)>,
+    mut plate: Query<&mut UiTransform, (With<BannerPlate>, Without<BannerRays>)>,
+    (mut rays, mut name): (
+        Query<(&mut ImageNode, &mut UiTransform), (With<BannerRays>, Without<BannerIcon>, Without<BannerPlate>)>,
+        Query<&mut ImageNode, (With<BannerName>, Without<BannerIcon>, Without<BannerRays>)>,
+    ),
     mut icon: Query<(&mut ImageNode, &mut Node), (With<BannerIcon>, Without<BannerPlate>)>,
     mut lines: Query<(&BannerText, &mut Text, &mut TextColor, &mut TextShadow, &mut Node), Without<BannerIcon>>,
     mut drawn: Local<Option<Moment>>,
@@ -505,9 +520,16 @@ fn draw(
         *drawn = Some(moment.clone());
     }
     let (texts, image) = if new || locale.is_changed() { words(moment, &celebrations, &locale, &launch, images.as_deref()) } else { Default::default() };
-    if let Ok((mut backing, mut transform)) = plate.single_mut() {
-        backing.color = Color::WHITE.with_alpha(alpha);
-        transform.scale = Vec2::splat(scale);
+    if let Ok(mut transform) = plate.single_mut() {
+        transform.scale = Vec2::splat(if settings.reduce_motion { 1.0 } else { scale });
+    }
+    if let Ok(mut name) = name.single_mut() {
+        name.color = Color::WHITE.with_alpha(alpha);
+    }
+    if let Ok((mut image, mut transform)) = rays.single_mut() {
+        // Bright as it opens, then a quiet glow.
+        image.color = GOLD.with_alpha(alpha * (0.45 + 0.4 * (1.0 - since / 0.9).max(0.0)));
+        transform.rotation = Rot2::radians(if settings.reduce_motion { 0.0 } else { since * 0.35 });
     }
     if let Ok((mut icon, mut node)) = icon.single_mut() {
         if new {

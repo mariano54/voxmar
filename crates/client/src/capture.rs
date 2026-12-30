@@ -207,7 +207,7 @@ impl Plugin for CapturePlugin {
     }
 }
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 struct Capture {
     path: PathBuf,
     pose: Option<[f32; 5]>,
@@ -689,7 +689,7 @@ fn capture(
     (weather, air, launch, creatures): (
         Res<crate::weather::ClientWeather>, Res<crate::weather::atmosphere::ClientAtmosphere>, Res<crate::session::Launch>, Res<crate::creatures::Creatures>,
     ),
-    (ready, mut console, net): (Res<crate::weather::WeatherReady>, ResMut<crate::hud::console::Console>, Res<crate::net::Net>),
+    (ready, mut console, net): (Res<crate::weather::WeatherReady>, ResMut<crate::hud::console::Console>, Option<Res<crate::net::Net>>),
 ) {
     // Real time while `--flicker` stops the game's clock.
     let now = if state.flicker.is_some() { real.elapsed_secs() } else { time.elapsed_secs() };
@@ -764,12 +764,12 @@ fn capture(
         }
         // The server's clock when the server is this process's own; for a remote join, the
         // client's (whose frames count for at most 250 ms each).
-        let server_now = net.server().map_or(now, |server| server.ticks() as f32 / voxmar_protocol::TICKS_PER_SECOND as f32);
+        let server_now = net.as_ref().and_then(|net| net.server()).map_or(now, |server| server.ticks() as f32 / voxmar_protocol::TICKS_PER_SECOND as f32);
         match state.lift_asked {
             None => {
                 // `VOXMAR_CAPTURE_DROP_LIFT` asks for nothing, as if the teleport were lost: to
                 // show that an unanswered one fails the capture.
-                if std::env::var_os("VOXMAR_CAPTURE_DROP_LIFT").is_none() {
+                if let Some(net) = net.filter(|_| std::env::var_os("VOXMAR_CAPTURE_DROP_LIFT").is_none()) {
                     net.command(&format!("tp {} {FLIGHT_HEIGHT} {}", player.position.x, player.position.z));
                 }
                 state.lift_asked = Some(server_now);
@@ -1049,6 +1049,43 @@ mod tests {
         assert!(stats.starts_with("200 frames, median 10.00 ms, p99 10.00 ms, max 50.00 ms, 1 frames over twice the median"), "{stats}");
         // The slowest 1% of 200 frames is the two slowest: 50 and 10 ms.
         assert!(stats.ends_with("mean 10.20 ms (98 fps), 1% low 33 fps"), "{stats}");
+    }
+
+    /// The menus have no game behind them (`--screen title`): nothing a capture reads may
+    /// be a game's own. Its connection once was, and every shot of a menu failed.
+    #[test]
+    fn a_menu_is_shot_with_no_game_running() {
+        use bevy::ecs::system::RunSystemOnce;
+        use crate::render::lod::LodPalette;
+        let content = voxmar_server::load_content(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
+        let registry = content.blocks.clone();
+        let terrain = crate::render::terrain::Terrain::detached();
+        let textures: Vec<_> = registry.textures().iter().map(|_| crate::textures::Rgba { width: 1, height: 1, pixels: vec![255; 4] }).collect();
+        let palette = LodPalette::new(&registry, &textures, &vec![default(); textures.len()]);
+        let mut world = World::new();
+        world.insert_resource(Lod::new(palette, terrain.clone(), 4));
+        world.insert_resource(ClientWorld::new(registry, 4, terrain));
+        world.insert_resource(crate::session::Launch { name: "tester".into(), host: false, content });
+        world.init_resource::<Time>();
+        world.init_resource::<Time<Real>>();
+        world.init_resource::<Time<Virtual>>();
+        world.init_resource::<Capture>();
+        world.init_resource::<DayCycle>();
+        world.init_resource::<LocalPlayer>();
+        world.init_resource::<DiagnosticsStore>();
+        world.init_resource::<Messages<AppExit>>();
+        world.init_resource::<crate::weather::ClientWeather>();
+        world.init_resource::<crate::weather::WeatherReady>();
+        world.init_resource::<crate::weather::atmosphere::ClientAtmosphere>();
+        world.init_resource::<crate::creatures::Creatures>();
+        world.init_resource::<crate::hud::console::Console>();
+        for screen in ["title", "worlds", "create", "join", "settings"] {
+            world.insert_resource(State::new(Screen::from_name(screen).expect("a screen `--screen` takes")));
+            let ran = [world.run_system_once(capture), world.run_system_once(measure_flicker), world.run_system_once(record_clip), world.run_system_once(hold_time)];
+            for ran in ran {
+                ran.unwrap_or_else(|e| panic!("--screen {screen}: {e}"));
+            }
+        }
     }
 
     #[test]
