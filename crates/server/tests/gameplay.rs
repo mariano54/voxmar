@@ -7149,8 +7149,12 @@ fn saved_generation(dir: &std::path::Path) -> u64 {
 
 /// Waits until the server has finished the loop that handled what was sent before now: a
 /// `/seed` answer, then the next time it tells, sent by a later step of that loop or after.
+/// The answer itself, by its number: a server whose saves fail says so whenever it finds
+/// out, and that line may come before it.
 fn after_this_loop(client: &mut Client) {
-    client.ok("/seed");
+    client.chat.clear();
+    client.connection.send(ClientMessage::Command { line: "/seed".into() });
+    client.pump_until(|c| c.chat.iter().any(|(kind, text)| *kind == ChatKind::Info && text.contains(char::is_numeric)));
     let told = client.server_tick;
     client.pump_until(|c| c.server_tick > told);
 }
