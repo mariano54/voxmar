@@ -212,9 +212,53 @@ number. In a fast flight it showed the GPU's frames smooth (at most 5.4 ms) whil
 frames came from the CPU.
 
 A run at a tiny size (640×416) shows the CPU's limit, as the GPU then does little:
-about 3.6–4.2 ms a frame in Low Power Mode. No thread is busy for all of it (the render
-thread about 40%): the frame waits on hand-offs between the main and render threads and
-the task pool more than on any one system.
+about 3.6–4.2 ms a frame in Low Power Mode. No thread was busy for all of it (the render
+thread about 40%): the frame waited on hand-offs, which are gone since (below).
+
+### Between frames
+
+A frame of 2 ms of GPU work and 2.5 ms on the main thread took 7 to 10 ms on a calm Linux
+desktop and 20 to 30 on a busy one. `VOXMAR_GPU_FRAMES` said it passed in the render graph;
+`tools/perf/stacks.c`, which writes down every thread's stack by the wall clock, said how. Three
+causes, none of them drawing:
+
+- **The driver.** Without a resizable BAR the processor sees 256 MiB of the card's memory, which
+  all programs share, and RADV keeps command buffers there: ours are some 650 small ones. With
+  the window full (this desktop alone fills 200 MiB) the kernel tries to move each back into it
+  at every submission, 20 to 35 ms in one system call on the render thread, 100 with two more
+  games running. `render/driver.rs` asks RADV to keep them in system memory, on such cards only.
+- **Handing over.** Bevy's executor woke a sleeping thread for nearly every one of a frame's
+  hundreds of systems. Each schedule now runs on the thread that starts it (`schedules.rs`), and
+  Bevy's pool has one thread, so its small queries are not split either; culling at long view
+  distances splits over threads of its own. Main and render worlds still run beside each other.
+- **The scheduler.** On Linux the frame threads ask for time slices of 0.1 ms, which need no
+  privilege and are served sooner (`priority.rs`).
+
+Offscreen captures are not to blame: the windowed game, in a headless compositor, takes 0.2 to
+0.4 ms more than they do, and waited as long before. Median, p99 and worst frame (ms) at
+1920×1080 on an RX 6900 XT beside a desktop and a browser, release builds in turns; `6aa7cb3bc`
+is the game before December's pass. Spawn and forest are one run in a quiet window; town and
+fight two on a calm machine, with the worse p99 and worst frame of the two:
+
+| scene, view distance | 6aa7cb3bc | the same, driver asked | now |
+|---|---|---|---|
+| spawn, 16 | 7.3 / 10.1 / 47.8 | 3.7 / 4.9 / 20.4 | 2.3 / 2.8 / 3.5 |
+| spawn, 32 | 10.3 / 14.1 / 14.6 | 4.0 / 5.2 / 6.0 | 2.4 / 2.9 / 4.2 |
+| forest, turning 90° a second, 16 | 7.5 / 9.5 / 34.7 | 3.6 / 4.7 / 34.4 | 2.3 / 2.9 / 4.5 |
+| forest, turning, 32 | 9.1 / 11.6 / 12.1 | 4.0 / 5.8 / 34.2 | 2.3 / 2.9 / 3.7 |
+| town with 29 people, turning, 16 | 8.8 / 11.6 / 36.3 | 4.1 / 5.6 / 36.6 | 3.2 / 4.7 / 6.2 |
+| town, 32 | 9.3 / 12.8 / 13.6 | 4.5 / 6.0 / 7.9 | 3.2 / 4.8 / 6.4 |
+| fight, 6 wolves and 17 more animals, 16 | 8.6 / 12.2 / 13.4 | 3.9 / 5.6 / 7.5 | 2.4 / 3.5 / 5.0 |
+| fight, 32 | 9.5 / 15.0 / 16.4 | 4.1 / 5.5 / 9.1 | 2.8 / 3.7 / 5.2 |
+
+With thirty threads computing beside the game on 24 hardware threads, at view distance 16:
+
+| scene | 6aa7cb3bc | driver asked | now |
+|---|---|---|---|
+| spawn | 21.0 / 33.2 / 37.4 | 13.2 / 25.0 / 32.8 | 4.6 / 7.8 / 19.0 |
+| forest, turning | 19.2 / 38.1 / 52.1 | 12.7 / 19.7 / 26.5 | 4.6 / 7.2 / 10.4 |
+| town, turning | 27.5 / 47.7 / 65.5 | 15.0 / 30.3 / 34.8 | 6.9 / 11.0 / 19.7 |
+| fight | 24.6 / 42.1 / 53.2 | 13.1 / 26.6 / 43.0 | 5.5 / 8.4 / 43.6 |
 
 `VOXMAR_SHADERS=crates/client/src` draws with the shaders of a checkout in place of the built-in
 ones (`render/shader_files.rs`), so a shader can be edited and captured again without a build.
@@ -1164,9 +1208,8 @@ Lamplight from the lamp, caves, lightning, storms and snow came to nothing measu
 (the default spawn, 1080p, RX 6900 XT, view distances 16 and 32: 2.0-2.3 ms of GPU time with and
 without them; a forest 3.12 against 3.12). Lightning's and the caves' terms, two small sums on
 every pixel, had cost 0.05 ms until one branch passed both by. Judge such changes by the GPU's
-own timestamps (`VOXMAR_GPU_FRAMES=file.csv`), not by a capture's frames a second: on a machine
-that is also building, the same view went from 6 to 20 ms between frames as the load rose, while
-the GPU worked for 2 of them: the rest passed in the render graph on the CPU.
+own timestamps (`VOXMAR_GPU_FRAMES=file.csv`), not by a capture's frames a second, which tell of
+the machine as well ("Between frames", above).
 
 ## Night, dawn and dusk
 
