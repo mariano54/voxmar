@@ -396,6 +396,35 @@ def tool_break(rng):
     return out
 
 
+def tree_creak(rng):
+    """A trunk giving: one sharp crack at the cut, then the wood groaning over, slower and
+    lower, fibres going faster and faster."""
+    out = np.zeros(int(1.9 * RATE))
+    n = int(0.06 * RATE)
+    place(out, 0.0, bandpass(rng.standard_normal(n) * envelope(n, 0.0003, 0.016), 1500, 0.8), 0.9)
+    place(out, 0.0, knock(rng, rng.uniform(170, 210)), 0.8)
+    place(out, 0.22, creak(rng, 1.1, 70, 130, 420), 0.9)
+    place(out, 0.75, creak(rng, 0.9, 110, 60, 300), 0.8)
+    for i in range(9):
+        place(out, 0.35 + 1.35 * (i / 9) ** 0.6, crackles(rng, 0.1, 160 + 60 * i, 0.5), 0.35 + 0.06 * i)
+    return out
+
+
+def tree_crash(rng):
+    """A tree down: a deep double thump of the trunk, boughs snapping under it, and the crown's
+    leaves rushing and settling."""
+    out = np.zeros(int(1.8 * RATE))
+    place(out, 0.02, thud(rng, 0.5, 0.012, 0.12), 1.0)
+    place(out, 0.02, knock(rng, rng.uniform(80, 100)), 1.0)
+    place(out, 0.14, thud(rng, 0.4, 0.016, 0.08), 0.55)
+    for _ in range(7):
+        place(out, rng.uniform(0.0, 0.32), knock(rng, rng.uniform(240, 620)), rng.uniform(0.15, 0.4))
+    place(out, 0.0, crackles(rng, 0.45, 260, 0.8), 0.7)
+    place(out, 0.0, rustle(rng, 0.7, 2600), 0.7)
+    place(out, 0.4, rustle(rng, 1.1, 3400), 0.35)
+    return out
+
+
 def splash(rng, seconds, centre):
     """Water broken: a wet burst of noise falling in pitch, and a few drops after."""
     n = int(seconds * RATE)
@@ -1375,6 +1404,8 @@ SOUNDS = {
     "snare": (snare, 2),
     "tool_worn": (tool_worn, 2),
     "tool_break": (tool_break, 2),
+    "tree_creak": (tree_creak, 2),
+    "tree_crash": (tree_crash, 2),
     "catch": (catch, 2),
     "burnt": (burnt, 2),
     "cooked": (cooked, 2),

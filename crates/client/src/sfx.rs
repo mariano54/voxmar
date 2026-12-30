@@ -83,7 +83,7 @@ impl Plugin for SfxPlugin {
             .init_resource::<MaterialsAsked>()
             .configure_sets(Update, Audible.run_if(sound_on))
             .add_systems(Startup, synthesize)
-            .add_systems(Update, ((footsteps, (play_cues.in_set(Audible), ask_materials)).chain(), thunder.in_set(Audible), play_catches.in_set(Audible), play_work_done.in_set(Audible), action_sounds(), play_wear));
+            .add_systems(Update, ((footsteps, (play_cues.in_set(Audible), ask_materials)).chain(), thunder.in_set(Audible), play_catches.in_set(Audible), play_work_done.in_set(Audible), action_sounds(), play_wear, play_timber));
     }
 }
 
@@ -244,6 +244,8 @@ struct Sfx {
     actions: FxHashMap<voxmar_engine::action::ActionId, Vec<Clip>>,
     /// A tool nearly worn out, and one that broke.
     wore: [Vec<Clip>; 2],
+    /// A felled tree going over, and coming down.
+    timber: [Vec<Clip>; 2],
     /// Something catching fire.
     catch: Vec<Clip>,
     /// Work heard done: from which blocks (any, if none), to which, and its clips.
@@ -444,6 +446,7 @@ fn synthesize(
     // A tool's warning and break, about as loud as breaking a block.
     let gain = Cue::Break.gain() * level(&target, Cue::Break) / ACTION_LOUDNESS;
     let wore = [&recorded.tool_worn, &recorded.tool_break].map(|paths| load(paths).into_iter().map(|source| Clip { source, gain, speed: 1.0 }).collect());
+    let timber = [&recorded.tree_creak, &recorded.tree_crash].map(|paths| load(paths).into_iter().map(|source| Clip { source, gain: gain * 1.4, speed: 1.0 }).collect());
     let ways = recorded
         .actions
         .iter()
@@ -488,7 +491,7 @@ fn synthesize(
         .collect();
     let when_done = recorded.actions.iter().filter(|(_, sound)| sound.when_done).filter_map(|(name, _)| launch.content.actions.id(name)).collect();
     let brought_within = recorded.actions.iter().filter_map(|(name, sound)| Some((launch.content.actions.id(name)?, sound.brought_within?))).collect();
-    commands.insert_resource(Sfx { clips, materials, material, thunder, actions, brings, awaiting: Vec::new(), when_done, brought_within, clicked: Vec::new(), catch, work_done, wore, ways, counter: 0 });
+    commands.insert_resource(Sfx { clips, materials, material, thunder, actions, brings, awaiting: Vec::new(), when_done, brought_within, clicked: Vec::new(), catch, work_done, wore, timber, ways, counter: 0 });
 }
 
 /// How loud a synthesized cue's clips are on average.
@@ -531,6 +534,10 @@ pub(crate) struct Recordings {
     /// later package that lists any replaces these.
     tool_worn: Vec<String>,
     tool_break: Vec<String>,
+    /// A felled tree giving at its foot and going over, and coming down (`timber`). A later
+    /// package that lists any replaces these.
+    tree_creak: Vec<String>,
+    tree_crash: Vec<String>,
     /// What the player does, heard as they do it, by the action's name (`core:eat`): the
     /// clips take turns at random. A later package that names an action replaces its sound.
     pub(crate) actions: std::collections::BTreeMap<String, ActionSound>,
@@ -808,6 +815,8 @@ impl Recordings {
             replace(&mut all.pickup, def.pickup);
             replace(&mut all.tool_worn, def.tool_worn);
             replace(&mut all.tool_break, def.tool_break);
+            replace(&mut all.tree_creak, def.tree_creak);
+            replace(&mut all.tree_crash, def.tree_crash);
             for (name, sound) in def.actions {
                 let brings = sound.brings.into_iter().map(|b| Brought { sounds: path(b.sounds).collect(), ..b }).collect();
                 // A bare name is the package's own item, as in its other files.
@@ -903,9 +912,10 @@ impl Recordings {
         Ok(())
     }
 
-    /// Whether a tool nearly worn out, and one breaking, have sounds: they are always heard.
+    /// Whether a tool nearly worn out, and one breaking, have sounds, and a tree going over and
+    /// coming down: they are always heard.
     pub(crate) fn check_wear(&self) -> Result<(), String> {
-        for (name, clips) in [("tool_worn", &self.tool_worn), ("tool_break", &self.tool_break)] {
+        for (name, clips) in [("tool_worn", &self.tool_worn), ("tool_break", &self.tool_break), ("tree_creak", &self.tree_creak), ("tree_crash", &self.tree_crash)] {
             if clips.is_empty() {
                 return Err(format!("{RECORDINGS}: no `{name}` sounds"));
             }
@@ -994,7 +1004,7 @@ impl Recordings {
     /// Every list of clips in the file, with what it is the sound of. Each struct is taken
     /// apart field by field, never with `..`, so a list added to one cannot be left out.
     fn clip_lists(&self) -> Vec<(String, &[String])> {
-        let Recordings { thunder, swim, splash, quest_done, quest_claim, level_up, level_milestone, capstone_done, pickup, tool_worn, tool_break, actions, interface, materials, fire, work_done, mix: _ } = self;
+        let Recordings { thunder, swim, splash, quest_done, quest_claim, level_up, level_milestone, capstone_done, pickup, tool_worn, tool_break, tree_creak, tree_crash, actions, interface, materials, fire, work_done, mix: _ } = self;
         let ThunderRecordings { near, middle, far } = thunder;
         let FireSounds { catch, volume: _ } = fire;
         let mut lists: Vec<(String, &[String])> = vec![
@@ -1003,7 +1013,7 @@ impl Recordings {
             ("quest_done".into(), quest_done), ("quest_claim".into(), quest_claim),
             ("level_up".into(), level_up), ("level_milestone".into(), level_milestone),
             ("capstone_done".into(), capstone_done),
-            ("tool_worn".into(), tool_worn), ("tool_break".into(), tool_break),
+            ("tool_worn".into(), tool_worn), ("tool_break".into(), tool_break), ("tree_creak".into(), tree_creak), ("tree_crash".into(), tree_crash),
             ("fire".into(), catch),
         ];
         for (action, sound) in actions {
@@ -1494,6 +1504,38 @@ fn play_wear(
     }
 }
 
+/// Plays a felled tree going over and coming down (`sounds.ron`'s `tree_creak` and
+/// `tree_crash`), from where it is, deeper the bigger the tree.
+fn play_timber(
+    mut commands: Commands,
+    mut heard: MessageReader<crate::timber::TimberHeard>,
+    sfx: Option<ResMut<Sfx>>,
+    settings: Res<Settings>,
+    player: Res<LocalPlayer>,
+    global: Option<Res<GlobalVolume>>,
+) {
+    let (Some(mut sfx), true) = (sfx, sound_on(global)) else {
+        heard.clear();
+        return;
+    };
+    let master = MASTER * settings.sound_volume as f32 / 100.0;
+    for sound in heard.read() {
+        let (pick, jitter) = (sfx.random(), sfx.random());
+        let clips = &sfx.timber[usize::from(sound.crash)];
+        let Some(clip) = clips.get((pick * clips.len() as f32) as usize) else { continue };
+        // A sapling cracks, a great oak groans: down to two thirds of the pitch.
+        let big = (sound.logs as f32 / 30.0).min(1.0);
+        let speed = clip.speed * (1.08 - 0.4 * big) * (0.96 + 0.08 * jitter);
+        // Heard from further than a block breaking, fading out over sixty blocks.
+        let far = (1.0 - sound.at.distance(player.eye()) / 60.0).clamp(0.0, 1.0).powi(2);
+        if far <= 0.0 {
+            continue;
+        }
+        let playback = PlaybackSettings { speed, ..PlaybackSettings::DESPAWN.with_volume(Volume::Linear(clip.gain * (0.8 + 0.5 * big) * far * master)) };
+        commands.spawn((AudioPlayer(clip.source.clone()), playback, Voice::of(Category::Everyday)));
+    }
+}
+
 /// What `footsteps` keeps between frames.
 #[derive(Default)]
 struct Strides {
@@ -1917,7 +1959,7 @@ mod tests {
             let rolls = [vec![Handle::default()], vec![Handle::default()], vec![Handle::default()]];
             app.insert_resource(GlobalVolume::new(global))
                 .insert_resource(Settings::default())
-                .insert_resource(Sfx { clips, materials: Vec::new(), material: Vec::new(), thunder: rolls, actions: FxHashMap::default(), brings: FxHashMap::default(), ways: FxHashMap::default(), awaiting: Vec::new(), when_done: FxHashSet::default(), brought_within: FxHashMap::default(), clicked: Vec::new(), catch: Vec::new(), work_done: Vec::new(), wore: Default::default(), counter: 0 })
+                .insert_resource(Sfx { clips, materials: Vec::new(), material: Vec::new(), thunder: rolls, actions: FxHashMap::default(), brings: FxHashMap::default(), ways: FxHashMap::default(), awaiting: Vec::new(), when_done: FxHashSet::default(), brought_within: FxHashMap::default(), clicked: Vec::new(), catch: Vec::new(), work_done: Vec::new(), wore: Default::default(), timber: Default::default(), counter: 0 })
                 .add_message::<SoundCue>()
                 .add_message::<Thunder>()
                 .configure_sets(Update, Audible.run_if(sound_on))
@@ -2192,6 +2234,8 @@ mod tests {
             r#"(work_done: [(name: "w", to: ["base:ash_heap"], sounds: ["w.ogg"])])"#,
             r#"(tool_worn: ["t.ogg"])"#,
             r#"(tool_break: ["t.ogg"])"#,
+            r#"(tree_creak: ["t.ogg"])"#,
+            r#"(tree_crash: ["t.ogg"])"#,
             r#"(fire: (catch: ["c.ogg"]))"#,
         ] {
             assert!(Recordings::load(&[file(missing)]).unwrap().check_files(&assets).is_err(), "{missing}");
@@ -2578,7 +2622,7 @@ mod tests {
             let mut app = App::new();
             app.insert_resource(GlobalVolume::new(global))
                 .insert_resource(Settings::default())
-                .insert_resource(Sfx { clips: FxHashMap::default(), materials: Vec::new(), material: Vec::new(), thunder: Default::default(), actions, brings: FxHashMap::default(), ways: FxHashMap::default(), awaiting: Vec::new(), when_done: FxHashSet::default(), brought_within: FxHashMap::default(), clicked: Vec::new(), catch: Vec::new(), work_done: Vec::new(), wore: Default::default(), counter: 0 })
+                .insert_resource(Sfx { clips: FxHashMap::default(), materials: Vec::new(), material: Vec::new(), thunder: Default::default(), actions, brings: FxHashMap::default(), ways: FxHashMap::default(), awaiting: Vec::new(), when_done: FxHashSet::default(), brought_within: FxHashMap::default(), clicked: Vec::new(), catch: Vec::new(), work_done: Vec::new(), wore: Default::default(), timber: Default::default(), counter: 0 })
                 .insert_resource(net)
                 .add_systems(Update, play_actions);
             // Crafting has no sound here: nothing plays for it.
@@ -2607,7 +2651,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(GlobalVolume::new(Volume::Linear(1.0)))
             .insert_resource(Settings::default())
-            .insert_resource(Sfx { clips: FxHashMap::default(), materials: Vec::new(), material: Vec::new(), thunder: Default::default(), actions, brings: FxHashMap::default(), ways: FxHashMap::default(), awaiting: Vec::new(), when_done: [tend_bees].into_iter().collect(), brought_within: FxHashMap::default(), clicked: Vec::new(), catch: Vec::new(), work_done: Vec::new(), wore: Default::default(), counter: 0 })
+            .insert_resource(Sfx { clips: FxHashMap::default(), materials: Vec::new(), material: Vec::new(), thunder: Default::default(), actions, brings: FxHashMap::default(), ways: FxHashMap::default(), awaiting: Vec::new(), when_done: [tend_bees].into_iter().collect(), brought_within: FxHashMap::default(), clicked: Vec::new(), catch: Vec::new(), work_done: Vec::new(), wore: Default::default(), timber: Default::default(), counter: 0 })
             .insert_resource(net)
             .insert_resource(Time::<()>::default())
             .insert_resource(LocalPlayer::default())

@@ -57,7 +57,8 @@ pub use voxmar_engine::weather::Weather;
 // 59: a firing finished while the player was away (ServerMessage::Fired).
 // 60: ServerMessage::Shown, what stands on the blocks that show what they hold (a shelf's
 // things), a column at a time to the players who have it.
-pub const PROTOCOL_VERSION: u32 = 60;
+// 61: ServerMessage::Timber, a felled tree going over as one body.
+pub const PROTOCOL_VERSION: u32 = 61;
 
 /// Lines of news a client shows at once (its toasts). The server keeps one fewer waiting for
 /// a player away, so all of it is seen as they come back on with a line still free for
@@ -177,6 +178,10 @@ pub enum ServerMessage {
     /// Blocks changed together in one tick (water and lava flowing), in the order they
     /// changed, in columns the player has.
     Blocks { changes: Vec<(IVec3, BlockId)> },
+    /// A tree was felled: these blocks leave the world now (its logs and leaves, as they
+    /// stood) and go over as one body, as `fall` says; what they give lies where they came
+    /// down once it has come apart (`felling::LIE` after it is down).
+    Timber { fall: voxmar_engine::felling::Fall, blocks: Vec<(IVec3, BlockId)> },
     PlayerState { health: Health, inventory: Inventory, skills: Skills, vitals: Vitals },
     /// The player earned `tenths` of experience in `skill`, for the interface to show.
     Xp { skill: SkillId, tenths: u32 },

@@ -125,6 +125,11 @@
     // head shifts. Worn out: the haft snaps and its pieces fall.
     tool_worn: ["sounds/tool_worn_1.ogg", "sounds/tool_worn_2.ogg"],
     tool_break: ["sounds/tool_break_1.ogg", "sounds/tool_break_2.ogg"],
+    // A felled tree (client timber.rs): giving at its foot and going over, some one to three
+    // seconds before it lands, and coming down through its own boughs. The game plays them
+    // lower and louder for a bigger tree. Our own (tools/generate_sfx.py).
+    tree_creak: ["sounds/tree_creak_1.ogg", "sounds/tree_creak_2.ogg"],
+    tree_crash: ["sounds/tree_crash_1.ogg", "sounds/tree_crash_2.ogg"],
     // Work heard done, from the block, as the server changes it: a block becoming one of `to`
     // (by name, or `tag:TAG`) from one of `from` (any other block, if none). About as loud
     // as placing a block, times `volume`; the first entry that fits is heard. A package

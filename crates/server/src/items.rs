@@ -94,6 +94,21 @@ impl Items {
         }
     }
 
+    /// The id the next drop gets, to tell what was dropped since (`take_since`).
+    pub(crate) fn mark(&self) -> u32 {
+        self.next_id
+    }
+
+    /// Takes back every drop made since `mark`, before any player was told of it.
+    pub(crate) fn take_since(&mut self, mark: u32) -> Vec<ItemStack> {
+        (mark..self.next_id)
+            .filter_map(|id| {
+                self.changed.remove(&id);
+                self.all.remove(&id).map(|d| d.stack)
+            })
+            .collect()
+    }
+
     pub fn spawn(&mut self, stack: ItemStack, body: Loose, pickup_delay: f32) -> u32 {
         self.spawn_for(stack, body, pickup_delay, None, lifetime())
     }

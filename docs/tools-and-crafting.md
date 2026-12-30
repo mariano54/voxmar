@@ -69,12 +69,25 @@ set down as a wall wants an axe like a standing one (whoever has logs has felled
 an axe of stone or better cut into a trunk brings down the tree over the cut: up to 24 logs
 with Steady hands, 40 with Practised, 80 with Copper (`fells` in effects.ron). The chop takes a
 quarter of a log's time more for each log that comes with it, so a six-log oak falls in about
-1.1 s where cutting it log by log took 4.5 s and a ladder. The logs go one a tick from the
-bottom, each dropping, wearing the axe and counting as if cut; then the crown that was theirs
-(nearer a fallen log than any still standing) comes down 16 leaves a tick, one in four shaken for a stick. Only trees: the
+1.1 s where cutting it log by log took 4.5 s and a ladder. Every log wears the axe and counts
+as if cut, and the crown that was theirs (nearer a fallen log than any still standing) comes
+with them, one leaf in four shaken for a stick. Only trees: the
 same wood, joined, with leaves the world grew on it. A log wall, a stump, a snag, a flint axe
 and a tree past the player's most are cut a block at a time. Client and server work it out
 alike, so the cracks keep the server's time.
+
+**The topple.** The tree goes over away from the axe as one body. The server takes all its blocks
+out at once and says how it falls (`Fall`: its hinge, its heading, how far it can tip and how
+long that takes; `ServerMessage::Timber`), trying sixteen ways from straight away from the axe,
+the nearest that lets it lie down. It stops at the ground or a hillside, falls through other
+trees' leaves, and never comes down on or through what a player or a village built: walled in,
+it stops short. What it gives is rolled at the cut and appears where each piece lies, half a
+second after it lands; a save in between drops it at once, so nothing is lost. The client
+(client/src/timber.rs) draws the logs and the outer leaves as blocks turned together, with a
+mesh only the sun sees for their shadow, strews leaves on the way, and lands it with dust, chips
+and a shake of the view by its size and nearness (off with screen shake). Sounds: `tree_creak`
+at the cut, `tree_crash` at the ground, louder and deeper for more logs. Several fall at once;
+past 96 blocks, or half the item renderer's room, a tree is simply gone and its drops lie there.
 
 Stone tools want hard rock. Their heads are **stone heads**, ground at a **grindstone**
 (sand over any cobble, on two sticks, in the hand's grid) from **toolstone**: granite,

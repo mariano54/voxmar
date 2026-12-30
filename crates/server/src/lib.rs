@@ -1283,7 +1283,7 @@ impl Server {
         self.run_processes();
         self.bury_the_dead();
         self.regrow();
-        self.tick_felled();
+        self.tick_felled(false);
         self.look_around();
         self.check_quests();
         self.tick_items();
@@ -1329,6 +1329,8 @@ impl Server {
         self.note_all_deaths();
         // A player who died since the last tick (a command, say) is saved buried.
         self.bury_the_dead();
+        // What a falling tree will leave is lying before the world is written.
+        self.tick_felled(true);
         let Some(save) = &self.save else { return };
         let _span = tracing::info_span!("save_world").entered();
         let started = Instant::now();
