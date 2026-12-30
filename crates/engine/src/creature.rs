@@ -16,12 +16,15 @@
 
 pub mod anatomy;
 pub mod brain;
+pub mod coat;
 pub mod condition;
 pub mod husbandry;
 pub mod model;
 pub mod motion;
 pub mod moves;
 pub mod path;
+pub mod pose;
+pub mod rig;
 pub mod skin;
 pub mod volume;
 
@@ -432,6 +435,15 @@ pub struct BodyDef {
     /// How its skin is painted: eyes, grain, belly, markings ([`skin`]).
     #[serde(default)]
     pub skin: skin::SkinDef,
+    /// The modelled body it is drawn with: a file of `assets/models/creatures` without its
+    /// `.glb` (docs/models.md). Its plan is what the server and the look of others still go
+    /// by, and what is drawn if there is none.
+    #[serde(default)]
+    pub rig: Option<String>,
+    /// How much larger than it was modelled its rig is drawn (over `scale`), for kinds that
+    /// share one.
+    #[serde(default = "unscaled")]
+    pub rig_scale: f32,
     /// Drawn this much larger than its plan's numbers (and its box with it): small animals
     /// a little larger than life, so they read among the grass.
     #[serde(default = "unscaled")]
@@ -978,7 +990,7 @@ pub struct Death {
 
 impl Default for Death {
     fn default() -> Self {
-        Self { seconds: 0.9, fall: 0.3, roll: 90.0, sink: 0.4, drops: None }
+        Self { seconds: 1.2, fall: 0.42, roll: 90.0, sink: 0.4, drops: None }
     }
 }
 
