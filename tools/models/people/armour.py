@@ -84,7 +84,8 @@ def ragged_cape(m, part="cape", low=1.225, tear=0.045):
 
 
 def hide_body(m):
-    m.begin("hide_body", [*TOPS, "trousers/hips"])
+    # Its sleeves are short: the arm shows below them.
+    m.begin("hide_body", [*(p for p in TOPS if p != "body/arm"), "trousers/hips"])
     trunk(m, "trunk", [0.98, 1.04, 1.13, 1.22, 1.31, 1.362, 1.394], lambda y: 0.024 if y < 1.35 else 0.014)
     skirt(m, "skirt", 1.03, 0.700, 0.060, 0.026, rows=2, jag=0.045)
     m.both(lambda: arm(m, "sleeve_r", [-0.24, -0.12, 0.08, 0.45, 0.70], lambda s: 0.024 + 0.012 * (s > 0.6)))

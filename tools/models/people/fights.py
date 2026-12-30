@@ -90,6 +90,10 @@ def strikes():
     return out
 
 
+# The string at the corner of the mouth, the elbow up behind it in line with the arrow.
+CHEEK = P(ar__ik=1, ar__x=0.085, ar__y=1.415, ar__z=0.030, ar__elbow_out=92, ar__fist=0.85)
+
+
 def stances():
     out = [over("ready", 2.4, True, [(0.0, READY)], READY, fn=lambda t: {"y": 0.006 * np.sin(2 * np.pi * t / 1.2), "x": 0.006 * np.sin(2 * np.pi * t / 2.4)}, breathe=0.42)]
     out.append(over("sneak_idle", 3.0, True, [(0.0, P(STAND, y=-0.16, z=0.02, hl__z=-0.10, hr__z=0.10, hr__heel=-14, pelvis__pitch=-14, chest__pitch=-30, neck__pitch=14, head__pitch=-6, **{k.replace(".", "__"): v for k, v in both(pitch=22, elbow=48, out=12).items()}))], P(STAND)))
@@ -103,9 +107,9 @@ def stances():
     side = P(STAND, hl__z=-0.13, hr__z=0.12, hl__yaw=-10, hr__yaw=-70, y=-0.030, pelvis__yaw=-62, chest__yaw=-76, head__yaw=36, al__fist=0.9, ar__fist=0.7, al__guard=0)
     aim = P(side, al__pitch=84, al__out=72, al__elbow=2, al__aim=1, al__up=0, al__across=0, al__edge=0)
     out.append(over("draw", 1.6, False, [
-        (0.0, P(side, al__pitch=30, al__out=20, al__elbow=30, al__aim=1, al__up=-40, ar__pitch=26, ar__elbow=70)),
-        (0.30, P(aim, ar__pitch=78, ar__out=-26, ar__elbow=34)), (0.90, P(aim, ar__pitch=62, ar__out=52, ar__elbow=138, chest__pitch=3)), (1.6, P(aim, ar__pitch=62, ar__out=54, ar__elbow=140, chest__pitch=3))], P(STAND), drawn=0.90, ends=False))
-    out.append(over("loose", 0.7, False, [(0.0, P(aim, ar__pitch=62, ar__out=52, ar__elbow=138)), (0.06, P(aim, ar__pitch=48, ar__out=82, ar__elbow=96, chest__yaw=-82, al__up=5)), (0.30, P(aim, ar__pitch=40, ar__out=74, ar__elbow=80)), (0.70, P(STAND))], P(STAND), ends=False))
+        (0.0, P(side, CHEEK, al__pitch=30, al__out=20, al__elbow=30, al__aim=1, al__up=-40, ar__x=0.10, ar__y=1.10, ar__z=-0.24, ar__elbow_out=30)),
+        (0.30, P(aim, CHEEK, ar__x=0.0, ar__y=1.355, ar__z=-0.40, ar__elbow_out=60)), (0.90, P(aim, CHEEK, chest__pitch=3)), (1.6, P(aim, CHEEK, chest__pitch=3))], P(STAND), drawn=0.90, ends=False))
+    out.append(over("loose", 0.7, False, [(0.0, P(aim, CHEEK)), (0.06, P(aim, CHEEK, ar__x=0.13, ar__z=0.16, ar__fist=0.2, chest__yaw=-82, al__up=5)), (0.30, P(aim, CHEEK, ar__x=0.14, ar__y=1.36, ar__z=0.14, ar__fist=0.3)), (0.70, P(STAND, ar__ik=0.0, ar__x=0.14, ar__y=1.20, ar__z=0.06, ar__elbow_out=60))], P(STAND), ends=False))
     return out
 
 
