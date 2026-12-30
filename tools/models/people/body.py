@@ -147,6 +147,47 @@ def on_face(x, y, out):
     return SKULL + V(x, y, z - out)
 
 
+def faces(m):
+    """Other faces, each laid over the plain one: fine brows, lashes and a fuller mouth; heavy
+    brows over a broad nose; a long nose under brows that slope."""
+    bones = [{"brows": 1}] * 2
+    def brow(part, s, x0, x1, y0, y1, tilt=0.0, out=0.012):
+        side = "r" if s > 0 else "l"
+        at = lambda x, y, o: on_face(s * x, EYE_Y + PX * (y + tilt * (x - x0) / (x1 - x0)), o)
+        ring = lambda o: np.array([at(x1, y1, o), at(x0, y1, o), at(x0, y0, o), at(x1, y0, o)])
+        m.ring_loft(f"{part}_{side}", [ring(-0.004), ring(out)], bones)
+    w = {"head": 1}
+    m.begin("face_fine", ["body/brow"])
+    for s in (-1, 1):
+        brow("brow", s, 0.040, 0.118, 1.95, 2.30, 0.18, 0.010)
+        # Lashes, past the eye's outer corner and along its top.
+        side = "r" if s > 0 else "l"
+        a, b = 0.030, 0.030 + 3 * PX
+        c = [on_face(s * b, EYE_Y + PX * 1.20, 0.0085), on_face(s * a, EYE_Y + PX * 1.14, 0.0085), on_face(s * a, EYE_Y + PX * 0.90, 0.0085), on_face(s * b, EYE_Y + PX * 0.78, 0.0085)]
+        m.decal(m.name(f"lash_{side}"), c if s > 0 else [c[1], c[0], c[3], c[2]], 4, 1, "head")
+    c = [on_face(x, y, 0.004) for x, y in ((1.6 * PX, 0.062), (-1.6 * PX, 0.062), (-1.6 * PX, 0.030), (1.6 * PX, 0.030))]
+    m.decal(m.name("mouth_lips"), c, 4, 2, "head")
+    m.begin("face_heavy", ["body/brow", "body/nose"])
+    for s in (-1, 1):
+        brow("brow", s, 0.020, 0.130, 1.30, 2.50, 0.10, 0.022)
+    _nose(m, 0.024, 0.040, 0.014, 0.196)
+    m.begin("face_long", ["body/brow", "body/nose"])
+    for s in (-1, 1):
+        brow("brow", s, 0.030, 0.126, 1.75, 2.45, -0.75, 0.014)
+    _nose(m, 0.015, 0.024, 0.011, 0.210, 0.072)
+
+
+def _nose(m, bridge, wing, tip, out, low=0.086):
+    at = lambda x, y, z: SKULL + V(x, y, z)
+    w = {"head": 1}
+    pts = [at(bridge, 0.182, -0.150), at(-bridge, 0.182, -0.150), at(tip, low + 0.008, -out), at(-tip, low + 0.008, -out), at(wing, low + 0.004, -0.148), at(-wing, low + 0.004, -0.148), at(0, low - 0.004, -0.150)]
+    R, L, TR, TL, WR, WL, B = [m.vert(p, w) for p in pts]
+    first = len(m.faces)
+    for f in ((L, R, TR), (L, TR, TL), (R, WR, TR), (L, TL, WL), (TL, TR, B), (TR, WR, B), (WL, TL, B)):
+        m.tri(*f, m.name("nose"), "z-" if f in ((L, R, TR), (L, TR, TL)) else None)
+    _out(m, first, at(0, 0.12, -0.12))
+
+
 def face(m):
     """What moves in it. Seen from in front its right side is at the viewer's left, so a
     decal's corners run from +x to -x."""

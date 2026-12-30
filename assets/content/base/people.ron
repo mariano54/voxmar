@@ -19,6 +19,7 @@
             ],
             hair: [(piece: "hair_short", share: 3.0), (piece: "hair_cropped", share: 1.6), (piece: "hair_parted", share: 2.0), (piece: "hair_curly", share: 1.4), (piece: "hair_ring", share: 0.7), (piece: "hair_long", share: 0.6)],
             beard: [(piece: "", share: 3.0), (piece: "beard_short", share: 1.6), (piece: "beard_full", share: 1.4), (piece: "moustache", share: 1.0)],
+            face: [(piece: "", share: 1.4), (piece: "face_heavy"), (piece: "face_long")],
         ),
         "woman": (
             share: 1.0,
@@ -29,6 +30,7 @@
                 (share: 0.9, shoulders: 0.92, hips: 1.08, legs: 0.90, head: 1.05, limbs: 0.95, size: 0.95),               // short
             ],
             hair: [(piece: "hair_long", share: 2.0), (piece: "hair_bun", share: 2.2), (piece: "hair_braid", share: 2.2), (piece: "hair_curly", share: 1.0), (piece: "hair_parted", share: 0.5)],
+            face: [(piece: "face_fine", share: 3.0), (piece: "", share: 0.6), (piece: "face_long", share: 0.3)],
         ),
     },
     irises: [(96, 66, 42), (112, 84, 44), (74, 96, 60), (70, 104, 140), (88, 98, 108), (58, 42, 34)],

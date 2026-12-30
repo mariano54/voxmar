@@ -99,6 +99,9 @@ pub struct Figure {
     pub hair: Choice,
     #[serde(default)]
     pub beard: Choice,
+    /// Features laid over the body's own.
+    #[serde(default)]
+    pub face: Choice,
 }
 
 /// What a calling's people are like.
@@ -258,7 +261,7 @@ impl People {
             if figure.builds.is_empty() || figure.hair.is_empty() {
                 return Err(format!("{FILE}: the figure `{name}` has no build or no hair"));
             }
-            for p in figure.hair.iter().chain(&figure.beard) {
+            for p in figure.hair.iter().chain(&figure.beard).chain(&figure.face) {
                 piece(&p.piece, name)?;
             }
         }
@@ -341,7 +344,7 @@ impl People {
             look.wear.push(("body".into(), 0));
             let hair = def.hair.get(figure_name).unwrap_or(&figure.hair);
             let beard = if figure.beard.is_empty() { &figure.beard } else { def.beard.as_ref().unwrap_or(&figure.beard) };
-            for (i, choice) in [hair, beard].into_iter().enumerate() {
+            for (i, choice) in [hair, beard, &figure.face].into_iter().enumerate() {
                 if let Some(p) = draw(choice, |p| p.share, roll(10 + i as u64)) {
                     look.put_on(&p.piece, &p.dyes);
                 }
@@ -373,7 +376,7 @@ impl People {
         let figure = draw(&figures, |f| f.share, roll(3));
         let build = figure.and_then(|f| draw(&f.builds, |b| b.share, roll(4)).copied()).unwrap_or_default();
         let mut look = PersonLook { build, wear: vec![("body".into(), 0)], dyes: vec![dyes], manner: String::new() };
-        for (i, choice) in figure.into_iter().flat_map(|f| [&f.hair, &f.beard]).chain(&p.wear).enumerate() {
+        for (i, choice) in figure.into_iter().flat_map(|f| [&f.hair, &f.beard, &f.face]).chain(&p.wear).enumerate() {
             if let Some(p) = draw(choice, |p| p.share, roll(10 + i as u64)) {
                 look.put_on(&p.piece, &p.dyes);
             }

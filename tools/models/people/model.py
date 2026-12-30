@@ -12,6 +12,7 @@ def make():
     rig = frame.skeleton()
     mesh = Dress()
     body.body(mesh)
+    body.faces(mesh)
     hair.make(mesh)
     clothes.make(mesh)
     armour.make(mesh)

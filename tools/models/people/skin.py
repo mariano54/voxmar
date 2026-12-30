@@ -10,14 +10,14 @@ from .paint import SLOT
 
 LEGEND = {
     "s": (SLOT["skin"], 1.0), "d": (SLOT["skin"], 0.84), "l": (SLOT["skin"], 0.70), "w": (SLOT["white"], 1.0), "v": (SLOT["white"], 0.80), "k": (SLOT["pupil"], 1.0), "i": (SLOT["iris"], 1.22), "I": (SLOT["iris"], 0.95),
-    "m": (SLOT["mouth"], 1.0), "M": (SLOT["mouth"], 0.7), "t": (SLOT["tooth"], 1.0), "b": (SLOT["brow"], 1.0),
+    "m": (SLOT["mouth"], 1.0), "M": (SLOT["mouth"], 0.7), "t": (SLOT["tooth"], 1.0), "b": (SLOT["brow"], 1.0), "P": (SLOT["lips"], 0.94), "p": (SLOT["lips"], 1.14),
 }
 
 
 def paint(b, skin):
     t = b.t
     body = b.on("body/")
-    b.flesh(body)
+    b.flesh(body | b.on("face_heavy/nose", "face_long/nose"))
     # Shadow under the chin and where the neck goes into the shoulders, in the elbow's and
     # the knee's bend, and the knuckles and knees a little flushed.
     b.light(b.on("body/neck") & (b.y > 1.43), -0.16)
@@ -40,7 +40,10 @@ def paint(b, skin):
         skin.paint_decal(f"body/iris_{side}", ["k", "i"], LEGEND)
         skin.paint_decal(f"body/lid_{side}", ["ddd", "lll"], LEGEND)
     skin.paint_decal("body/mouth", ["ttt", "MmM"], LEGEND)
-    b.put(b.on("body/brow"), "brow", 1.0)
+    b.put(b.on("body/brow", "face_fine/brow", "face_heavy/brow", "face_long/brow"), "brow", 1.0)
+    for side in ("l", "r"):
+        skin.paint_decal(f"face_fine/lash_{side}", ["kkkk"], LEGEND)
+    skin.paint_decal("face_fine/mouth_lips", ["PPPP", "pppp"], LEGEND)
 
 
 def head_(b):
@@ -60,7 +63,7 @@ def head_(b):
     b.light(front & (hy < 0.012) & (hx < 2.0), 0.07)
     b.light(head & (hy < 0.03) & (b.n[:, 1] < -0.3), -0.18)
     b.light(head & (np.abs(b.n[:, 0]) > 0.7) & (hy < 0.09), -0.06)
-    nose = b.on("body/nose")
+    nose = b.on("body/nose", "face_heavy/nose", "face_long/nose")
     ny = b.y - SKULL[1]
     b.put(nose & (ny < 0.115), "flush", 1.02)
     b.light(nose & (np.abs(b.n[:, 0]) > 0.45), -0.13)
