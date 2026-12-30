@@ -51,6 +51,10 @@ use rig::{Limbs, Shaped, limb, placed};
 /// `models/held/NAME.glb` in it.
 pub const MODELS: &str = "models/held";
 
+/// The least sky light the hands have (0 to 15): deep in a cave or under water they are dim,
+/// never a black shape.
+const LEAST_LIGHT: u8 = 4;
+
 pub struct HeldPlugin;
 
 impl Plugin for HeldPlugin {
@@ -316,7 +320,7 @@ fn show(
     let measured = match motion.lit {
         Some((cell, light, at)) if cell == eye_cell && now - at < handling.body.measure_seconds => light,
         _ => {
-            let light = [sky_light(&world, eye_cell), block_light(&world, eye_cell)];
+            let light = [sky_light(&world, eye_cell).max(LEAST_LIGHT), block_light(&world, eye_cell)];
             motion.lit = Some((eye_cell, light, now));
             light
         }

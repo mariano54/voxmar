@@ -32,7 +32,7 @@ struct Model {
 
 const IN_VIEW: u32 = 1u << 8u;
 // What the player holds is always seen a little, in the darkest cave: never a black shape.
-const NEVER_BLACK: f32 = 0.028;
+const NEVER_BLACK: f32 = 0.04;
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,

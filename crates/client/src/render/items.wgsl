@@ -350,7 +350,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var lit = shade_normal(albedo, in.world_position, world_normal, ambient_shade(world_normal), sky, block, 1.0, sprite, false);
     if (item.flags & FLAG_HELD) != 0u {
         // Never a black shape in the darkest cave (as `models.wgsl`'s).
-        lit += albedo * 0.028;
+        lit += albedo * 0.04;
     }
     return vec4(apply_fog(lit, in.world_position), 1.0);
 }
