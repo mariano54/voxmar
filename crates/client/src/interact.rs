@@ -370,8 +370,8 @@ fn break_and_place(
             Some((pos, progress)) if pos == hit.block => {
                 let step = time.delta_secs() / target.mining_seconds.max(0.05);
                 let block = world.block(pos).unwrap_or(BlockId::AIR);
-                // A tap sound with every stroke while mining, rising a little as it nears giving;
-                // the last one is the break.
+                // A tap sound with every stroke while mining, rising a
+                // little as it nears giving; the last one is the break.
                 let taps = taps_in(target.mining_seconds);
                 if progress + step < 1.0 && ((progress + step) * taps).floor() > (progress * taps).floor() {
                     cues.write(SoundCue::for_block(&world, block, Cue::Hit).pitched(0.96 + 0.1 * progress).scaled(0.85 + 0.25 * progress));

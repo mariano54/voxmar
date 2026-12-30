@@ -40,7 +40,7 @@ pub const FILE: &str = "player_look.ron";
 const SNAP: f32 = 8.0;
 
 /// How much larger than in a player's own view a modelled thing is in another's hand.
-const HELD_SCALE: f32 = 1.1;
+const HELD_SCALE: f32 = 1.4;
 
 /// How other players are shown moving (`player_look.ron`); how they look is `people.ron`'s.
 #[derive(Resource, Clone, Debug, Deserialize)]

@@ -74,6 +74,7 @@ mod weather;
 mod workers;
 mod world;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -790,6 +791,9 @@ fn setup(
     // windows by the light through them;
     // opaque ones vary their textures from block to block as their data says.
     let mut layers = vec![LayerInfo::default(); block_textures.len()];
+    for (layer, glow) in layers.iter_mut().zip(textures::own_glow(registry)) {
+        layer.glow = glow;
+    }
     for id in 0..registry.len() {
         let block = voxmar_engine::block::BlockId(id as u16);
         let info = registry.info(block);
@@ -797,7 +801,6 @@ fn setup(
         let variety = def.texture_variety;
         for face in Face::ALL {
             let layer = &mut layers[info.layers[face as usize] as usize];
-            layer.glow = layer.glow.max(info.emission as f32 / 15.0);
             // Only a face drawn its own way glows by the light through it (one without a
             // drawing takes the first layer), as the registry's load check counts them.
             layer.through |= def.lit_through && def.textures.face(face).is_some();
@@ -847,12 +850,51 @@ fn setup(
         }
         layers[layer].animation = Some(render::Animation { first, frames, ticks: animation.ticks });
     }
+    // The blocks of a drawing larger than a block (`sheets.ron`) go after those: every face
+    // of a texture that has one shows its own piece. So does the rock round an ore, with the
+    // ore alone as an overlay over it, unless the ore glows, which its whole drawing must do.
+    let sheets: HashMap<String, render::Variants> = source
+        .block_sheets(registry.textures(), size)
+        .into_iter()
+        .map(|(name, (blocks, pieces))| {
+            let first = block_textures.len() as u16;
+            let count = pieces.len() as u8;
+            for mut piece in pieces {
+                piece.fill_transparent();
+                block_textures.push(piece);
+                layers.push(LayerInfo::default());
+            }
+            (name, render::Variants { first, count, across: blocks as u8 })
+        })
+        .collect();
+    let mut ores: Vec<(Rgba, u16)> = Vec::new();
+    for (layer, (r, ore)) in registry.textures().iter().zip(source.ores(registry.textures(), size)).enumerate() {
+        let Some(&sheet) = sheets.get(r.under.as_ref().unwrap_or(&r.name)) else { continue };
+        if let Some(ore) = ore {
+            if layers[layer].glow > 0.0 || layers[layer].overlay.is_some() {
+                continue;
+            }
+            // The deep forms share their ores' drawings.
+            let over = ores.iter().find(|(drawn, _)| *drawn == ore).map(|&(_, at)| at).unwrap_or_else(|| {
+                let at = block_textures.len() as u16;
+                block_textures.push(ore.clone());
+                layers.push(LayerInfo::default());
+                ores.push((ore, at));
+                at
+            });
+            layers[layer].overlay = Some((over, Tint::None));
+        }
+        if !see_through[layer] && r.tint.is_none() {
+            layers[layer].variety = default();
+            layers[layer].variants = Some(sheet);
+        }
+    }
     // Other drawings of a texture its pack gives (`variants.ron`) go after those, each a
     // layer of its own, which the terrain shader picks among by each block's position. They
     // are drawn to run on into each other, lit from one side, so such a texture is neither
     // turned nor mirrored.
     for (layer, alternates) in source.block_variants(registry.textures(), size).into_iter().enumerate() {
-        if alternates.is_empty() || layers[layer].animation.is_some() {
+        if alternates.is_empty() || layers[layer].animation.is_some() || layers[layer].variants.is_some() {
             continue;
         }
         layers[layer].variety = default();
@@ -865,7 +907,7 @@ fn setup(
             block_textures.push(alternate);
             layers.push(LayerInfo { variants: None, ..layers[layer].clone() });
         }
-        layers[layer].variants = Some(render::Variants { first, count });
+        layers[layer].variants = Some(render::Variants { first, count, across: 0 });
     }
     // How things are held in the hand (`held.ron`), and the models of those that have one.
     let handled = held::load(source.held_books(), registry);
@@ -874,6 +916,7 @@ fn setup(
         commands.insert_resource(held::Catalog::load(handling, registry, &mut bank, |name| source.held_model(name)));
     }
     commands.insert_resource(bank);
+    info!("{} block texture layers", block_textures.len());
     ui::skin::load(&mut source, &mut images);
     ui::skin::set_font(settings.font, &mut fonts);
     let colormaps = source.colormaps();

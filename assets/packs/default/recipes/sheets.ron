@@ -1,0 +1,108 @@
+// Drawings larger than a block (sheets.ron): the ground and rock seen most, drawn over three
+// or four blocks each way, so a cliff, a cave wall or a dune shows no block's own mark again
+// and again, and its broad light and dark run on from block to block. Each is drawn as its
+// one-block texture is (soil.ron, stone.ron), which still serves icons and single blocks.
+(
+    textures: {
+        "block/deepslate_sheet": (size: (64, 64), palettes: {"main": "deepslate"}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (5, 6), octaves: 2, amount: 0.24), Noise(cells: (8, 32), octaves: 2, amount: 0.36)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1"}, sprites: [["..dddddd", "dddddddd", ".dddddd."], ["lllllll..", ".lllllllll", "...llllll"], [".dddd.", "dddddd"], ["..llllll", ".llllll."], ["ddddddddd", "..dddddd."], ["lllll", ".llll"], ["ddd", ".dd"], ["dddd"]], count: 96, spacing: 4.6),
+        ]),
+        "block/dirt_sheet": (size: (64, 64), palettes: {"main": "dirt", "pebble": "pebble"}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (5, 6), octaves: 2, amount: 0.22), Noise(cells: (16, 16), octaves: 2, amount: 0.27)], clean: true),
+            Scatter(legend: {'h': "main:4", 'l': "+1", 'd': "-1", 'k': "main:0"}, sprites: [["....", ".hl.", "llll", ".dd."], ["hll", "lll", ".dd"], [".l.", "lll", "dd."], ["ll", "dd"], [".dd", "dd."], ["kd"], ["d"]], count: 384, spacing: 2.6),
+            Scatter(legend: {'p': "pebble:2", 'q': "pebble:1", 'r': "pebble:0", 'd': "-1"}, sprites: [["pq", "dd"], ["pq.", "qrr", ".dd"], ["q", "d"]], count: 32, spacing: 7.0, margin: 2),
+        ]),
+        "block/cobblestone_sheet": (size: (64, 64), palettes: {"main": "stone"}, layers: [
+            Paint(palette: "main", base: 0.62, shade: [
+                Cells(count: (12, 12), jitter: 0.75, value: 0.2, edge: -0.62, bevel: 0.3, lip: 0.04, round: 0.18, warp: 1.0, straddle: true),
+                Noise(cells: (32, 32), amount: 0.12),
+            ], clean: true),
+        ]),
+        "block/daub_sheet": (size: (48, 48), palettes: {"main": ["#b2a285", "#beae91", "#c9b99b", "#d2c2a5", "#dbccb0"], "straw": ["#bda677", "#dccb9f"]}, layers: [
+            Paint(palette: "main", base: 0.56, shade: [Noise(cells: (5, 6), octaves: 2, amount: 0.12), Noise(cells: (12, 9), amount: 0.12)], clean: true),
+            Scatter(legend: {'s': "straw:0", 't': "straw:1", 'd': "-1"}, sprites: [["st"], ["t", "s"], [".s", "t."], ["ddd"], ["dd"]], count: 34, spacing: 5.0),
+        ]),
+        "block/sand_sheet": (size: (48, 48), palettes: {"main": "sand"}, layers: [
+            Paint(palette: "main", base: 0.52, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.096), Noise(cells: (9, 15), octaves: 2, amount: 0.34)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1", 'k': "main:0"}, sprites: [["lll.", ".ddd"], [".ll", "dd."], ["ll"], ["d"], ["l"], ["k"], ["dd"]], count: 180, spacing: 2.8),
+        ]),
+        "block/gravel_sheet": (size: (48, 48), palettes: {"main": "gravel", "warm": ["#6b5d54", "#85756a", "#9f8e80", "#b9a897"]}, layers: [
+            Paint(palette: "main", base: 0.1, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.06), Noise(cells: (12, 12), amount: 0.2)]),
+            Scatter(legend: {'p': "main:5", 'q': "main:4", 'r': "main:3", 's': "main:2", 't': "main:1", 'P': "warm:3", 'Q': "warm:2", 'R': "warm:1", 'T': "warm:0"}, sprites: [
+                [".pq.", "qrrs", "rsst", ".tt."], [".qq.", "qrrs", ".st."], ["pqr", "rst"], [".rr", "rss", "stt"], ["qr", "st"], ["pq.", "qrs", ".tt"], [".PQ.", "QRRT", ".TT."], ["QR", "RT"], ["rs.", "sst"],
+            ], count: 306, spacing: 2.4),
+        ]),
+        "block/slate_sheet": (size: (48, 48), palettes: {"main": "slate"}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.12), Noise(cells: (6, 24), octaves: 2, amount: 0.34)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1"}, sprites: [["..dddddd", "dddddddd", ".dddddd."], ["lllllll..", ".lllllllll", "...llllll"], [".dddd.", "dddddd"], ["..llllll", ".llllll."], ["ddddddddd", "..dddddd."], ["lllll", ".llll"], ["ddd", ".dd"], ["dddd"]], count: 49, spacing: 4.6),
+        ]),
+        "block/limestone_sheet": (size: (48, 48), palettes: {"main": "limestone"}, layers: [
+            Paint(palette: "main", base: 0.54, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.12), Noise(cells: (9, 24), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1"}, sprites: [["..dddddd", "dddddddd", ".dddddd."], ["lllllll..", ".lllllllll", "...llllll"], [".dddd.", "dddddd"], ["..llllll", ".llllll."], ["ddddddddd", "..dddddd."], ["lllll", ".llll"], ["ddd", ".dd"], ["dddd"]], count: 44, spacing: 4.6),
+        ]),
+        "block/granite_sheet": (size: (48, 48), palettes: {"main": "granite", "fleck": ["#5c4642", "#c3a091", "#d2b5a6"]}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.096), Noise(cells: (12, 12), octaves: 2, gain: 0.7, amount: 0.5)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1", 'p': "fleck:1", 'q': "fleck:2", 'k': "fleck:0"}, sprites: [["p", "d"], ["qp", ".d"], ["k"], ["ll", "dd"], ["kd"], ["dd", "ll"], [".l", "ld"], ["ll"], ["dd"], ["lll", ".dd"]], count: 234, spacing: 2.4),
+        ]),
+        "block/andesite_sheet": (size: (48, 48), palettes: {"main": "andesite"}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.132), Noise(cells: (12, 12), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1"}, sprites: [["..dddddd", "dddddddd", ".dddddd."], ["lllllll..", ".lllllllll", "...llllll"], [".dddd.", "dddddd"], ["..llllll", ".llllll."], ["ddddddddd", "..dddddd."], ["lllll", ".llll"], ["ddd", ".dd"], ["dddd"]], count: 140, spacing: 3.2),
+        ]),
+        "block/diorite_sheet": (size: (48, 48), palettes: {"main": "diorite", "fleck": ["#77787f", "#8d8e92"]}, layers: [
+            Paint(palette: "main", base: 0.62, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.084), Noise(cells: (12, 12), octaves: 2, amount: 0.34)], clean: true),
+            Scatter(legend: {'l': "+1", 'k': "fleck:0", 'j': "fleck:1"}, sprites: [["kj"], ["j", "k"], [".j", "jk"], ["jk", "l."], ["ll"], ["k"], ["j"]], count: 162, spacing: 2.9),
+        ]),
+        "block/tuff_sheet": (size: (48, 48), palettes: {"main": "tuff"}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.132), Noise(cells: (12, 24), octaves: 2, amount: 0.36)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1"}, sprites: [["..dddddd", "dddddddd", ".dddddd."], ["lllllll..", ".lllllllll", "...llllll"], [".dddd.", "dddddd"], ["..llllll", ".llllll."], ["ddddddddd", "..dddddd."], ["lllll", ".llll"], ["ddd", ".dd"], ["dddd"]], count: 86, spacing: 4.1),
+        ]),
+        "block/basalt_sheet": (size: (48, 48), palettes: {"main": "basalt"}, layers: [
+            Paint(palette: "main", base: 0.52, shade: [Cells(count: (12, 6), jitter: 0.7, value: 0.2, edge: -0.3, bevel: 0.16, warp: 0.8, stretch: (1.0, 2.5), seed: 7), Noise(cells: (24, 6), octaves: 2, amount: 0.15)], clean: true),
+            Paint(palette: "main", base: 0.05, mask: [Speckle(chance: 0.02, amount: 1.0, seed: 9)]),
+        ]),
+        "block/clay_sheet": (size: (48, 48), palettes: {"main": "clay"}, layers: [
+            Paint(palette: "main", base: 0.52, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.096), Noise(cells: (9, 15), octaves: 2, amount: 0.4)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1"}, sprites: [["ddd", "lll"], [".dd", "ll."], ["lll."], ["dd"]], count: 72, spacing: 4.0),
+        ]),
+        "block/coarse_dirt_sheet": (size: (48, 48), palettes: {"main": "dirt", "pebble": "pebble", "grit": ["#6a5b4c", "#7d6d5c", "#8f7f6e", "#a19180"]}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (12, 12), octaves: 2, amount: 0.27)], clean: true),
+            Scatter(legend: {'h': "main:4", 'l': "+1", 'd': "-1", 'k': "main:0"}, sprites: [["....", ".hl.", "llll", ".dd."], ["hll", "lll", ".dd"], [".l.", "lll", "dd."], ["ll", "dd"], [".dd", "dd."], ["kd"], ["d"]], count: 216, spacing: 2.6),
+            Scatter(legend: {'p': "pebble:2", 'q': "pebble:1", 'r': "pebble:0", 'd': "-1"}, sprites: [["pq", "dd"], ["pq.", "qrr", ".dd"], ["q", "d"]], count: 18, spacing: 7.0, margin: 2),
+            Scatter(legend: {'p': "grit:3", 'q': "grit:2", 'r': "grit:1", 's': "grit:0", 'd': "-1"}, sprites: [["pq.", "qrs", ".dd"], ["pq", "rs", "dd"], [".pq.", "pqrs", "qrs.", ".dd."], ["q", "d"], ["qr", "dd"]], count: 108, spacing: 3.2),
+        ]),
+        "block/mossy_cobblestone_sheet": (size: (48, 48), palettes: {"main": "stone", "moss": "moss_overlay"}, layers: [
+            Paint(palette: "main", base: 0.62, shade: [
+                Cells(count: (9, 9), jitter: 0.75, value: 0.2, edge: -0.62, bevel: 0.3, lip: 0.04, round: 0.18, warp: 1.0, straddle: true),
+                Noise(cells: (24, 24), amount: 0.12),
+            ], clean: true),
+            Scatter(legend: {'h': "moss:3", 'l': "moss:2", 'm': "moss:1", 'd': "moss:0", 's': "-1"}, sprites: [
+                [".hll..", "hlmlm.", "lmmdmm", "mdsdsd", ".s.s.s"], [".hl.", "lmml", "mmdm", "d.sd"], ["hl.", "lmm", ".ds"], ["lm.", "mdm", "s.d"], ["lm", "ds"], ["m.", "sd"],
+            ], count: 54, spacing: 4.2),
+        ]),
+        "block/podzol_top_sheet": (size: (48, 48), palettes: {"main": "podzol", "needle": ["#7a5636", "#916a43", "#a88052"]}, layers: [
+            Paint(palette: "main", base: 0.42, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.12), Noise(cells: (12, 12), octaves: 2, amount: 0.45)], clean: true),
+            Scatter(legend: {'n': "needle:1", 'l': "needle:2", 'm': "needle:0", 'd': "-1", 'k': "main:0"}, sprites: [["..n", ".nd", "m.."], ["lnm", ".dd"], ["nml", "dd."], ["ln", ".m"], ["kk"], ["m", "n"], ["nnm.", ".ddd"]], count: 135, spacing: 3.0),
+        ]),
+        "block/red_earth_sheet": (size: (48, 48), palettes: {"main": "red_earth", "pebble": ["#8d5a42", "#b07a5a", "#c89a78"]}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.12), Noise(cells: (12, 12), octaves: 2, amount: 0.27)], clean: true),
+            Scatter(legend: {'h': "main:4", 'l': "+1", 'd': "-1", 'k': "main:0"}, sprites: [["....", ".hl.", "llll", ".dd."], ["hll", "lll", ".dd"], [".l.", "lll", "dd."], ["ll", "dd"], [".dd", "dd."], ["kd"], ["d"]], count: 216, spacing: 2.6),
+            Scatter(legend: {'p': "pebble:2", 'q': "pebble:1", 'r': "pebble:0", 'd': "-1"}, sprites: [["pq", "dd"], ["pq.", "qrr", ".dd"], ["q", "d"]], count: 18, spacing: 7.0, margin: 2),
+            Scatter(legend: {'l': "+1", 'd': "-1"}, sprites: [[".llll.", "lllll.", ".ddddd"], [".lll", "llll", "ddd."], ["dddd", ".ll."]], count: 45, spacing: 5.0),
+        ]),
+        "block/snow_sheet": (size: (48, 48), palettes: {"main": "snow"}, layers: [
+            Paint(palette: "main", base: 0.62, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.084), Noise(cells: (9, 9), octaves: 2, amount: 0.4)], clean: true),
+            Scatter(legend: {'l': "main:5", 'd': "-1"}, sprites: [["l"], [".ll", "dd."], ["dd"], ["ll"]], count: 63, spacing: 4.0),
+        ]),
+        "block/sandstone_top_sheet": (size: (48, 48), palettes: {"main": "sandstone"}, layers: [
+            Paint(palette: "main", base: 0.62, shade: [Noise(cells: (12, 12), octaves: 2, amount: 0.35), Speckle(chance: 0.12, amount: -0.25), Speckle(chance: 0.08, amount: 0.25, seed: 5)]),
+        ]),
+        // Worn faces of rock a shade apart, some as broad as a block, fewer small hollows, a
+        // hairline crack here and there; nothing small and light.
+        "block/stone_sheet": (size: (64, 64), palettes: {"main": ["#707177", "#7a7b80", "#838488", "#8c8c8e", "#949392", "#9b9997"]}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 5), octaves: 2, amount: 0.42), Noise(cells: (11, 14), amount: 0.16)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1"}, sprites: [["...dddddd..", ".dddddddddd", "ddddddddddd", ".ddddddd..."], ["..lllllll", ".llllllll", "lllllllll", "..lllll.."], ["..dddd.", ".dddddd", "dddddd.", ".ddd..."], ["..llll.", ".llllll", "lllll.."], ["dddd..", ".ddddd", "..ddd."]], count: 40, spacing: 7.0),
+            Scatter(legend: {'d': "-1"}, sprites: [["d......", ".dd....", "...d...", "...dd..", ".....dd"], ["....d", "...d.", "..dd.", ".d...", "d...."], ["dd....", "..ddd.", ".....d"]], count: 9, spacing: 15.0),
+        ]),
+    },
+)
