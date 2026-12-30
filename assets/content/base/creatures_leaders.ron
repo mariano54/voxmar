@@ -91,7 +91,7 @@
             temperament: (aggression: 0.85, fear: 0.0, nervousness: 0.2, energy: 0.5),
             senses: (sight: 16.0, hearing: 22.0),
             leash: 32.0,
-            loot: [(item: "silk", count: (2, 4)), (item: "venom_sac"), (item: "gold_coin", count: (3, 8)), (item: "bone_lockpick", chance: 0.35, rarity: Uncommon)],
+            loot: [(item: "silk", count: (2, 4)), (item: "venom_sac"), (item: "gold_coin", count: (2, 5)), (item: "bone_lockpick", chance: 0.35, rarity: Uncommon)],
         ),
         (
             // A tall one among the shamblers, still in the rags of a watch it kept. Slow: a
@@ -115,7 +115,7 @@
             temperament: (aggression: 0.9, fear: 0.0, nervousness: 0.1, energy: 0.3, sociability: 0.5),
             senses: (sight: 18.0, hearing: 24.0),
             leash: 40.0,
-            loot: [(item: "bone", count: (2, 3)), (item: "gold_coin", count: (4, 10)), (item: "bone_club", chance: 0.12, rarity: Uncommon), (item: "stone_sword", chance: 0.12, rarity: Uncommon), (item: "bone_lockpick", chance: 0.35, rarity: Uncommon)],
+            loot: [(item: "bone", count: (2, 3)), (item: "gold_coin", count: (3, 6)), (item: "bone_club", chance: 0.12, rarity: Uncommon), (item: "stone_sword", chance: 0.12, rarity: Uncommon), (item: "bone_lockpick", chance: 0.35, rarity: Uncommon)],
         ),
     ],
 )

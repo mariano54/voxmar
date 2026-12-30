@@ -48,6 +48,22 @@ the way, stretched three to five times for someone who does not.
 | 24:00 on | From the second day, now and then something leads the pack (docs/creature-ai.md, "Leaders"): the fight that needs the dodge, and pays for it. |
 | 35:00 to 50:00 | Hide boots made: **Sure-footed**, and hills are walked up rather than hopped up. |
 
+The bot's own times are as they were: the lit hearth at 139 s (124 to 148 before) and the lit
+Crucible Kiln at 408 s (382 to 416), 45 new things in its first three minutes. The opening
+quests add reasons to do what it already did, not work.
+
+### What lies near a real spawn
+
+`first_hour_census` (server/src/spawn_kit.rs, ignored; `SEEDS=1,2`), ten worlds, blocks across the
+ground to the nearest of each within 192, at the surface (coal and chests down to 40 under it):
+
+| Log | Hard rock | Sand | Clay | Wild wheat | Coal seam | Coal sample | Copper sample | Locked chest | Village |
+|---|---|---|---|---|---|---|---|---|---|
+| 11 (45 at worst) | 16 (52) | 16 (27) | 19 (38) | 48 (131) | 94 (191) | 120 (none) | 160 (none) | 104 (none) | about 700 (148 to 908) |
+
+Four to ten biomes lie within 300 blocks. So the first tools are a minute's walk apart, coal is
+the first real outing, and a village a journey: the walk is never the stall.
+
 ### What makes it so
 
 - **The opening** (`spawn_kit.ron`, server/src/spawn_kit.rs). `view` scores 32 ways round the
@@ -59,10 +75,12 @@ the way, stretched three to five times for someone who does not.
   minutes. An older save keeps its land and sky. No terrain changed.
 - **One thread on the tracker** (`then`, docs/quests.md) and **rewards taken on the spot** (Y).
 - **Finds** (`finds.ron`, server/src/finds.rs): a bird's nest in leaves, a lost pouch in turf,
-  gravel or clay, a geode in rock (with a pickaxe), a hidden clutch in grass. About one block in
-  a hundred hides one, the first of each kind comes sooner, none comes within 25 blocks of the
-  last, and a dry run ends for certain. What they hold is worth less than the work around
-  them; nothing in them skips a main quest. Never from what a player set down (turf, not dirt,
+  gravel or clay, a geode in rock (with a pickaxe), a hidden clutch in grass. A nest comes once
+  in some 90 leaves (a felled tree in four or so), a geode in 120 stones, a pouch in 155 blocks
+  of turf and a clutch in 160 of grass; the first of each comes sooner (within 50 to 60
+  blocks), none within 25 blocks of the last, and a dry run ends for certain. They are worth
+  little, for the surprise and not the income: a pouch's one to three coins are under a coin a
+  minute of digging, and nothing in them skips a main quest. Never from what a player set down (turf, not dirt,
   for that reason).
 - **Felling** (docs/tools-and-crafting.md), **Leaders** (docs/creature-ai.md), **Sure-footed**
   (`step_up` in effects.ron: 1 block, never more than a jump lifts anyone, so the server's move

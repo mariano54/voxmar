@@ -502,7 +502,7 @@
             tasks: [[Kill("scarred_wolf", 1)], [Kill("bristleback", 1)], [Kill("brood_crawler", 1)], [Kill("hollow_warden", 1)]],
             after: ["something_hostile"],
             side: true,
-            rewards: [Xp("attack", 90.0), Xp("hitpoints", 60.0), Item("gold_coin", 12)],
+            rewards: [Xp("attack", 90.0), Xp("hitpoints", 60.0), Item("gold_coin", 8)],
         ),
         (
             name: "sharpening_up", age: "nomad", branch: "combat", title: "Sharpening Up",

@@ -13,7 +13,8 @@ use crate::actions::Tool;
 
 /// Leaves that come down in one tick, at most.
 const LEAVES_A_TICK: usize = 16;
-/// Of the leaves that come down, one in this many is shaken for a stick, as one pulled is.
+/// Of the leaves that come down, one in this many is shaken for a stick and looked through
+/// for a nest (`finds`), as one pulled is.
 const SHAKEN: usize = 4;
 
 /// A tree on its way down.
@@ -67,6 +68,9 @@ impl Server {
                 let from = tree.leaves.len().saturating_sub(LEAVES_A_TICK);
                 let falling: Vec<IVec3> = tree.leaves.drain(from..).filter(|&at| self.block(at).is_some_and(|b| self.content.blocks.def(b).has_tag("leaves"))).collect();
                 for &at in falling.iter().step_by(SHAKEN) {
+                    if let Some(leaf) = self.block(at) {
+                        self.seek(tree.agent, at, leaf, tree.held);
+                    }
                     self.reward_break(tree.agent, at, Some(tree.held));
                 }
                 self.set_blocks(&falling.into_iter().map(|at| (at, BlockId::AIR)).collect::<Vec<_>>());
