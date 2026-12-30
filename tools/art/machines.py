@@ -44,7 +44,7 @@ MATERIALS = {
     'head': ['head:0', 'head:1', 'head:2'],
     # A treasure chest's lock plate, in its age's metal (default's `lock_*` palettes).
     'lock': ['lock:0', 'lock:1', 'lock:2'],
-    'ink': ['#1a140e'],
+    'ink': ['line'],
     'glint': ['#fff6e0'],
 }
 TIERS = {'lv': 'tier_lv', 'mv': 'tier_mv', 'hv': 'tier_hv'}

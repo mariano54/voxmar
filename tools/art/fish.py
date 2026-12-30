@@ -11,7 +11,7 @@ import math
 import os
 
 N = 32
-INK = '#1a140e'
+INK = 'line'
 EYE = '#f6f2e8'
 COOKED = '"fish_cooked"'
 DULL = {'glow': '["#5a3014"]', 'glint': '["#e8c890"]'}

@@ -2,21 +2,21 @@
 // makes its cobbled, polished and brick forms from the rock's `main` palette.
 (
     palettes: {
-        "moss_overlay": ["#3d5a24", "#4f7029", "#628532", "#779a3c"],
-        "stone": ["#5e5f63", "#6c6d70", "#7a7a7c", "#878788", "#949493", "#a3a2a0"],
-        "granite": ["#6a4840", "#7d574d", "#90665a", "#a27667", "#b38877", "#c39b8a"],
+        "moss_overlay": ["#47563a", "#586a40", "#6b7d49", "#829358"],
+        "stone": ["#62636a", "#717277", "#7f8083", "#8c8c8d", "#9a9997", "#aaa8a4"],
+        "granite": ["#6b4e48", "#7f5e55", "#926d62", "#a47d70", "#b58d7f", "#c69f90"],
         // Softened at both ends (Review, 2026-10-08): diorite is field stone in plains,
         // meadows and steppe mounds, and a near-white top read stark against the grass.
-        "diorite": ["#8f8f8e", "#9e9e9c", "#adadaa", "#bbbab7", "#c7c6c2", "#d2d1cc"],
-        "andesite": ["#5d5f61", "#6c6e70", "#7b7c7e", "#898a8b", "#97989a", "#a7a8a8"],
-        "tuff": ["#4c4e46", "#5a5c53", "#686a61", "#76786e", "#84867b", "#94958a"],
+        "diorite": ["#8a8a90", "#9b9b9e", "#ababab", "#bab9b7", "#c8c6c2", "#d6d4ce"],
+        "andesite": ["#5b5f66", "#6a6e74", "#797d81", "#888b8d", "#97999a", "#a7a9a7"],
+        "tuff": ["#4c4f4a", "#5a5d56", "#696b62", "#78796e", "#87877b", "#97968a"],
         "calcite": ["#b9bcb8", "#c8cbc6", "#d6d8d3", "#e1e3de", "#ebede8", "#f6f6f2"],
-        "deepslate": ["#2e2e34", "#38383f", "#43434a", "#4e4e56", "#5a5a62", "#67676f"],
+        "deepslate": ["#34353e", "#3d3e47", "#474850", "#515259", "#5b5c62", "#67676d"],
         "marble": ["#b4b3b0", "#c6c5c1", "#d5d4d0", "#e2e1dc", "#edece7", "#f8f7f3"],
         "marble_vein": ["#7c818c", "#979ba4", "#b3b6bc"],
         "limestone": ["#a1977e", "#b1a78d", "#c0b79c", "#cdc5aa", "#d9d2b8", "#e5dfc6"],
-        "slate": ["#252a36", "#2f3541", "#39414d", "#444c58", "#505864", "#5e6670"],
-        "basalt": ["#16171e", "#21222a", "#2c2d35", "#38383f", "#46454b", "#57545a"],
+        "slate": ["#2b303d", "#363c49", "#424955", "#4f5661", "#5e656f", "#70777f"],
+        "basalt": ["#1b1c25", "#272831", "#33343d", "#40414a", "#4e4e56", "#5f5e64"],
         "chalk": ["#c6c5bd", "#d3d2cb", "#dedcd6", "#e8e7e1", "#f0efea", "#f9f8f4"],
         "sandstone": ["#b39f6e", "#c3af7e", "#d1be8d", "#dcca9b", "#e5d5a8", "#eee0b7"],
         "red_sandstone": ["#7f4520", "#8f5027", "#9f5c2f", "#ad6939", "#ba7745", "#c68653"],
@@ -25,36 +25,65 @@
     },
     templates: {
         "stone": {
+            // Quiet broad patches with flakes split off along the bed: a lit upper edge, a
+            // shadow under it.
             "block/{name}": (palettes: {"main": "{name}"}, layers: [
-                Paint(palette: "main", base: 0.55, shade: [Noise(cells: (3, 6), octaves: 3, gain: 0.6, amount: 0.7)], clean: true),
+                Paint(palette: "main", base: 0.52, shade: [Noise(cells: (3, 5), octaves: 2, gain: 0.6, amount: 0.34)], clean: true),
+                Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["llll.", ".dddd"], [".lll", "ddd."], ["hll", ".dd"], ["ddd"], ["ll", "dd"], ["kd"], ["d"]], count: 15, spacing: 3.2),
             ]),
+            // Rounded stones of different tones bedded in dark mortar, each lit along its top
+            // left and turning into shade below.
             "block/cobbled_{name}": (palettes: {"main": "{name}"}, layers: [
-                Paint(palette: "main", base: 0.66, shade: [
-                    Cells(count: (3, 3), jitter: 0.9, value: 0.4, edge: -0.85, bevel: 0.45, round: 0.25, warp: 1.5),
-                    Noise(cells: (8, 8), amount: 0.25),
-                    Grain(0.2),
+                Paint(palette: "main", base: 0.62, shade: [
+                    Cells(count: (3, 3), jitter: 0.75, value: 0.26, edge: -0.85, bevel: 0.36, lip: 0.15, round: 0.16, warp: 1.0, straddle: true),
+                    Noise(cells: (8, 8), amount: 0.12),
                 ], clean: true),
             ]),
+            // One dressed slab: a lit lip top and left, a shaded one below and right, its
+            // corners eased.
             "block/polished_{name}": (palettes: {"main": "{name}"}, layers: [
-                Paint(palette: "main", base: 0.6, shade: [
-                    Noise(cells: (4, 4), octaves: 2, amount: 0.22),
-                    Border(width: 1, amount: -0.35, sides: (0.0, 1.0, 1.0, 0.0)),
-                    Border(width: 1, amount: 0.25, sides: (1.0, 0.0, 0.0, 1.0)),
-                    Border(width: 2, amount: -0.12),
+                Paint(palette: "main", base: 0.55, shade: [
+                    Noise(cells: (3, 5), octaves: 2, amount: 0.12),
+                    Border(width: 1, amount: -0.32, sides: (0.0, 1.0, 1.0, 0.0)),
+                    Border(width: 1, amount: 0.26, sides: (1.0, 0.0, 0.0, 1.0)),
                 ], clean: true),
+                Grid(legend: {'d': "-1"}, rows: ["...............d", "................", "................", "................", "................", "................", "................", "................", "................", "................", "................", "................", "................", "................", "................", "d..............."]),
             ]),
-            "block/{name}_bricks": (palettes: {"main": "{name}"}, layers: [
-                Paint(palette: "main", base: 0.6, shade: [
-                    Bricks(size: (8, 4), mortar: -0.55, value: 0.2, bevel: 0.15),
-                    Noise(cells: (8, 8), amount: 0.2),
+            // Two courses of long blocks, each its own tone, worn at the corners.
+            "block/{name}_bricks": (seed: 94, palettes: {"main": "{name}"}, layers: [
+                Paint(palette: "main", base: 0.57, shade: [
+                    Bricks(size: (16, 8), mortar: -0.6, value: 0.16, bevel: 0.17),
+                    Noise(cells: (5, 5), octaves: 2, amount: 0.22),
                 ], clean: true),
+                Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["ll", ".d"], ["dd"], ["d"], ["kd"]], count: 6, spacing: 4.0),
             ]),
+            // Moss creeping over the stones in ragged cushions, its shadow under it.
             "block/mossy_cobbled_{name}": (base: "block/cobbled_{name}", palettes: {"moss": "moss_overlay"}, layers: [
-                Paint(palette: "moss", base: 0.45, shade: [Noise(cells: (8, 8), amount: 0.8), Grain(0.3)], mask: [Noise(cells: (3, 3), octaves: 2, amount: 1.4), Speckle(chance: 0.25, amount: 0.25)], above: 0.42, clean: true),
+                Scatter(legend: {'h': "moss:3", 'l': "moss:2", 'm': "moss:1", 'd': "moss:0", 's': "-1"}, sprites: [
+                    [".hll..", "hlmlm.", "lmmdmm", "mdsdsd", ".s.s.s"], [".hl.", "lmml", "mmdm", "d.sd"], ["hl.", "lmm", ".ds"], ["lm.", "mdm", "s.d"], ["lm", "ds"], ["m.", "sd"],
+                ], count: 6, spacing: 4.2),
             ]),
             // Bricks split by a few dark cracks with a lit lip.
+            // Bricks split by a crack with a lit lip, and a corner gone.
             "block/cracked_{name}_bricks": (base: "block/{name}_bricks", layers: [
-                Paint(palette: "main", base: 0.0, mask: [Ridge(cells: (2, 2), octaves: 1, width: 0.12, amount: 1.0), Noise(cells: (3, 3), amount: 0.9)], above: 0.72, light: 1),
+                Grid(legend: {'x': "main:0", 'l': "+1", 'd': "-1"}, rows: [
+                    ".........x......",
+                    "........xl......",
+                    ".......xl.......",
+                    "......dxl.......",
+                    "......xdxl......",
+                    ".....xl..xl.....",
+                    "....xl....x.....",
+                    "................",
+                    "...xl...........",
+                    "....xl.....xx...",
+                    "....xdl...xdl...",
+                    ".....xl..xl.....",
+                    "......x.xl......",
+                    ".......xl.......",
+                    "......xl........",
+                    "................",
+                ]),
             ]),
         },
     },
@@ -76,88 +105,79 @@
         (template: "stone", name: "travertine"),
     ],
     textures: {
-        "block/stone": (palettes: {"main": "stone"}, layers: [
-            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (3, 6), octaves: 3, gain: 0.6, amount: 0.7), Grain(0.2)], clean: true),
-            Paint(palette: "main", base: 0.25, mask: [Ridge(cells: (2, 3), width: 0.12, amount: 1.0), Noise(cells: (4, 4), amount: 0.8)], above: 0.85, light: 1),
+        // The rock seen most, so the quietest: torchlight makes much of little.
+        "block/stone": (seed: 61, palettes: {"main": ["#707177", "#7a7b7f", "#838487", "#8b8b8d", "#939291", "#9b9997"]}, layers: [
+            Paint(palette: "main", base: 0.52, shade: [Noise(cells: (4, 8), octaves: 2, gain: 0.6, amount: 0.32)], clean: true),
+            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["llll.", ".dddd"], [".lll", "ddd."], ["lll", ".dd"], ["ddd"], ["ll", "dd"], ["kd"], ["d"]], count: 12, spacing: 3.2),
         ]),
-        "block/cobblestone": (base: "block/cobbled_andesite", palettes: {"main": "stone"}, seed: 11),
+        "block/cobblestone": (seed: 120, base: "block/cobbled_andesite", palettes: {"main": "stone"}),
         "block/mossy_stone_bricks": (base: "block/stone_bricks", palettes: {"moss": "moss_overlay"}, layers: [
-            Paint(palette: "moss", base: 0.45, shade: [Noise(cells: (8, 8), amount: 0.8), Grain(0.3)], mask: [Noise(cells: (3, 3), octaves: 2, amount: 1.4), Speckle(chance: 0.25, amount: 0.25)], above: 0.42, clean: true),
+            Scatter(legend: {'h': "moss:3", 'l': "moss:2", 'm': "moss:1", 'd': "moss:0", 's': "-1"}, sprites: [
+                [".hll..", "hlmlm.", "lmmdmm", "mdsdsd", ".s.s.s"], [".hl.", "lmml", "mmdm", "d.sd"], ["hl.", "lmm", ".ds"], ["lm.", "mdm", "s.d"], ["lm", "ds"], ["m.", "sd"],
+            ], count: 6, spacing: 4.2),
         ]),
-        "block/mossy_cobblestone": (base: "block/cobblestone", palettes: {"moss": "moss_overlay"}, layers: [
-            Paint(palette: "moss", base: 0.45, shade: [Noise(cells: (8, 8), amount: 0.8)], mask: [Noise(cells: (3, 3), octaves: 2, amount: 1.4), Speckle(chance: 0.25, amount: 0.25)], above: 0.42, clean: true),
+        "block/mossy_cobblestone": (seed: 205, base: "block/cobblestone", palettes: {"moss": "moss_overlay"}, layers: [
+            Scatter(legend: {'h': "moss:3", 'l': "moss:2", 'm': "moss:1", 'd': "moss:0", 's': "-1"}, sprites: [
+                [".hll..", "hlmlm.", "lmmdmm", "mdsdsd", ".s.s.s"], [".hl.", "lmml", "mmdm", "d.sd"], ["hl.", "lmm", ".ds"], ["lm.", "mdm", "s.d"], ["lm", "ds"], ["m.", "sd"],
+            ], count: 6, spacing: 4.2),
         ]),
         "block/bedrock": (palettes: {"main": "bedrock"}, layers: [
             Paint(palette: "main", base: 0.5, shade: [Cells(count: (5, 5), jitter: 1.0, value: 0.9, edge: -0.3, bevel: 0.3, warp: 1.5), Speckle(chance: 0.2, amount: 0.3)], clean: true),
         ]),
-        "block/granite": (palettes: {"main": "granite", "fleck": ["#4e3530", "#cdaa9a", "#dcc0b2"]}, layers: [
-            Paint(palette: "main", base: 0.55, shade: [Noise(cells: (4, 4), octaves: 3, gain: 0.7, amount: 0.8)], clean: true),
-            Paint(palette: "fleck", base: 0.0, shade: [Speckle(chance: 1.0, amount: 0.0)], mask: [Speckle(chance: 0.06, amount: 1.0)]),
-            Paint(palette: "fleck", base: 0.4, mask: [Speckle(chance: 0.05, amount: 1.0, seed: 3)]),
+        // Coarse crystals: pink feldspar, pale quartz, specks of black mica.
+        "block/granite": (seed: 48, palettes: {"main": "granite", "fleck": ["#5c4642", "#c3a091", "#d2b5a6"]}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 4), octaves: 2, gain: 0.7, amount: 0.5)], clean: true),
+            Scatter(legend: {'l': "+1", 'd': "-1", 'p': "fleck:1", 'q': "fleck:2", 'k': "fleck:0"}, sprites: [["p", "d"], ["qp", ".d"], ["k"], ["ll", "dd"], ["kd"], ["dd", "ll"], [".l", "ld"], ["ll"], ["dd"], ["lll", ".dd"]], count: 26, spacing: 2.4),
         ]),
-        "block/diorite": (palettes: {"main": "diorite", "fleck": ["#7a7b7e", "#86878a", "#949598"]}, layers: [
-            Paint(palette: "main", base: 0.6, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.6)], clean: true),
-            Clusters(palette: "fleck", count: 10, size: (1, 4), spacing: 3.0, shade: 1, seed: 1),
+        // Pale rock peppered with dark grains.
+        "block/diorite": (seed: 71, palettes: {"main": "diorite", "fleck": ["#77787f", "#8d8e92"]}, layers: [
+            Paint(palette: "main", base: 0.62, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.34)], clean: true),
+            Scatter(legend: {'l': "+1", 'k': "fleck:0", 'j': "fleck:1"}, sprites: [["kj"], ["j", "k"], [".j", "jk"], ["jk", "l."], ["ll"], ["k"], ["j"]], count: 18, spacing: 2.9),
         ]),
-        "block/andesite": (palettes: {"main": "andesite"}, layers: [
-            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.5), Speckle(chance: 0.18, amount: 0.3), Speckle(chance: 0.15, amount: -0.3, seed: 2)], clean: false),
+        // Even grey rock, fine grained, with small pale and dark crystals.
+        "block/andesite": (seed: 51, palettes: {"main": "andesite"}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 4), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["l", "d"], ["ll", ".d"], ["d"], ["h"], ["dd"], ["ld"]], count: 26, spacing: 2.4),
         ]),
-        "block/tuff": (palettes: {"main": "tuff"}, layers: [
-            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 8), octaves: 2, amount: 0.6), Speckle(chance: 0.1, amount: 0.45), Speckle(chance: 0.08, amount: -0.4, seed: 4)], clean: true),
+        "block/tuff": (seed: 155, palettes: {"main": "tuff"}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (4, 8), octaves: 2, amount: 0.36)], clean: true),
+            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["hl", "dd"], ["ll", "dd"], ["kk"], ["dd"], [".l", "ld"], ["l"]], count: 16, spacing: 3.0),
         ]),
         "block/calcite": (palettes: {"main": "calcite"}, layers: [
             Paint(palette: "main", base: 0.62, shade: [Cells(count: (3, 3), jitter: 1.0, value: 0.35, edge: -0.18, bevel: 0.2, warp: 0.5), Noise(cells: (8, 8), amount: 0.15)], clean: true),
         ]),
-        "block/deepslate": (palettes: {"main": "deepslate"}, layers: [
-            Paint(palette: "main", base: 0.55, shade: [
-                Noise(cells: (2, 8), octaves: 2, amount: 0.5),
-                Stripes(period: 4.0, width: 0.25, amount: -0.3, warp: 1.0),
-                Speckle(chance: 0.08, amount: 0.25),
-            ], clean: true),
+        // Slabs pressed thin: long level flakes, each with a pale edge over a dark crack.
+        "block/deepslate": (seed: 89, palettes: {"main": "deepslate"}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (2, 8), octaves: 2, amount: 0.36)], clean: true),
+            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["llllll.", ".kddddd"], [".lllll", "ddddk."], ["llll", ".ddd"], ["ddddd"], ["lll", "kd."], ["dd"]], count: 11, spacing: 3.4),
         ]),
         "block/deepslate_top": (palettes: {"main": "deepslate"}, layers: [
-            Paint(palette: "main", base: 0.6, shade: [Cells(count: (3, 3), jitter: 0.8, value: 0.3, edge: -0.4, bevel: 0.15), Noise(cells: (8, 8), amount: 0.3)], clean: true),
+            Paint(palette: "main", base: 0.54, shade: [Cells(count: (3, 3), jitter: 0.8, value: 0.2, edge: -0.32, bevel: 0.15, warp: 0.6), Noise(cells: (8, 8), amount: 0.15)], clean: true),
         ]),
-        // Soft clouded white with a few thin grey veins that fork and break off, drawn by
-        // hand: noise ridges made rings and dots, not veins. The pale texels beside the main
-        // vein are its halo.
-        "block/marble": (palettes: {"main": "marble", "vein": "marble_vein"}, layers: [
-            Paint(palette: "main", base: 0.66, shade: [Noise(cells: (3, 3), octaves: 2, amount: 0.4, seed: 5)], clean: true),
-            Grid(legend: {'v': "vein:2", 'h': "-1", 'f': "main:2"}, rows: [
-            ".........vv....v",
-            "v......vv.......",
-            "................",
-            "................",
-            ".............ff.",
-            "..........fff...",
-            "................",
-            "................",
-            "................",
-            "................",
-            "........hh......",
-            "........vvh.....",
-            "..........v.....",
-            "...........v....",
-            "............vh..",
-            "...........v.vvh",
-            ]),
+        // Soft clouded white crossed by a few thin grey veins that fork and break off, each
+        // with a pale halo on one side.
+        "block/marble": (seed: 152, palettes: {"main": "marble", "vein": "marble_vein"}, layers: [
+            Paint(palette: "main", base: 0.66, shade: [Noise(cells: (3, 3), octaves: 2, amount: 0.34, seed: 5)], clean: true),
+            Scatter(legend: {'v': "vein:2", 'w': "vein:1", 'h': "main:2"}, sprites: [
+                ["vv.......", "hhwv.....", "...hwv...", ".....vh..", ".....hwv.", "....vv.hv", "...v....."],
+                ["......vv", "....vwh.", "..vwh...", ".vh.....", "vh......"], ["vv...", "hhwv.", "...hv"], ["hhh", "..hh"],
+            ], count: 3, spacing: 6.0),
         ]),
-        "block/limestone": (palettes: {"main": "limestone"}, layers: [
-            Paint(palette: "main", base: 0.6, shade: [
-                Noise(cells: (2, 8), octaves: 2, amount: 0.45),
-                Stripes(period: 8.0, width: 0.125, amount: -0.25, warp: 1.0, phase: 2.0),
-                Speckle(chance: 0.05, amount: -0.35),
-            ], clean: true),
+        // Pale beds, softly layered, a shell or two pressed into them.
+        "block/limestone": (seed: 200, palettes: {"main": "limestone"}, layers: [
+            Paint(palette: "main", base: 0.54, shade: [Noise(cells: (3, 8), octaves: 2, amount: 0.3)], clean: true),
+            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["lllll", ".dddd"], ["llll.", ".dddd"], ["ddd"], ["ld.", ".dl"], ["dd"], ["d"]], count: 11, spacing: 3.4),
         ]),
         // Thin beds dipping gently, each with a pale cleaved edge here and there.
-        "block/slate": (palettes: {"main": "slate"}, layers: [
-            Paint(palette: "main", base: 0.55, shade: [Noise(cells: (2, 8), octaves: 2, amount: 0.5), Stripes(period: 4.0, width: 0.25, amount: -0.25, warp: 1.0, slope: 0.25)], clean: true),
-            Paint(palette: "main", base: 0.9, mask: [Stripes(period: 4.0, width: 0.25, amount: 1.0, warp: 1.0, slope: 0.25, phase: 1.0), Noise(cells: (4, 2), amount: 0.8)], above: 1.1),
+        // Thin beds dipping gently, cleaved into long flakes with pale edges.
+        "block/slate": (seed: 58, palettes: {"main": "slate"}, layers: [
+            Paint(palette: "main", base: 0.5, shade: [Noise(cells: (2, 8), octaves: 2, amount: 0.34)], clean: true),
+            Scatter(legend: {'h': "+2", 'l': "+1", 'd': "-1", 'k': "-2"}, sprites: [["lllll...", ".dddllll", "....dddd"], ["llll.", ".ddll", "...dd"], ["lll..", ".ddll"], ["dddd"], ["ll", "dd"]], count: 11, spacing: 3.4),
         ]),
         // Rough columns: tall cells split by dark joints, streaked up and down, with a few
         // gas pores.
         "block/basalt": (palettes: {"main": "basalt"}, layers: [
-            Paint(palette: "main", base: 0.52, shade: [Cells(count: (4, 2), jitter: 0.7, value: 0.25, edge: -0.35, bevel: 0.25, warp: 0.8, stretch: (1.0, 2.5), seed: 7), Noise(cells: (8, 2), octaves: 2, amount: 0.3), Grain(0.08)], clean: true),
+            Paint(palette: "main", base: 0.52, shade: [Cells(count: (4, 2), jitter: 0.7, value: 0.2, edge: -0.3, bevel: 0.16, warp: 0.8, stretch: (1.0, 2.5), seed: 7), Noise(cells: (8, 2), octaves: 2, amount: 0.15)], clean: true),
             Paint(palette: "main", base: 0.05, mask: [Speckle(chance: 0.02, amount: 1.0, seed: 9)]),
         ]),
         "block/chalk": (palettes: {"main": "chalk"}, layers: [
@@ -188,63 +208,125 @@
             ], clean: true),
             Paint(palette: "main", base: 0.05, mask: [Speckle(chance: 0.35, amount: 1.0), Stripes(period: 4.0, width: 0.25, amount: 1.0, warp: 0.8, phase: 2.0), Noise(cells: (16, 4), amount: 0.6)], above: 1.6, light: 1),
         ]),
-        // Ores: clumps of mineral on clear texels, lit from the top left, drawn over the
-        // rock they lie in (their block's `host`). The deepslate forms are the same clumps.
-        "block/coal_ore": (palettes: {"ore": ["#121214", "#1e1e21", "#2e2e32", "#45454a"]}, layers: [
-            Clusters(palette: "ore", count: 4, size: (9, 14), spacing: 5.5, shade: 1, margin: 1),
-        ]),
-        "block/iron_ore": (palettes: {"ore": ["#6d4c37", "#a77a5c", "#d2a888", "#ead0b8"]}, layers: [
-            Clusters(palette: "ore", count: 4, size: (9, 14), spacing: 5.5, shade: 1, shadow: -1, margin: 1),
-        ]),
-        "block/copper_ore": (palettes: {"ore": ["#6c331b", "#b05a32", "#de8a54", "#5fae8c"]}, layers: [
-            Clusters(palette: "ore", count: 5, size: (7, 11), spacing: 5.0, shade: 1, shadow: -1, margin: 1),
-        ]),
-        "block/gold_ore": (palettes: {"ore": ["#8a5f0f", "#d39c1e", "#f6d24a", "#fff3a8"]}, layers: [
-            Clusters(palette: "ore", count: 4, size: (8, 12), spacing: 5.5, shade: 1, shadow: -1, margin: 1),
-        ]),
-        "block/diamond_ore": (palettes: {"ore": ["#156d6b", "#2fb7b0", "#6ff0e6", "#d8fffb"]}, layers: [
-            Clusters(palette: "ore", count: 4, size: (6, 10), spacing: 5.5, shade: 1, shadow: -1, margin: 1),
-        ]),
+        // Ores: mineral on clear texels, lit from the top left, a soft shadow where it meets
+        // the rock it lies in (their block's `host`). One drawing for each way a mineral
+        // grows, in each ore's own colours; the deepslate forms are the same.
+        // Metals: rounded lumps, bright on top, shaded beneath, sunk in the rock.
+        "ore/nugget": (palettes: {"ore": ["#38302a", "#5a4a3c", "#8a7460", "#b89c80", "#e0ccb0"]}, layers: [Grid(legend: {'e': "ore:4", 'd': "ore:3", 'c': "ore:2", 'b': "ore:1", 'a': "ore:0", 'k': "#00000048"}, rows: [
+            "................",
+            "...dd...........",
+            "..deccb.....dd..",
+            "..dccbak...dcba.",
+            "...bbak....cbak.",
+            "....kk......kk..",
+            ".......dec......",
+            "......dedcb.....",
+            "......dccba.dc..",
+            "..d...cbbak.bak.",
+            ".dcb...bak...k..",
+            ".cbak...k.......",
+            "..kk.......dd...",
+            ".....dc...deccb.",
+            ".....bak..ccbbak",
+            "......k....bakk.",
+        ])]),
+        // Hard bright stones: facets, one side lit and one in shade, a spark at the tip.
+        "ore/crystal": (palettes: {"ore": ["#38302a", "#5a4a3c", "#8a7460", "#b89c80", "#e0ccb0"]}, layers: [Grid(legend: {'e': "ore:4", 'd': "ore:3", 'c': "ore:2", 'b': "ore:1", 'a': "ore:0", 'k': "#00000048"}, rows: [
+            "................",
+            "...e......d.....",
+            "..edc....dcb....",
+            "..dcb....cbak...",
+            "..cbak....ak....",
+            "...ak.......e...",
+            "......e....edc..",
+            ".....edc...dcba.",
+            "....eddcb..cbak.",
+            "....ddcbak..ak..",
+            ".d..dccbak......",
+            "dcb..cbak...d...",
+            "cbak..ak...dcb..",
+            ".ak....k...cbak.",
+            "............ak..",
+            "................",
+        ])]),
+        // Coal and its kin: broken black seams with a glossy edge.
+        "ore/seam": (palettes: {"ore": ["#38302a", "#5a4a3c", "#8a7460", "#b89c80", "#e0ccb0"]}, layers: [Grid(legend: {'e': "ore:4", 'd': "ore:3", 'c': "ore:2", 'b': "ore:1", 'a': "ore:0", 'k': "#00000048"}, rows: [
+            "................",
+            "..ddc...........",
+            ".dcbba....ddc...",
+            ".cbaaak..dcbbak.",
+            "..aakk...cbaaak.",
+            "...kk.....aakk..",
+            ".....ddcc....k..",
+            "....dcbbbak.....",
+            "....cbabaak.dc..",
+            ".....aaaakk.cbak",
+            ".dc...kkk...aak.",
+            "dcbak........k..",
+            "cbaak...ddcb....",
+            ".aakk..dcbbaak..",
+            "..kk...cbaaakk..",
+            "........kkkk....",
+        ])]),
+        // Gems: few and small, cut bright.
+        "ore/gem": (palettes: {"ore": ["#38302a", "#5a4a3c", "#8a7460", "#b89c80", "#e0ccb0"]}, layers: [Grid(legend: {'e': "ore:4", 'd': "ore:3", 'c': "ore:2", 'b': "ore:1", 'a': "ore:0", 'k': "#00000048"}, rows: [
+            "................",
+            "................",
+            "....ed..........",
+            "...edcb.....e...",
+            "...dcbak...edb..",
+            "....bak....dcak.",
+            ".....k......ak..",
+            "................",
+            ".......ed.......",
+            "......edcb......",
+            "......dcbak.....",
+            "..e....bak..d...",
+            ".edb....k..dcb..",
+            ".dcak.......ak..",
+            "..ak............",
+            "................",
+        ])]),
+        // Thin flakes scattered through the rock.
+        "ore/flake": (palettes: {"ore": ["#38302a", "#5a4a3c", "#8a7460", "#b89c80", "#e0ccb0"]}, layers: [Grid(legend: {'e': "ore:4", 'd': "ore:3", 'c': "ore:2", 'b': "ore:1", 'a': "ore:0", 'k': "#00000048"}, rows: [
+            "..dc............",
+            "...bak....dcb...",
+            ".....k.....aak..",
+            ".dcc......k.....",
+            "..bbak..dc......",
+            "...kk...cbak.dc.",
+            ".........kk..bak",
+            "....ddc.......k.",
+            "...dcbak........",
+            "....aakk..dcc...",
+            ".d........bbak..",
+            ".bak..dc...kk...",
+            "..k...cbak....d.",
+            ".......kk.dc..ba",
+            "...dcb....bak..k",
+            "....aak....k....",
+        ])]),
+        "block/coal_ore": (base: "ore/seam", palettes: {"ore": ["#0f1016", "#1b1c24", "#2a2c36", "#454856", "#747a8c"]}),
+        "block/iron_ore": (base: "ore/nugget", palettes: {"ore": ["#6b4434", "#9a6a4e", "#c4926e", "#e2b996", "#f8e2cc"]}),
+        "block/copper_ore": (base: "ore/nugget", palettes: {"ore": ["#7a3520", "#b85c34", "#e2834e", "#5fb898", "#a8ecd0"]}),
+        "block/gold_ore": (base: "ore/nugget", palettes: {"ore": ["#8a5410", "#c98a1c", "#f0bc34", "#fbdf6c", "#fff8c8"]}),
+        "block/diamond_ore": (base: "ore/crystal", palettes: {"ore": ["#12616c", "#1f9ba4", "#4cd4d4", "#98f4ec", "#ecfffc"]}),
+        "block/cobalt_ore": (base: "ore/nugget", palettes: {"ore": ["#17246e", "#2b43ae", "#4a6fe6", "#84a6fb", "#d2e0ff"]}),
+        "block/tin_ore": (base: "ore/nugget", palettes: {"ore": ["#56636c", "#82929a", "#aebcc2", "#d4dee0", "#f8fcfa"]}),
+        "block/silver_ore": (base: "ore/crystal", palettes: {"ore": ["#5d6172", "#9095a8", "#c2c7d6", "#e6eaf4", "#ffffff"]}),
+        "block/zinc_ore": (base: "ore/nugget", palettes: {"ore": ["#4c3a26", "#80653a", "#b39250", "#dac07a", "#f6e8b4"]}),
+        "block/lead_ore": (base: "ore/seam", palettes: {"ore": ["#282c3a", "#434a5e", "#667088", "#95a1ba", "#d2dcec"]}),
+        "block/lodestone": (base: "ore/seam", palettes: {"ore": ["#181a26", "#2c3044", "#4a5270", "#7a88b0", "#bccaf0"]}),
+        "block/graphite_ore": (base: "ore/flake", palettes: {"ore": ["#1c1d24", "#33353f", "#54575f", "#868b95", "#c4cad2"]}),
+        "block/bauxite": (base: "ore/flake", palettes: {"ore": ["#6a3018", "#a04e28", "#cb7a48", "#e6a878", "#f8d4b0"]}),
+        "block/ruby_ore": (base: "ore/gem", palettes: {"ore": ["#640c22", "#a81634", "#e23a54", "#ff8490", "#ffe0e0"]}),
+        "block/sapphire_ore": (base: "ore/gem", palettes: {"ore": ["#10226c", "#1f45b0", "#4478ec", "#8cb4ff", "#e4f0ff"]}),
+        "block/emerald_ore": (base: "ore/gem", palettes: {"ore": ["#0c4a34", "#148a54", "#34cc7c", "#86f4b4", "#e4ffee"]}),
         "block/deepslate_coal_ore": (base: "block/coal_ore"),
         "block/deepslate_iron_ore": (base: "block/iron_ore"),
         "block/deepslate_copper_ore": (base: "block/copper_ore"),
         "block/deepslate_gold_ore": (base: "block/gold_ore"),
         "block/deepslate_diamond_ore": (base: "block/diamond_ore"),
-        "block/cobalt_ore": (palettes: {"ore": ["#16246e", "#2d47b8", "#5a80f0", "#b6cbff"]}, layers: [
-            Clusters(palette: "ore", count: 4, size: (8, 12), spacing: 5.5, shade: 1, shadow: -1, margin: 1),
-        ]),
-        "block/tin_ore": (palettes: {"ore": ["#5f6b70", "#97a5aa", "#c8d4d7", "#eef5f6"]}, layers: [
-            Clusters(palette: "ore", count: 5, size: (6, 10), spacing: 5.0, shade: 1, shadow: -1, margin: 1),
-        ]),
-        "block/silver_ore": (palettes: {"ore": ["#70737c", "#b0b5c0", "#dfe3ec", "#ffffff"]}, layers: [
-            Clusters(palette: "ore", count: 5, size: (5, 9), spacing: 5.0, shade: 1, shadow: -1, margin: 1),
-        ]),
-        // The later ages' ores: sphalerite, galena's cubes, magnetite, graphite flakes,
-        // bauxite's pisoliths, and three gems in small bright clusters.
-        "block/zinc_ore": (palettes: {"ore": ["#4a3418", "#8a6526", "#c49a45", "#ead08a"]}, layers: [
-            Clusters(palette: "ore", count: 5, size: (6, 10), spacing: 5.0, shade: 1, shadow: -1, margin: 1),
-        ]),
-        "block/lead_ore": (palettes: {"ore": ["#2c3038", "#4d5563", "#7d8798", "#c3cad6"]}, layers: [
-            Clusters(palette: "ore", count: 4, size: (8, 12), spacing: 5.5, shade: 1, shadow: -1, margin: 1),
-        ]),
-        "block/lodestone": (palettes: {"ore": ["#141518", "#2a2c33", "#4a4e5a", "#8c93a6"]}, layers: [
-            Clusters(palette: "ore", count: 6, size: (9, 14), spacing: 4.5, shade: 1, shadow: -1, margin: 1),
-        ]),
-        "block/graphite_ore": (palettes: {"ore": ["#1c1c1f", "#33343a", "#56585f", "#9aa0aa"]}, layers: [
-            Clusters(palette: "ore", count: 6, size: (4, 8), spacing: 4.5, shade: 1, shadow: -1, margin: 1),
-        ]),
-        "block/bauxite": (palettes: {"ore": ["#5e2a14", "#9a4a24", "#c87a46", "#e8b083"]}, layers: [
-            Clusters(palette: "ore", count: 7, size: (5, 9), spacing: 4.0, shade: 1, shadow: -1, margin: 1),
-        ]),
-        "block/ruby_ore": (palettes: {"ore": ["#5e0a17", "#a8162c", "#e64a5e", "#ffc2cb"]}, layers: [
-            Clusters(palette: "ore", count: 3, size: (5, 8), spacing: 6.0, shade: 1, shadow: -1, margin: 1),
-        ]),
-        "block/sapphire_ore": (palettes: {"ore": ["#0b1f5c", "#1d43a8", "#4f7fe8", "#c6d8ff"]}, layers: [
-            Clusters(palette: "ore", count: 3, size: (5, 8), spacing: 6.0, shade: 1, shadow: -1, margin: 1),
-        ]),
-        "block/emerald_ore": (palettes: {"ore": ["#0b4a2a", "#168a4d", "#3fd486", "#c8ffe0"]}, layers: [
-            Clusters(palette: "ore", count: 3, size: (5, 8), spacing: 6.0, shade: 1, shadow: -1, margin: 1),
-        ]),
         "block/deepslate_zinc_ore": (base: "block/zinc_ore"),
         "block/deepslate_lead_ore": (base: "block/lead_ore"),
         "block/deepslate_lodestone": (base: "block/lodestone"),
@@ -252,9 +334,8 @@
         "block/deepslate_ruby_ore": (base: "block/ruby_ore"),
         "block/deepslate_sapphire_ore": (base: "block/sapphire_ore"),
         "block/deepslate_emerald_ore": (base: "block/emerald_ore"),
-        "block/aetherite_ore": (palettes: {"ore": ["#4a1f8c", "#8a4cf0", "#c39bff", "#f2e6ff"], "glint": ["#7af5ff"]}, layers: [
-            Clusters(palette: "ore", count: 4, size: (7, 11), spacing: 5.5, shade: 1, shadow: -1, margin: 1),
-            Paint(palette: "glint", mask: [Speckle(chance: 0.03, amount: 1.0, seed: 9)]),
+        "block/aetherite_ore": (base: "ore/crystal", palettes: {"ore": ["#48208c", "#7a3ee0", "#a878ff", "#d2b4ff", "#f0fbff"], "glint": ["#7af5ff"]}, layers: [
+            Grid(legend: {'g': "glint:0"}, rows: ["................", "................", "................", ".............g..", "................", "................", "..g.............", "................", "................", "................", "................", "................", ".......g........"]),
         ]),
     },
 )
