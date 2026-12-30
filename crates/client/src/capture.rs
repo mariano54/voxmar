@@ -74,6 +74,8 @@ pub struct CapturePlugin {
     pub pose: Option<[f32; 5]>,
     /// Seconds to fly forward after loading, measuring frame pacing while streaming.
     pub flight: Option<f32>,
+    /// Degrees a second the view turns while frames are timed (`--spin`), in flight too.
+    pub spin: f32,
     /// Seconds to dig straight down after loading, holding the button as a player would,
     /// measuring frame pacing while blocks break, burst, drop and remesh.
     pub dig: Option<f32>,
@@ -163,6 +165,7 @@ impl Plugin for CapturePlugin {
             path: self.path.clone(),
             pose: self.pose,
             flight: self.flight,
+            spin: self.spin,
             lift_asked: None,
             dig: self.dig,
             dig_started: None,
@@ -233,6 +236,7 @@ pub(crate) struct Capture {
     path: PathBuf,
     pose: Option<[f32; 5]>,
     flight: Option<f32>,
+    spin: f32,
     /// When (by the server's clock) the flight asked to be teleported to its height.
     lift_asked: Option<f32>,
     dig: Option<f32>,
@@ -893,6 +897,7 @@ fn capture(
         // The steady state before a still shot, measured as a flight is.
         if state.flight.is_none() && state.dig.is_none() && now - settled > 1.0 {
             state.steady_times.push(real.delta_secs() * 1000.0);
+            player.yaw += state.spin.to_radians() * real.delta_secs();
         }
         return;
     }
@@ -938,6 +943,7 @@ fn capture(
         // when a frame is capped, and the trace goes on through the shot and the exit.
         let _flight = info_span!("capture_flight").entered();
         fly(&time, &mut player, launch.content.movement.fly_sprint_speed);
+        player.yaw += state.spin.to_radians() * real.delta_secs();
         state.frame_times.push(frame_ms);
         let forward = Vec2::new(-player.yaw.sin(), -player.yaw.cos());
         state.ahead.push(world.meshed_ahead(player.position, forward));

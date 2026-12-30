@@ -45,6 +45,7 @@ use bevy::render::camera::ExtractedCamera;
 use bevy::render::view::ExtractedView;
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::ShaderDefVal;
+use bevy::tasks::{TaskPool, TaskPoolBuilder};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use rustc_hash::FxHashMap;
 use voxmar_engine::coords::{CHUNK_SIZE, ChunkPos, ColumnPos};
@@ -1575,8 +1576,10 @@ fn cull(
     }
     // The camera the sun's cascades serve.
     let viewer = views.iter().find(|(_, _, light, _)| light.is_none()).map(|(_, view, _, _)| Viewer::new(view));
-    views.par_iter_mut().for_each(|(_, view, light_entity, draws)| {
-        let Some(mut draws) = draws else { return };
+    // The views whose draws may have changed, and what culls each.
+    let mut work = Vec::new();
+    for (_, view, light_entity, draws) in &mut views {
+        let Some(draws) = draws else { continue };
         let clip_from_world = view
             .clip_from_world
             .unwrap_or_else(|| view.clip_from_view * view.world_from_view.to_matrix().inverse());
@@ -1601,7 +1604,7 @@ fn cull(
             cull_version: gpu.cull_version,
         };
         if draws.last_cull == Some(key) {
-            return;
+            continue;
         }
         let culled = CulledBy {
             frustum: Frustum::new(clip_from_world, is_light),
@@ -1612,10 +1615,34 @@ fn cull(
             // Whether plants and leaf cards are drawn: in cameras and the nearest cascades.
             detailed,
         };
-        cull_view(&gpu, &culled, &mut draws);
+        work.push((culled, key, draws));
+    }
+    let gpu = &*gpu;
+    let cull = |(culled, key, mut draws): (CulledBy, CullKey, Mut<TerrainDraws>)| {
+        cull_view(gpu, &culled, &mut draws);
         draws.last_cull = Some(key);
+    };
+    if work.len() < 2 || gpu.records.len() < SPLIT_FROM {
+        work.into_iter().for_each(cull);
+        return;
+    }
+    static HELPERS: std::sync::OnceLock<TaskPool> = std::sync::OnceLock::new();
+    let helpers = HELPERS.get_or_init(|| {
+        TaskPoolBuilder::new().num_threads(CULL_THREADS).thread_name("cull".into()).on_thread_spawn(crate::priority::frame_thread).build()
+    });
+    helpers.scope(|scope| {
+        for view in work {
+            scope.spawn(async move { cull(view) });
+        }
     });
 }
+
+/// Chunks from which culling's views are shared among threads, between a view distance of 16
+/// (some 8000) and 32 (18 000 to 36 000): fewer are culled in less time than a thread may
+/// take to wake on a busy machine.
+const SPLIT_FROM: usize = 12_000;
+/// The threads that help cull.
+const CULL_THREADS: usize = 3;
 
 /// What culls a view (`cull`): its frustum, where it looks from, and for a sun cascade the
 /// light's direction and which chunks can shade what it covers.

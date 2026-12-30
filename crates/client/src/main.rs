@@ -4,7 +4,7 @@
 //! `--world NAME` play (or create) the saved world NAME, `--connect HOST[:PORT]` join a
 //! server, `--capture PATH` (screenshot and exit once loaded; plays an unsaved world unless
 //! `--world` or `--connect` is given) with `--pose dx,dy,dz,yaw,pitch` (camera offset from
-//! the player) or `--flight SECONDS` (fly forward first and report frame pacing) or `--dig
+//! the player) or `--flight SECONDS` (fly forward first and report frame pacing; `--spin DEGREES` turns the view that much a second while frames are timed) or `--dig
 //! SECONDS` (dig straight down holding the button, reporting frame pacing), `--wait
 //! SECONDS` (let the world run that much longer first, for weather to build), `--time
 //! FRACTION` (hold the time of day, 0 is sunrise), `--mine PROGRESS` (mine the block in
@@ -62,6 +62,7 @@ mod player;
 mod portraits;
 mod priority;
 mod render;
+mod schedules;
 mod screenshot;
 mod session;
 mod settings;
@@ -115,6 +116,8 @@ struct Options {
     server_lag: Option<u64>,
     pose: Option<[f32; 5]>,
     flight: Option<f32>,
+    /// `--spin`: degrees a second the view turns while frames are timed.
+    spin: f32,
     dig: Option<f32>,
     wait: f32,
     mine: Option<f32>,
@@ -204,6 +207,7 @@ fn parse_options() -> Result<Options, String> {
         server_lag: None,
         pose: None,
         flight: None,
+        spin: 0.0,
         dig: None,
         wait: 0.0,
         mine: None,
@@ -271,6 +275,7 @@ fn parse_options() -> Result<Options, String> {
             "--capture" => options.capture = Some(value()?.into()),
             "--gate" => options.gate = Some(value()?.into()),
             "--server-lag" => options.server_lag = Some(value()?.parse().map_err(|e| format!("--server-lag: {e}"))?),
+            "--spin" => options.spin = value()?.parse().map_err(|e| format!("--spin: {e}"))?,
             "--flight" => options.flight = Some(value()?.parse().map_err(|e| format!("--flight: {e}"))?),
             "--dig" => options.dig = Some(value()?.parse().map_err(|e| format!("--dig: {e}"))?),
             "--wait" => options.wait = value()?.parse().map_err(|e| format!("--wait: {e}"))?,
@@ -351,6 +356,7 @@ fn parse_options() -> Result<Options, String> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    render::driver::prepare();
     let options = parse_options()?;
     priority::frame_thread();
     // A gate run is a capture that plays and checks a session rather than taking a shot.
@@ -495,14 +501,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .set(AssetPlugin { file_path: assets.to_string_lossy().into_owned(), ..default() })
         .set(bevy::pbr::PbrPlugin { use_gpu_instance_buffer_builder: false, ..default() })
         .set({
-            // Bevy's systems run on a pool of their own, by default every thread left over (24
-            // on the 32-thread Linux box), while streaming does its work on our workers. Six
-            // served better: waking two dozen threads for each parallel system cost more than
-            // they did, and the frame-bound scenes there gained 5-13% (dig 2.95 to 2.62 ms a
-            // frame, mountains 2.98 to 2.65).
-            // Frames wait for the systems' threads, never for the io and async pools'.
+            // Each schedule's systems run on the thread that starts it (schedules.rs), and
+            // what little Bevy still splits (a query of a few dozen entities) is done
+            // sooner than handed over: with one thread in its pool it does not split it, and
+            // a village's frame on a busy machine went from 7.4 to 5.6 ms. Culling, worth
+            // splitting at long view distances, has threads of its own (terrain.rs).
             let mut options = bevy::app::TaskPoolOptions::default();
-            options.compute.max_threads = SYSTEM_THREADS;
+            options.compute.min_threads = 1;
+            options.compute.max_threads = 1;
             options.compute.on_thread_spawn = Some(Arc::new(priority::frame_thread));
             options.io.on_thread_spawn = Some(Arc::new(priority::background_thread));
             options.async_compute.on_thread_spawn = Some(Arc::new(priority::background_thread));
@@ -545,7 +551,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui::UiPlugin,
     ))
     .add_plugins((lang::LangPlugin, mix::MixPlugin));
-    app.add_plugins(priority::PriorityPlugin);
+    app.add_plugins((priority::PriorityPlugin, schedules::SchedulesPlugin));
     app.add_plugins(workers::WorkersPlugin { all: workers, playing });
     app.add_plugins((creatures::CreaturesPlugin, creature_sounds::CreatureSoundsPlugin, butterflies::ButterfliesPlugin));
     app.add_plugins((emitters::EmittersPlugin, fx::FxPlugin));
@@ -664,6 +670,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             path,
             pose: options.pose,
             flight: options.flight,
+            spin: options.spin,
             dig: options.dig,
             wait: options.wait,
             mine: options.mine,
@@ -701,9 +708,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
-
-/// Threads Bevy runs systems on (its compute task pool), at most.
-const SYSTEM_THREADS: usize = 6;
 
 /// Physical cores, where they differ from hardware threads (Linux, from sysfs).
 fn physical_cores() -> Option<usize> {

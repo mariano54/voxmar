@@ -11,8 +11,9 @@
 //! which runs the world, takes the frame threads' class too (the server's `frame_class`).
 //! Both are requests any process may make; nothing needs elevated rights.
 //!
-//! On Linux, where raising a thread needs privileges, frame threads stay as they are and
-//! background ones are niced by 5. `VOXMAR_THREAD_PRIORITY=off` gives the threads the
+//! On Linux, where raising a thread needs privileges, frame threads ask for short time slices
+//! instead, which the scheduler serves sooner, and background ones are niced by 5: with every
+//! processor busy at the same priority a village's p99 frame went from 20 to 11 ms. `VOXMAR_THREAD_PRIORITY=off` gives the threads the
 //! classes they had before this split, for timing one build both ways: the streaming workers
 //! lowered as they always were, every other thread left as it starts. (Leaving the workers at
 //! the default too halved flight's frame rate on a busy Mac: that compares against no build.)
@@ -34,12 +35,45 @@ pub fn frame_thread() {
     if !enabled() {
         return;
     }
+    #[cfg(target_os = "linux")]
+    short_slices();
     #[cfg(target_os = "macos")]
     // SAFETY: only changes the scheduling class of the current thread.
     unsafe {
         libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
     }
 }
+
+/// Asks the scheduler to serve the calling thread in short slices, which it then serves
+/// sooner: a thread that wakes with a short slice goes before those in the middle of long
+/// ones. It gives no larger a share of the machine, so it needs no privilege. Kernels before
+/// 6.12 ignore it.
+#[cfg(target_os = "linux")]
+fn short_slices() {
+    /// `sched_setattr`'s argument, its first version.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Attributes {
+        size: u32,
+        policy: u32,
+        flags: u64,
+        nice: i32,
+        priority: u32,
+        runtime: u64,
+        deadline: u64,
+        period: u64,
+    }
+    // SAFETY: getpriority only reads; on Linux, for 0, the calling thread's nice value.
+    let nice = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
+    let attributes = Attributes { size: size_of::<Attributes>() as u32, nice, runtime: SLICE_NS, ..Default::default() };
+    // SAFETY: reads `size` bytes of `attributes` and changes only the calling thread, which
+    // keeps its policy (0, the normal one) and nice value. Refused, the thread stays as it is.
+    unsafe { libc::syscall(libc::SYS_sched_setattr, 0, &attributes, 0) };
+}
+
+/// A frame thread's slice, the shortest there is (the kernel's own default is about 3 ms).
+#[cfg(target_os = "linux")]
+const SLICE_NS: u64 = 100_000;
 
 /// Puts the calling thread at the default class, between the two: work a frame does not
 /// wait for but that should not queue behind streaming either. Said outright, since on

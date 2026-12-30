@@ -47,6 +47,7 @@ pub mod bolts;
 pub mod cloud_map;
 pub mod cracks;
 pub mod day_light;
+pub mod driver;
 pub mod exposure;
 pub mod frame_timing;
 pub mod gpu_clock;
