@@ -472,26 +472,25 @@ mod tests {
         let mend = server.content.creatures.get(rootmother(&server)).def.mend.clone().unwrap();
         mend_later(&mut server);
         assert_eq!(health(&server, id), 60 + mend.health, "mends in the dark");
-        // A blow just landed: not yet.
-        server.creatures.live.get_mut(&id).unwrap().fought = Some((1, server.tick + 10 * TICKS_PER_SECOND as u64));
+        // Blows landing do not hold her back: only what stops her does.
+        server.creatures.live.get_mut(&id).unwrap().fought = Some((1, server.tick));
         mend_later(&mut server);
-        assert_eq!(health(&server, id), 60 + mend.health, "not while blows land");
-        server.creatures.live.get_mut(&id).unwrap().fought = None;
+        assert_eq!(health(&server, id), 60 + 2 * mend.health, "nor do blows stop it");
         // A campfire three blocks off.
         let campfire = server.content.blocks.expect("base:campfire");
         server.set_block(IVec3::new(23, FLOOR + 1, 20), campfire);
         mend_later(&mut server);
-        assert_eq!(health(&server, id), 60 + mend.health, "a fire near her stops it");
+        assert_eq!(health(&server, id), 60 + 2 * mend.health, "a fire near her stops it");
         server.set_block(IVec3::new(23, FLOOR + 1, 20), BlockId::AIR);
         // Broad day, open sky: the sun on her.
         server.day = day_at(|l| l >= 1.0);
         mend_later(&mut server);
-        assert_eq!(health(&server, id), 60 + mend.health, "the sun on her stops it");
+        assert_eq!(health(&server, id), 60 + 2 * mend.health, "the sun on her stops it");
         // Under a roof the day is nothing to her.
         let stone = server.content.blocks.expect("base:stone");
         server.set_block(IVec3::new(20, FLOOR + 6, 20), stone);
         mend_later(&mut server);
-        assert_eq!(health(&server, id), 60 + 2 * mend.health, "under a roof she mends by day");
+        assert_eq!(health(&server, id), 60 + 3 * mend.health, "under a roof she mends by day");
     }
 
     /// Below half she rears into her second phase, held still, her wind-up undone, and

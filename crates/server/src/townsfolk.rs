@@ -7,9 +7,14 @@
 
 use voxmar_engine::lang::Words;
 use voxmar_engine::wander::{Event, Line, Once, ResolvedNeed, ResolvedReward, Want};
-use voxmar_protocol::{ChatKind, PlayerId, ServerMessage};
+use voxmar_protocol::{ChatKind, PlayerId, ServerMessage, TICKS_PER_SECOND};
 
 use crate::Server;
+
+/// Seconds before one just talked to answers the same player again, and before they say again
+/// what they trade.
+const ANSWERS: f32 = 1.5;
+const OFFERS: f32 = 30.0;
 
 impl Server {
     /// `player` talks to creature `id`: whether it is one of a settlement's people, who
@@ -18,6 +23,11 @@ impl Server {
         let Some(town) = self.villagers.town_of(id) else { return false };
         let registry = self.content.wandering.clone();
         let Some(species) = self.creatures.live.get(&id).map(|c| c.species) else { return false };
+        let ago = |seconds: f32| (seconds * TICKS_PER_SECOND as f32) as u64;
+        let before = self.villagers.talked.get(&(player, id)).copied();
+        if before.is_some_and(|(talked, _)| self.tick < talked + ago(ANSWERS)) {
+            return true;
+        }
         // What anyone there may say, then their own; the greeting is their own.
         let events: Vec<&Event> = registry.townsfolk(species).collect();
         let Some(&own) = events.last() else { return false };
@@ -78,7 +88,13 @@ impl Server {
         if let Some((_, line)) = said {
             self.hand_out(player, id, &line.gives);
         }
-        self.offer(player, id);
+        let offered = before.map(|(_, offered)| offered).filter(|&offered| self.tick < offered + ago(OFFERS));
+        if offered.is_none() {
+            self.offer(player, id);
+        }
+        let (tick, live) = (self.tick, &self.creatures.live);
+        self.villagers.talked.retain(|&(_, id), _| live.contains_key(&id));
+        self.villagers.talked.insert((player, id), (tick, offered.unwrap_or(tick)));
         true
     }
 }

@@ -70,6 +70,9 @@ pub struct Villagers {
     /// A short-lived guard cooldown outlives a forgotten town, so leaving/rejoining
     /// cannot reset a safe-spot fight. Entries expire on the server's clock.
     recovering: BTreeMap<(u64, usize), Recovery>,
+    /// Who last talked to whom (player, creature), when, and when they last said what they
+    /// trade (`townsfolk`): clicked at again and again, they do not say it all again.
+    pub(crate) talked: FxHashMap<(u32, u32), (u64, u64)>,
     /// Who barked what to which player, until the tick they may again
     /// (`Barking::every`, `Server::bark`).
     pub(crate) barked: FxHashMap<(u32, u32, Bark), u64>,
@@ -2715,10 +2718,13 @@ mod tests {
         let keen = |server: &Server| server.players[&1].timed_effects.iter().any(|&(effect, _)| effect == edge);
         assert!(server.talk_to(1, ids[0]));
         assert_eq!((carried(&server), keen(&server)), (2, false), "first a stranger's bread");
+        assert!(server.talk_to(1, ids[0]));
+        assert!(!keen(&server), "said the next thing before the first was heard");
         assert!(server.talk_to(1, ids[1]));
         assert_eq!((carried(&server), keen(&server)), (2, true), "then what a smith does for one");
         server.players.get_mut(&1).unwrap().timed_effects.clear();
         for id in ids.into_iter().cycle().take(6) {
+            server.tick += 2 * u64::from(TICKS_PER_SECOND);
             assert!(server.talk_to(1, id), "they always answer");
         }
         assert_eq!((carried(&server), keen(&server)), (2, false), "given twice in a town");
@@ -2841,6 +2847,7 @@ mod tests {
         // What the player is shown inspecting them, from now.
         let shown = |server: &mut Server| {
             while let Ok(Some(_)) = client.try_recv() {}
+            server.villagers.talked.clear();
             server.inspect(1, first);
             std::iter::from_fn(|| client.try_recv().ok().flatten()).map(|m| format!("{m:?}")).collect::<String>()
         };
