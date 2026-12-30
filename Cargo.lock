@@ -5116,6 +5116,7 @@ name = "voxmar_server"
 version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
+ "ctrlc",
  "flate2",
  "libc",
  "postcard",

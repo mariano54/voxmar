@@ -13,6 +13,7 @@
 //! - `villagers.ron`: who of each settlement's people died: how many newcomers have taken
 //!   their place, and the day the next comes.
 //! - `machines.ron`: the machines players built, by block name, with what they hold.
+//! - `in-use.lock`: empty, locked while a server has the world open.
 //!
 //! Every file is written to a temporary file and then renamed over the old one, so a crash
 //! never leaves a half-written file behind. A file that cannot be read is never silently
@@ -55,6 +56,8 @@ const VILLAGERS_FILE: &str = "villagers.ron";
 const MACHINES_FILE: &str = "machines.ron";
 /// Wanderers who settled at a player's home.
 const COMPANIONS_FILE: &str = "companions.ron";
+/// Held locked by the server that has the world open (`lock`).
+const LOCK_FILE: &str = "in-use.lock";
 /// What a file being saved ends with, after its generation.
 const STAGED: &str = "new";
 /// Column files start with this, followed by the zlib stream. Bump the digit when the
@@ -1193,6 +1196,20 @@ pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
     Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} has been set aside too often", path.display())))
 }
 
+/// Takes the world in `dir` for this server alone, for as long as the file returned is kept:
+/// two games playing one world would each save over what the other did. An error if another
+/// has it. (A file system that has no such locks is only warned about.)
+pub fn lock(dir: &Path) -> io::Result<std::fs::File> {
+    std::fs::create_dir_all(dir)?;
+    let file = std::fs::File::options().create(true).truncate(false).write(true).open(dir.join(LOCK_FILE))?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Err(io::Error::new(io::ErrorKind::ResourceBusy, "it is being played already, in another window or by a server")),
+        Err(std::fs::TryLockError::Error(e)) => tracing::warn!("could not lock {}: {e}", dir.display()),
+    }
+    Ok(file)
+}
+
 /// Every world in `root`, most recently played first. Directories without a readable
 /// `world.ron` are skipped.
 pub fn list_worlds(root: &Path) -> Vec<(WorldSave, WorldMeta)> {
@@ -1317,6 +1334,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("voxmar-save-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    /// A world is one server's at a time.
+    #[test]
+    fn a_world_being_played_is_not_opened_again() {
+        let dir = temp_dir("locked");
+        let held = lock(&dir).unwrap();
+        assert_eq!(lock(&dir).unwrap_err().kind(), io::ErrorKind::ResourceBusy);
+        drop(held);
+        drop(lock(&dir).expect("free once the first has gone"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A save is one generation: cut before `world.ron` takes it, none of it counts; cut

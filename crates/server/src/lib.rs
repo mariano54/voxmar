@@ -594,6 +594,8 @@ impl Drop for ServerHandle {
 /// Starts a server thread. With `config.world` set, opens the world saved there (or
 /// creates it); the server saves it periodically and when the handle is dropped.
 pub fn spawn(mut config: ServerConfig, content: Content) -> std::io::Result<ServerHandle> {
+    // Before anything in it is read or written, and until its last save is.
+    let lock = config.world.as_deref().map(save::lock).transpose()?;
     let (save, mut meta) = open_world(&mut config)?;
     // Land made from different worldgen data than before may not line up with it: warned
     // about, never refused (content-only changes keep the generator's version).
@@ -622,6 +624,7 @@ pub fn spawn(mut config: ServerConfig, content: Content) -> std::io::Result<Serv
         std::thread::Builder::new()
             .name("server".into())
             .spawn(move || {
+                let _lock = lock;
                 frame_class();
                 let mut server = Server::new(config, meta, save, state, content, incoming, lines);
                 server.generation_changed = generation_changed;
