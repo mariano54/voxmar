@@ -287,3 +287,32 @@ fn show(
     drawn.append(&mut models.0);
     models.0 = drawn;
 }
+
+#[cfg(test)]
+mod tests {
+    use bevy::mesh::VertexAttributeValues;
+
+    use super::*;
+
+    /// What casts the shadow lies where the blocks are drawn, all the way down, and is the
+    /// tree's outside alone.
+    #[test]
+    fn the_shadow_goes_over_with_the_tree() {
+        let fall = Fall { hinge: Vec3::new(4.5, 70.0, -2.5), heading: 0.7, rest: 1.5, seconds: 1.6 };
+        let cells = [IVec3::new(4, 70, -3), IVec3::new(4, 71, -3)];
+        let part = |cell: IVec3, covered: Face| Part { cell, block: BlockId::AIR, layers: [0; 6], tinted: 0, tint: [0; 3], leaf: false, open: 63 & !(1 << covered as u8) };
+        let parts = vec![part(cells[0], Face::PosY), part(cells[1], Face::NegY)];
+        let tree = Timber { fall, at: 0.0, parts, logs: 2, light: [15, 0], creaked: false, landed: false, owed: 0.0, shadow: None };
+        let mesh = tree.outside();
+        let Some(VertexAttributeValues::Float32x3(corners)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("no corners") };
+        assert_eq!(corners.len(), 10 * 4);
+        for t in [0.0, 0.5, 1.2, 1.6, 2.0] {
+            let at = tree.stands(t);
+            for (i, corner) in corners.iter().enumerate() {
+                let (middle, turn) = fall.place(cells[i / 20], t);
+                let from = turn.inverse() * (at.transform_point(Vec3::from(*corner)) - middle);
+                assert!((from.abs() - 0.5).abs().max_element() < 1e-3, "{t}: corner {i} is {from} from its block's middle");
+            }
+        }
+    }
+}

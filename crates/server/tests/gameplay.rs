@@ -8716,6 +8716,20 @@ impl Fresh {
         self.mined += 1;
     }
 
+    /// Breaks one block and says how many of `item` that gives, with what a learnt shovel
+    /// lifts beside it (`full_spade`), counted once gone.
+    fn mine_for(&mut self, target: IVec3, item: BlockId) -> u32 {
+        let gives = |p: IVec3| {
+            let info = self.c.content.blocks.info(self.c.world.block(p).unwrap_or(BlockId::AIR));
+            if info.drops == item { info.drop_count as u32 } else { 0 }
+        };
+        let around = (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| target + IVec3::new(x, y, z))));
+        let would: Vec<(IVec3, u32)> = around.map(|p| (p, gives(p))).filter(|&(_, n)| n > 0).collect();
+        self.mine(target);
+        self.c.settle();
+        would.iter().filter(|&&(p, _)| !solid(&self.c, p)).map(|&(_, n)| n).sum()
+    }
+
     /// Breaks `targets` that lie within the drops' pull of `stands` (visited in turn) with
     /// `tool`, nearest and highest first, until the blocks broken will have given `need` of
     /// `item` (the player counts the drops coming, as one watching them would). Then waits for
@@ -8736,9 +8750,7 @@ impl Fresh {
                 while owed < need {
                     targets.retain(|&t| solid(&self.c, t));
                     let Some(target) = targets.iter().copied().filter(near).min_by_key(|t| ((across(Self::middle(*t), stand) * 10.0) as i32, -t.y)) else { break };
-                    let info = self.c.content.blocks.info(self.c.world.block(target).unwrap());
-                    owed += if info.drops == id { info.drop_count as u32 } else { 0 };
-                    self.mine(target);
+                    owed += self.mine_for(target, id);
                 }
             }
             assert!(owed >= need, "the blocks ran out: {owed} of {need} {item}");
@@ -8779,9 +8791,7 @@ impl Fresh {
                 if across(centre, self.at) > 2.3 {
                     self.walk_toward(centre, 1.3);
                 } else {
-                    let info = self.c.content.blocks.info(self.c.world.block(target).unwrap());
-                    owed += if info.drops == id { info.drop_count as u32 } else { 0 };
-                    self.mine(target);
+                    owed += self.mine_for(target, id);
                 }
             }
             // As in `gather_from`: what lies out of every reach is dug again.

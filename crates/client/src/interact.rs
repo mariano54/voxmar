@@ -253,6 +253,10 @@ impl ActionContext for ClientContext<'_> {
         self.content.effects.modifiers(&self.player.vitals.effects).fells
     }
 
+    fn actor_digs(&self) -> u8 {
+        self.content.effects.modifiers(&self.player.vitals.effects).digs
+    }
+
     fn occupied(&self, cell: IVec3) -> bool {
         Aabb::standing(self.player.position, dims::WIDTH, dims::HEIGHT).intersects(|c| c == cell)
     }

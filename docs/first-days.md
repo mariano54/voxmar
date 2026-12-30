@@ -42,8 +42,9 @@ the way, stretched three to five times for someone who does not.
 | 1:00 | **The First Edge**: the axe made in the grid. It pays the flint and sticks for the pickaxe. Third quest pinned by itself: Timber. |
 | 1:00 to 2:00 | The smoke: a stranger's camp, a fire to cook at, a chest with bread, twine, flint and six coins. |
 | 2:00 to 4:00 | Logs, the table, and First Night and Stone in Hand pinned after it. Somewhere in here the first find: a bird's nest in the leaves or a pouch in the turf. |
-| 6:00 to 12:00 | Stone tools, and with them **Steady hands**: the next tree cut at its foot comes down whole, leaves and all. |
+| 6:00 to 12:00 | Stone tools, and with them **Steady hands**: the next tree cut at its foot goes over away from you, creaking, and comes apart in dust and leaves where it lies. |
 | 12:00 to 20:00 | The hunt, the fire, the bed. The first creature to land a blow brings the one tip about dodging and guarding; Light on Your Feet has the player dodge two, Raise Your Guard take three on a shield. |
+| 14:00 | Dusk, and whoever lit the fire you woke by comes out of the trees: sits down near you, says to keep it, and shares a lump of coal (four torches), half a supper and the one thing worth knowing about a fight. Stays about three minutes of the first dark. |
 | 20:00 to 40:00 | Coal, torches, the hearth, with a geode, a pouch or a nest every few minutes of work, and every new animal, monster, land and town marked as it is met. |
 | 24:00 on | From the second day, now and then something leads the pack (docs/creature-ai.md, "Leaders"): the fight that needs the dodge, and pays for it. |
 | 35:00 to 50:00 | Hide boots made: **Sure-footed**, and hills are walked up rather than hopped up. |
@@ -70,8 +71,9 @@ the first real outing, and a village a journey: the walk is never the stall.
   spawn from the land's heights alone: ground rising in the face and close woods against it,
   distance in sight, a height on the skyline and water for it. New players wake facing the
   best, once worked out per run. The kit's flint lies before them and its snag four blocks off
-  and to the side. A new world also gets the `camp` (13 to 21 blocks off, ahead if the ground
-  allows, else round about; none if nowhere does) and `fair` weather for its first nine
+  and to the side, and bushes and trunks close before the eyes count against a way. A new world also gets the `camp` (13 to 21 blocks off, ahead if the ground
+  allows, else round about, out to 31 blocks; none if nowhere does: `camp_census`
+  found one on each of the first twelve seeds, 8 to 22 blocks off, ahead on eight and to the side on four) and `fair` weather for its first nine
   minutes. An older save keeps its land and sky. No terrain changed.
 - **One thread on the tracker** (`then`, docs/quests.md) and **rewards taken on the spot** (Y).
 - **Finds** (`finds.ron`, server/src/finds.rs): a bird's nest in leaves, a lost pouch in turf,
@@ -90,6 +92,56 @@ the first real outing, and a village a journey: the walk is never the stall.
   than from the edge. Shift swims down at 3.5 blocks a second. The view climbs a step over about
   a tenth of a second instead of jerking, and gives at the knees on landing (2 to 3 cm for a
   hop, up to a third of a block from high; not with screen shake off).
+
+## The first night and the second hour, minute by minute (Dec 29, 2026)
+
+The same account on from there, to the lit Crucible Kiln. Times are the quest-book bot's from the
+lit hearth on, stretched by what a newcomer takes for the first hour (some ten to fifteen times).
+A day is 20 minutes, so three or four nights fall in it, most of them slept through.
+
+### Before
+
+| Minute | What the player does, sees and gets | What was wrong |
+|---|---|---|
+| 14:00 to 20:00 | The first night. Dark, three monsters at most, a campfire. | **Flat.** The first dusk came and nothing marked it. Torches want coal, and the nearest seam is 94 blocks away, so most sat in the dark or slept, with nobody met in the world so far. |
+| 40:00 to 50:00 | The hearth lit, twenty Farm quests open at once. A pit kiln, wheat, straw. | Fair: many threads, all short. |
+| 50:00 to 1:10 | Clay. Seventy pieces in all from here to the kiln, each its own dig, standing in water. | **The worst chore of the age**: the same block seventy times, and the last forty-six teach and give nothing the first twenty-four did not. |
+| 1:00 to 1:30 | Firing it, twelve at a time: put in, wait twelve seconds, take out, six or seven times. The book fills the waits (crockery, a chimney pot, an altar, a table). | Every load the same twelve bricks of clay. Nothing to look forward to on opening it. |
+| 1:10 to 1:25 | Thirty-two logs and a charcoal clamp. | Was thirty-two chops up a pillar; five or six trees since felling. |
+| 1:30 to 2:00 | Nineteen bricks, the ring, the crucible, the charge, the kiln lit. | Good: each step is seen standing there. |
+
+No walk in it is long: clay lies a median 19 blocks from a spawn, sand 16, wild wheat 48, and coal
+(94) has charcoal as its other way. The repeated chore was the clay, not the road.
+
+### Now
+
+| Minute | What the player does, sees and gets |
+|---|---|
+| 14:00 to 17:00 | The camper (above): the first face in the world, light for the night, and an answer to who lit that fire. |
+| 50:00 to 1:00 | The first twenty-four clay a piece at a time, then **Full spade** (Clay Banks): from then on a stone shovel lifts what joins the clay it digs, up to five at a stroke, gravel too. The other forty-six are ten strokes or so, not forty-six. |
+| 1:00 to 1:30 | A full kiln now and then opens on **A Fine Firing**: a few more fired clay than went in, and three times in five a kiln brick, a vial or a jar with them. The first within five loads, then one in five or so, never more than nine without. |
+| 1:10 to 1:25 | The trees for the clamp go over whole. |
+| any | From the second day a leader may head the pack met on the way: now a fight a reader of its tells wins three times in four (docs/creature-ai.md, "Leaders"). |
+
+The bot's clock on it (one run): the lit hearth at 150 s, the lit Crucible Kiln at 416 s, inside the
+range it had before (382 to 416; the bot digs little clay by the piece in either). By chapter, in
+seconds, with new things in brackets: pit kiln 10 (2), Fire the Clay 25 (2), The Potter 15 (1), Fuel to
+Hand 12 (1), A Clay Store 48 (5), A Kiln Load 34 (3; 38 to 57 before), First Bricks 18 (1), Brick by Brick
+39 (3; 44 to 47 before), Charcoal 61 (6), and the kiln itself 4. Digging is 3 to 5 s of each load
+after Clay Banks. The flattest stretch left is the clamp: 31 s with nothing new, waiting for
+charcoal while an altar is built.
+
+### What makes it so
+
+- **The camper** (`guest` in spawn_kit.ron, `the_camper` in wandering.ron, `Server::first_dusk`): once
+  a world, only at a new one's first dusk, out of the player's sight. Weight 0, so never by chance.
+- **Full spade** (`full_spade` in effects.ron, engine/src/spadework.rs): blocks tagged `patch`, only as
+  the land laid them, with a shovel of stone or better. A stroke of five takes 2.2 times one
+  block's time and wears the shovel for each. It never reaches what a player set down.
+- **A Fine Firing** (`worked` finds in finds.ron): rolled when a full load is taken out, so half
+  loads and an empty kiln give none, and it gives less than the clay that was put in.
+- What was left alone: the kiln's own building, the wait for the clamp (an altar is built in it),
+  and copper, which comes after the kiln.
 
 ## The loop, day by day
 

@@ -24,6 +24,7 @@ gathering quests is itself the upgrade:
 | A Full Stone Kit | Practised hands | a fifth faster, an extra piece 3 times in 100 |
 | Copper Kit (Farm) | Copper hands | nearly a third faster, an extra piece 6 times in 100 |
 | A Pile of Stone | Stonewise (mountain biomes) | an extra piece 5 times in 100 more |
+| Clay Banks | Full spade | a stone shovel lifts the clay or gravel that joins what is dug, up to four more at a stroke (`digs`, engine/src/spadework.rs; blocks tagged `patch`) |
 | A Fish Supper | Angler's knack | casts land a tenth more often |
 | Patient Angler (Farm) | Deft angler | casts land a fifth more often (replaces Angler's knack) |
 | An Ore Run (Farm) | Prospector | a twentieth faster, an extra piece 4 times in 100 more |

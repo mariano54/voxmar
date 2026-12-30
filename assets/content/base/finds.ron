@@ -7,6 +7,7 @@
 //   never found one: the first comes sooner than the rest.
 // - `gap`: blocks broken after any find before there is another, of whatever kind.
 // - `with`: only when what broke it is a tool of that kind.
+// - `worked`: it turns up as a full station of its `from` tag is emptied, one roll a load.
 // - Its `loot` (loot.rs's format) comes entry by entry on its own chance, and each `one_of`
 //   gives one of its items on its chance. A find's worth is small (well under what the same
 //   minutes of the work give): it is the surprise that pays. Nothing a main quest asks the
@@ -31,6 +32,11 @@
         (name: "geode", title: "Geode", from: ["stone"], with: "pickaxe", chance: 0.008, by: 200, first: 150, xp: ("mining", 40.0),
             loot: [(item: "coal_ore", count: (1, 3), chance: 0.5), (item: "flint", count: (1, 2), chance: 0.5)],
             one_of: [(chance: 1.0, items: ["gold_coin", "copper_ore", "tin_ore"], count: (1, 2)), (chance: 0.05, items: ["emerald_ore", "ruby_ore", "sapphire_ore"])]),
+        // Out of a full pit kiln: a firing that went uncommonly well, so opening the kiln is
+        // worth looking forward to (`worked`: by the load emptied, not by the block).
+        (name: "a_fine_firing", title: "A Fine Firing", from: ["pit_kiln"], worked: true, chance: 0.2, by: 9, first: 5, xp: ("crafting", 40.0),
+            loot: [(item: "fired_clay", count: (2, 4))],
+            one_of: [(chance: 0.6, items: ["kiln_bricks", "vial", "earthen_jar"], count: (1, 1))]),
         // In the grass: a clutch the hen has left.
         (name: "hidden_clutch", title: "Hidden Clutch", from: ["grass"], chance: 0.006, by: 300, first: 240, xp: ("hunter", 25.0),
             loot: [(item: "egg", count: (2, 3)), (item: "feather", chance: 0.5)]),
