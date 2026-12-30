@@ -349,7 +349,7 @@ fn take_levels(time: Res<Time>, celebrations: Res<Celebrations>, launch: Res<Lau
 }
 
 /// What `level` in `skill` opens, in words (`guide`).
-fn opened_at(locale: &Locale, launch: &Launch, skill: SkillId, level: u8) -> Vec<String> {
+pub fn opened_at(locale: &Locale, launch: &Launch, skill: SkillId, level: u8) -> Vec<String> {
     super::guide::entries(locale, launch, skill).into_iter().filter(|e| e.level == level).map(|e| e.words).collect()
 }
 
