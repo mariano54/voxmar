@@ -743,3 +743,80 @@ fn long_walks_over_the_land() {
         );
     }
 }
+
+/// Kept animals bred in a pen as small as a player would make it, their young grown up in
+/// it, stay in it and out of its walls: two parents meeting in a corner once had young in
+/// the fence or past it, and a calf by a wall grew up into it.
+#[test]
+fn animals_bred_in_a_pen_stay_in_it() {
+    let mut wrong = Vec::new();
+    let runs = times(24);
+    let (mut born, mut grown) = (0, 0);
+    for seed in 0..runs {
+        let mut dice = Dice(mix(0x9e4, seed), 0);
+        let (mut server, _clients) = flat();
+        for id in [1, 2] {
+            server.players.get_mut(&id).unwrap().position = Vec3::new(-20.5, (FLOOR + 1) as f32, -20.5);
+        }
+        // Walls two high, or fences as a player sets them, their rails along each side.
+        let block = |name: &str| server.content.blocks.expect(name);
+        let (along_x, along_z, high) = dice.one(&[(block("base:stone"), block("base:stone"), 2), (block("base:oak_fence"), block("base:oak_fence_east"), 1)]);
+        let side = 2 + dice.below(3) as i32;
+        let corner = IVec3::new(8, FLOOR + 1, 8);
+        for i in -1..=side {
+            for y in 0..high {
+                for (edge, wall) in [(IVec3::new(i, y, -1), along_x), (IVec3::new(i, y, side), along_x), (IVec3::new(-1, y, i), along_z), (IVec3::new(side, y, i), along_z)] {
+                    server.set_block(corner + edge, wall);
+                }
+            }
+        }
+        let species = server.content.creatures.id(dice.one(&["base:mouflon", "base:junglefowl", "base:aurochs", "base:rabbit", "base:wild_boar"])).expect("a kept kind");
+        let middle = corner.as_vec3() + Vec3::new(side as f32 / 2.0, 0.0, side as f32 / 2.0);
+        let mut parents = Vec::new();
+        for _ in 0..2 {
+            let id = server.spawn_creature(species, middle, dice.next()).expect("room");
+            let kept = server.creatures.live.get_mut(&id).unwrap();
+            (kept.owner, kept.condition) = (Some("player1".into()), 1.0);
+            parents.push(id);
+        }
+        let name = server.content.creatures.get(species).def.name.clone();
+        // A fence stands in the middle of its cell.
+        let (lo, hi) = (corner.as_vec3() - 0.6, (corner + IVec3::new(side, 0, side)).as_vec3() + 0.6);
+        let mut stuck: std::collections::BTreeMap<u32, u32> = Default::default();
+        'run: for tick in 0..1200 {
+            server.tick += 1;
+            if tick % 300 == 100 {
+                let until = server.tick + 200;
+                parents.iter().for_each(|id| if let Some(c) = server.creatures.live.get_mut(id) { c.ready_until = until });
+            }
+            // Its youth over in a few seconds.
+            let now = server.tick;
+            for creature in server.creatures.live.values_mut() {
+                if creature.grows_up.is_some_and(|at| at > now + 60) {
+                    creature.grows_up = Some(now + 60);
+                    born += 1;
+                } else if creature.grows_up == Some(now + 1) {
+                    grown += 1;
+                }
+            }
+            server.tick_creatures();
+            for (&id, creature) in server.creatures.live.iter().filter(|(_, c)| c.owner.is_some()) {
+                let at = creature.body.position;
+                if at.x < lo.x || at.z < lo.z || at.x > hi.x || at.z > hi.z {
+                    wrong.push(format!("seed {seed} tick {tick}: a {name} (scale {:.2}, young {}) got out of its {side}x{side} pen of {} to {at}", creature.scale, creature.grows_up.is_some(), server.content.blocks.def(along_x).name));
+                    break 'run;
+                }
+                let inside = server.in_a_creatures_way(&creature.body.aabb());
+                let count = stuck.entry(id).or_default();
+                *count = if inside { *count + 1 } else { 0 };
+                if *count > 40 {
+                    wrong.push(format!("seed {seed} tick {tick}: a {name} (scale {:.2}, {:.2} across, young {}) stuck in the {side}x{side} pen's {} at {at}", creature.scale, creature.body.size.0, creature.grows_up.is_some(), server.content.blocks.def(along_x).name));
+                    break 'run;
+                }
+            }
+        }
+    }
+    println!("P {born} born, {grown} grown, {} of {runs} pens failed", wrong.len());
+    assert!(wrong.is_empty(), "{} of {runs} pens:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(born > runs && grown > runs, "{born} born and {grown} grown up in {runs} pens");
+}

@@ -3,6 +3,7 @@
 //! creatures give their products on timers and breed when two ready adults meet, and kept
 //! creatures are saved with the world.
 
+use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use voxmar_engine::block::BlockId;
 use voxmar_engine::coords::ColumnPos;
@@ -13,7 +14,9 @@ use voxmar_engine::creature::CreatureId;
 use voxmar_engine::crop::level_bonus;
 use voxmar_engine::dropped;
 use voxmar_engine::genes;
+use voxmar_engine::creature::motion::Body;
 use voxmar_engine::glam::Vec3;
+use voxmar_engine::physics::Aabb;
 use voxmar_engine::inventory::ItemStack;
 use voxmar_engine::skill::SkillId;
 use voxmar_engine::traits;
@@ -355,6 +358,20 @@ impl Server {
                 creature.changed = true;
             }
         }
+        // Those whose youth is over grow where they have the room, a step off a wall or a
+        // fence they stand by if need be; shut in somewhere too small, one stays young until
+        // it has.
+        let grown: FxHashMap<u32, (Vec3, (f32, f32))> = self
+            .creatures
+            .live
+            .iter()
+            .filter(|(_, c)| c.grows_up.is_some_and(|grows| tick >= grows))
+            .filter_map(|(&id, c)| {
+                let def = &self.content.creatures.get(c.species).def;
+                let size = (def.body.size.0 * c.adult_scale, def.body.size.1 * c.adult_scale);
+                Some((id, (self.room_to_grow(&c.body, size)?, size)))
+            })
+            .collect();
         let mut laid = Vec::new();
         let mut pairs: Vec<(u32, u32)> = Vec::new();
         for (&id, creature) in self.creatures.live.iter_mut() {
@@ -362,13 +379,10 @@ impl Server {
                 creature.ready_until = 0;
                 creature.changed = true;
             }
-            if let Some(grows) = creature.grows_up
-                && tick >= grows
-            {
+            if let Some(&(at, size)) = grown.get(&id) {
                 creature.grows_up = None;
                 creature.scale = creature.adult_scale;
-                let def = &self.content.creatures.get(creature.species).def;
-                creature.body.size = (def.body.size.0 * creature.scale, def.body.size.1 * creature.scale);
+                (creature.body.position, creature.body.size) = (at, size);
                 creature.changed = true;
             }
             if creature.owner.is_none() || creature.grows_up.is_some() {
@@ -483,7 +497,7 @@ impl Server {
             // tick it is born on.
             let [g, h] = self.meta.next_cast(crate::save::ROLL_YOUNG);
             let salt = seed ^ (u64::from(g.to_bits()) << 32 | u64::from(h.to_bits()));
-            let Some(id) = self.spawn_creature(species, at + Vec3::new(0.3 * i as f32, 0.0, 0.3), salt) else { continue };
+            let Some(id) = self.spawn_creature(species, at, salt) else { continue };
             born += 1;
             let def = &self.content.creatures.get(species).def;
             let young = self.creatures.live.get_mut(&id).expect("just made");
@@ -500,6 +514,16 @@ impl Server {
             young.grows_up = Some(grows);
             young.scale = young.adult_scale * YOUNG_SCALE;
             young.body.size = (def.body.size.0 * young.scale, def.body.size.1 * young.scale);
+            // A little apart from each other, but not through what their parent stands by.
+            let beside = Vec3::new(0.3 * i as f32, 0.0, 0.3);
+            let mut way = young.body.aabb();
+            way.translate(Vec3::Y * 0.01);
+            way.max += beside;
+            if !self.in_a_creatures_way(&way) {
+                let young = self.creatures.live.get_mut(&id).expect("just made");
+                young.body.position += beside;
+                young.home = young.body.position;
+            }
         }
         // A birth costs the parents their rest and pays the keeper; none costs nothing.
         if born == 0 {
@@ -519,6 +543,15 @@ impl Server {
             let bonus = 1.0 + level_bonus(level, breeding.level, self.content.skills.max_level());
             self.grant(player, farming, breeding.xp * bonus);
         }
+    }
+
+    /// Where a young animal's body grown to `size` fits: where it stands, or as near it as the
+    /// growing asks (so never past what it stood against). Grown where it stood whatever was
+    /// beside it, a calf at its pen's wall was half in the wall, stuck there or through it.
+    fn room_to_grow(&self, body: &Body, size: (f32, f32)) -> Option<Vec3> {
+        let more = ((size.0 - body.size.0) * 0.5 + 0.01).max(0.0);
+        let aside = |sides: usize| [-1.0f32, 0.0, 1.0].into_iter().flat_map(|x| [-1.0f32, 0.0, 1.0].map(|z| Vec3::new(x, 0.0, z))).filter(move |d| d.length_squared() as usize == sides);
+        (0..=2).flat_map(aside).map(|d| body.position + d * more).find(|&at| !self.in_a_creatures_way(&Aabb::standing(at + Vec3::Y * 0.01, size.0, size.1)))
     }
 
     /// Why a keeper's animals can have no young now: the keeper's own cap, or a world that

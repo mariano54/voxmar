@@ -1472,6 +1472,13 @@ impl Server {
         }
     }
 
+    /// Whether anything in a creature's way, as it feels the world (a fence is a whole block
+    /// to it, and a wall over that), is in `aabb`.
+    pub(crate) fn in_a_creatures_way(&self, aabb: &Aabb) -> bool {
+        let ground = Ground::of(self);
+        aabb.overlaps(|cell| motion::Surroundings::boxes(&ground, cell))
+    }
+
     /// Acts on what a creature decided.
     fn carry_out(&mut self, id: u32, decision: Decision, neighbours: &mut Neighbours) {
         let Some(creature) = self.creatures.live.get(&id) else { return };

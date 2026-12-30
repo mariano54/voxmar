@@ -126,7 +126,8 @@ tag). Untreated, it lowers condition and can kill.
      Built so far: a kept bird's egg laid inside its keeper's home goes into the home's
      stores, nearest first (`nests` on the product; [home.md](home.md), "Eggs in the stores").
 4. Both parents rest for a cooldown before breeding again, saved with the world.
-5. Young follow their mother and grow to adults over the growth time.
+5. Young follow their mother and grow to adults over the growth time. One stays young until
+   its grown body has room where it stands, a step off a wall or a fence at most.
 
 The Farming level for the species is needed to start it. Experience comes at the birth,
 scaled by the species' level (`10 × 2^(level / 10)`), with a first-time bonus for a new
