@@ -984,10 +984,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front_facing: bool) -> @loc
     if tint_byte >= VARIED {
         let cell = vec3<i32>(floor(in.world_position - NORMALS[face_in] * 0.5));
         if (tint_byte & VARIED) != 0u {
-            let drawing = variant_layer(layer, cell, in.face);
+            let drawing = variant_layer(layer, cell, face_in);
             layer = drawing.x;
             if drawing.y != 0 {
-                look.uv = within_piece(look, in.world_position, cell, in.face);
+                look.uv = within_piece(look, in.world_position, cell, face_in);
             }
         }
         if tint_byte >= 64u {
