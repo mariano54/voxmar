@@ -26,7 +26,6 @@ use serde::Deserialize;
 use voxmar_engine::block::{BlockRegistry, Sound as Material};
 use voxmar_engine::content::ContentFile;
 
-use super::synth::Synth;
 
 /// The file ambience is defined in, in any content package.
 pub const FILE: &str = "ambience.ron";
@@ -316,21 +315,13 @@ pub struct Group {
     pub cools: Option<(usize, f32)>,
 }
 
-/// What a bed plays: a synthesized sound, or recorded segments shipped in its package.
-#[derive(Clone, Debug, PartialEq)]
-pub enum BedSound {
-    Synth(Synth),
-    /// Asset paths of [`synth::BED_VARIANTS`](super::synth::BED_VARIANTS) segments, each
-    /// [`synth::SEGMENT`](super::synth::SEGMENT) seconds long and fading in and out with
-    /// equal power over the first and last [`synth::OVERLAP`](super::synth::OVERLAP)
-    /// seconds, as the synthesized ones do.
-    Recorded(Vec<String>),
-}
-
 #[derive(Clone, Debug)]
 pub struct Bed {
     pub name: String,
-    pub sound: BedSound,
+    /// Asset paths of its segments, at least [`SEGMENTS`](super::mixer::SEGMENTS), each
+    /// [`SEGMENT`](super::mixer::SEGMENT) seconds long and fading in and out with equal power
+    /// over the first and last [`OVERLAP`](super::mixer::OVERLAP) seconds.
+    pub segments: Vec<String>,
     pub volume: f32,
     pub when: Conditions,
     pub duck: Vec<(DuckBy, f32)>,
@@ -340,6 +331,7 @@ pub struct Bed {
 
 impl Bed {
     /// An outdoor layer, heard muffled from indoors: one that ducks by `shelter`.
+    #[cfg(test)]
     pub fn outdoor(&self) -> bool {
         self.duck.iter().any(|(by, _)| *by == DuckBy::Axis(Fixed::Shelter as usize))
     }
@@ -375,7 +367,8 @@ pub struct BuildingSet {
 #[derive(Clone, Debug)]
 pub struct OneShot {
     pub name: String,
-    pub synth: Synth,
+    /// Asset paths of its takes.
+    pub takes: Vec<String>,
     pub volume: f32,
     pub at: Placement,
     pub per_minute: f32,
@@ -542,10 +535,7 @@ struct GroupDef {
 #[serde(deny_unknown_fields)]
 struct BedDef {
     name: String,
-    /// A synthesized sound, or else `recording`: segment files in the package.
-    #[serde(default)]
-    sound: Option<Synth>,
-    #[serde(default)]
+    /// Segment files in the package.
     recording: Vec<String>,
     volume: f32,
     #[serde(default)]
@@ -582,7 +572,8 @@ enum PlacementDef {
 #[serde(deny_unknown_fields)]
 struct SoundDef {
     name: String,
-    sound: Synth,
+    /// Its takes: files in the package.
+    takes: Vec<String>,
     volume: f32,
     at: PlacementDef,
     per_minute: f32,
@@ -741,28 +732,21 @@ impl Ambience {
             let context = |name: &str| format!("{package}/{FILE}: {name}");
             for bed in def.beds {
                 let name = format!("{package}:{}", bed.name);
-                let sound = match (bed.sound, bed.recording.is_empty()) {
-                    (Some(synth), true) if synth.is_bed() => BedSound::Synth(synth),
-                    (Some(synth), true) => return Err(format!("{}: {synth:?} is a one-shot sound, not a bed", context(&bed.name))),
-                    (None, false) if bed.recording.len() == super::synth::BED_VARIANTS => {
-                        BedSound::Recorded(bed.recording.iter().map(|path| format!("content/{package}/{path}")).collect())
-                    }
-                    (None, false) => {
-                        return Err(format!("{}: a recording needs {} segments", context(&bed.name), super::synth::BED_VARIANTS));
-                    }
-                    _ => return Err(format!("{}: give a sound or a recording, not both", context(&bed.name))),
-                };
+                if bed.recording.len() < super::mixer::SEGMENTS {
+                    return Err(format!("{}: a recording needs {} segments or more", context(&bed.name), super::mixer::SEGMENTS));
+                }
+                let segments = bed.recording.iter().map(|path| format!("content/{package}/{path}")).collect();
                 if !(0.0..=VOLUME_MOST).contains(&bed.volume) {
                     return Err(format!("{}: volume {} is not 0 to {VOLUME_MOST}", context(&bed.name), bed.volume));
                 }
                 let when = ambience.conditions(bed.when, bed.biome, bed.not_biome).map_err(|e| format!("{}: {e}", context(&bed.name)))?;
                 let duck = ambience.duck(bed.duck, &bed_names, package).map_err(|e| format!("{}: {e}", context(&bed.name)))?;
-                ambience.beds.push(Bed { name, sound, volume: bed.volume, when, duck, fade: bed.fade.max(0.1) });
+                ambience.beds.push(Bed { name, segments, volume: bed.volume, when, duck, fade: bed.fade.max(0.1) });
             }
             for sound in def.sounds {
                 let name = format!("{package}:{}", sound.name);
-                if sound.sound.is_bed() {
-                    return Err(format!("{}: {:?} is a bed, not a one-shot", context(&sound.name), sound.sound));
+                if sound.takes.is_empty() {
+                    return Err(format!("{}: no takes", context(&sound.name)));
                 }
                 if !(0.0..=VOLUME_MOST).contains(&sound.volume) || !(1.0..=REACH_MOST).contains(&sound.reach) {
                     return Err(format!("{}: volume {} (0 to {VOLUME_MOST}) and reach {} (1 to {REACH_MOST} blocks)", context(&sound.name), sound.volume, sound.reach));
@@ -792,7 +776,7 @@ impl Ambience {
                 let duck = ambience.duck(sound.duck, &bed_names, package).map_err(|e| format!("{}: {e}", context(&sound.name)))?;
                 ambience.sounds.push(OneShot {
                     name,
-                    synth: sound.sound,
+                    takes: sound.takes.iter().map(|path| format!("content/{package}/{path}")).collect(),
                     volume: sound.volume,
                     at,
                     per_minute: sound.per_minute,
@@ -996,14 +980,13 @@ impl Ambience {
         self.groups.iter().filter_map(|g| g.cools.map(|c| c.1)).fold(0.0, f32::max)
     }
 
-    /// Whether every recorded bed's files are there under `assets`, so a mistyped path
-    /// fails at launch rather than leaving the bed silent.
+    /// Whether every recording's files are there under `assets`, so a mistyped path fails at
+    /// launch rather than leaving a layer silent.
     pub fn check_recordings(&self, assets: &std::path::Path) -> Result<(), String> {
-        for bed in &self.beds {
-            if let BedSound::Recorded(paths) = &bed.sound
-                && let Some(missing) = paths.iter().find(|path| !assets.join(path).is_file())
-            {
-                return Err(format!("{FILE}: bed `{}` is recorded in `{missing}`, which is not there", bed.name));
+        let layers = self.beds.iter().map(|bed| (&bed.name, &bed.segments)).chain(self.sounds.iter().map(|sound| (&sound.name, &sound.takes)));
+        for (name, paths) in layers {
+            if let Some(missing) = paths.iter().find(|path| !assets.join(path).is_file()) {
+                return Err(format!("{FILE}: `{name}` is recorded in `{missing}`, which is not there"));
             }
         }
         Ok(())
@@ -1068,10 +1051,10 @@ mod tests {
             r#"(
                 groups: [(name: "leaves", tags: ["leaves"], range: (10, 100))],
                 beds: [
-                    (name: "gale", sound: Gale, volume: 0.3, when: {"relief": (min: 10, fade: 20)}),
-                    (name: "rustle", sound: Rustle, volume: 0.2, when: {"leaves": (min: 0.1, fade: 0.2)}, duck: {"rain": 0.6, "gale": 0.5}),
+                    (name: "gale", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 0.3, when: {"relief": (min: 10, fade: 20)}),
+                    (name: "rustle", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 0.2, when: {"leaves": (min: 0.1, fade: 0.2)}, duck: {"rain": 0.6, "gale": 0.5}),
                 ],
-                sounds: [(name: "bird", sound: Warbler, volume: 0.3, at: Block("leaves"), per_minute: 6, biome: ["forest"])],
+                sounds: [(name: "bird", takes: ["t.ogg"], volume: 0.3, at: Block("leaves"), per_minute: 6, biome: ["forest"])],
             )"#,
         ))
         .unwrap();
@@ -1109,22 +1092,22 @@ mod tests {
     #[test]
     fn mistakes_are_reported() {
         let error = |source: &str| Ambience::load(&file(source)).unwrap_err();
-        assert!(error(r#"(beds: [(name: "x", sound: Wind, volume: 1, when: {"altitude": (min: 1)})])"#).contains("no axis altitude"));
-        assert!(error(r#"(beds: [(name: "x", sound: Warbler, volume: 1)])"#).contains("not a bed"));
-        assert!(error(r#"(sounds: [(name: "x", sound: Owl, volume: 1, at: Block("trees"), per_minute: 1)])"#).contains("no group trees"));
-        assert!(error(r#"(sounds: [(name: "x", sound: Owl, volume: 1, at: OpenBlock("trees"), per_minute: 1)])"#).contains("no group trees"));
-        assert!(error(r#"(beds: [(name: "x", sound: Wind, volume: 1, duck: {"thunder": 1})])"#).contains("thunder"));
+        assert!(error(r#"(beds: [(name: "x", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 1, when: {"altitude": (min: 1)})])"#).contains("no axis altitude"));
+        assert!(error(r#"(beds: [(name: "x", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 1)])"#).contains("not a bed"));
+        assert!(error(r#"(sounds: [(name: "x", takes: ["t.ogg"], volume: 1, at: Block("trees"), per_minute: 1)])"#).contains("no group trees"));
+        assert!(error(r#"(sounds: [(name: "x", takes: ["t.ogg"], volume: 1, at: OpenBlock("trees"), per_minute: 1)])"#).contains("no group trees"));
+        assert!(error(r#"(beds: [(name: "x", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 1, duck: {"thunder": 1})])"#).contains("thunder"));
         // Too loud, too far, or not a number: refused at load.
         for bad in [
-            r#"(beds: [(name: "x", sound: Wind, volume: 2.5)])"#,
-            r#"(beds: [(name: "x", sound: Wind, volume: NaN)])"#,
-            r#"(sounds: [(name: "x", sound: Owl, volume: 3, at: Listener, per_minute: 1)])"#,
-            r#"(sounds: [(name: "x", sound: Owl, volume: 0.3, at: Listener, per_minute: 1, reach: 500)])"#,
-            r#"(sounds: [(name: "x", sound: Owl, volume: 0.3, at: Listener, per_minute: 1, reach: 0.5)])"#,
+            r#"(beds: [(name: "x", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 2.5)])"#,
+            r#"(beds: [(name: "x", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: NaN)])"#,
+            r#"(sounds: [(name: "x", takes: ["t.ogg"], volume: 3, at: Listener, per_minute: 1)])"#,
+            r#"(sounds: [(name: "x", takes: ["t.ogg"], volume: 0.3, at: Listener, per_minute: 1, reach: 500)])"#,
+            r#"(sounds: [(name: "x", takes: ["t.ogg"], volume: 0.3, at: Listener, per_minute: 1, reach: 0.5)])"#,
         ] {
             assert!(error(bad).contains("volume"), "{bad}");
         }
-        assert!(Ambience::load(&file(r#"(beds: [(name: "x", sound: Wind, volume: 2.0)], sounds: [(name: "y", sound: Owl, volume: 0.3, at: Listener, per_minute: 1, reach: 128)])"#)).is_ok());
+        assert!(Ambience::load(&file(r#"(beds: [(name: "x", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 2.0)], sounds: [(name: "y", takes: ["t.ogg"], volume: 0.3, at: Listener, per_minute: 1, reach: 128)])"#)).is_ok());
         assert!(error(r#"(shelter: (muffle: 5))"#).contains("shelter"));
         assert!(error(r#"(shelter: (walls: 0))"#).contains("shelter"));
         assert!(error(r#"(shelter: (thunder: 1.5))"#).contains("shelter"));
@@ -1137,9 +1120,9 @@ mod tests {
     fn building_sounds_resolve_and_are_checked() {
         let ambience = Ambience::load(&file(
             r#"(sounds: [
-                (name: "anvil", sound: Hammer, volume: 0.3, at: Building(buildings: ["smithy"]), per_minute: 2, cooldown: 3),
-                (name: "door", sound: Door, volume: 0.3, at: Building(buildings: ["house"], door: true), per_minute: 2, cooldown: 3),
-                (name: "again", sound: Hammer, volume: 0.3, at: Building(buildings: ["smithy"]), per_minute: 2, cooldown: 3),
+                (name: "anvil", takes: ["t.ogg"], volume: 0.3, at: Building(buildings: ["smithy"]), per_minute: 2, cooldown: 3),
+                (name: "door", takes: ["t.ogg"], volume: 0.3, at: Building(buildings: ["house"], door: true), per_minute: 2, cooldown: 3),
+                (name: "again", takes: ["t.ogg"], volume: 0.3, at: Building(buildings: ["smithy"]), per_minute: 2, cooldown: 3),
             ])"#,
         ))
         .unwrap();
@@ -1149,7 +1132,7 @@ mod tests {
         assert_eq!(ambience.check_buildings(&known), Ok(()));
         let unknown = ambience.check_buildings(&["house".to_owned()].into());
         assert!(unknown.as_ref().is_err_and(|e| e.contains("smithy")), "{unknown:?}");
-        let none = Ambience::load(&file(r#"(sounds: [(name: "x", sound: Hammer, volume: 0.3, at: Building(buildings: []), per_minute: 2, cooldown: 3)])"#));
+        let none = Ambience::load(&file(r#"(sounds: [(name: "x", takes: ["t.ogg"], volume: 0.3, at: Building(buildings: []), per_minute: 2, cooldown: 3)])"#));
         assert!(none.as_ref().is_err_and(|e| e.contains("no building")), "{:?}", none.map(|_| ()));
         // The shipped sounds name buildings the shipped settlements have.
         let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
@@ -1170,7 +1153,7 @@ mod tests {
             let mut all = file(
                 r#"(
                     roofs: (height: 10, muffle: 0.4, shelter: {"shelter:fine": 0.5}, patter: {"stone": "dull", "wood": "tap", "glass": "tap"}, patter_shelter: {"dull": 0.5}, draughty: ["open"]),
-                    beds: [(name: "drum", sound: Hail, volume: 0.3, when: {"dull": (min: 0.3)}), (name: "tick", sound: Sleet, volume: 0.3, when: {"tap": (min: 0.3)})],
+                    beds: [(name: "drum", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 0.3, when: {"dull": (min: 0.3)}), (name: "tick", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 0.3, when: {"tap": (min: 0.3)})],
                 )"#,
             );
             all.push(ContentFile { package: "mod".into(), name: FILE.into(), source: extra.into() });
@@ -1210,7 +1193,7 @@ mod tests {
             Ambience::load(&file(&format!(
                 r#"(
                     groups: [(name: "draughty", tags: ["shelter:draughty"], range: (1, 10)), (name: "wood", tags: ["log"], range: (1, 10))],
-                    beds: [(name: "whistle", sound: Draught, volume: 0.2, when: {{"draughty": (min: 1)}}), (name: "creak", sound: Draught, volume: 0.2, when: {{"wood": (min: 1)}})],
+                    beds: [(name: "whistle", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 0.2, when: {{"draughty": (min: 1)}}), (name: "creak", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 0.2, when: {{"wood": (min: 1)}})],
                     roofs: (shelter: {{"shelter:sound": 0.3, "shelter:fine": 0.5}}),
                     draughts: {draughts},
                 )"#
@@ -1225,7 +1208,7 @@ mod tests {
         // else beside.
         let walls = |extra: &str| {
             Ambience::load(&file(&format!(
-                r#"(groups: [(name: "walls", shelter: Draughty, range: (1, 10){extra})], beds: [(name: "whistle", sound: Draught, volume: 0.2, when: {{"walls": (min: 1)}})], draughts: {{"shelter:draughty": ["whistle"]}})"#
+                r#"(groups: [(name: "walls", shelter: Draughty, range: (1, 10){extra})], beds: [(name: "whistle", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 0.2, when: {{"walls": (min: 1)}})], draughts: {{"shelter:draughty": ["whistle"]}})"#
             )))
         };
         let by_shelter = walls("").unwrap();

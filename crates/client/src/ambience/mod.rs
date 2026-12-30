@@ -8,11 +8,11 @@
 //! - **What plays** is data: every package's `ambience.ron` ([`defs`]) lists beds and
 //!   one-shots with soft-range conditions on that vector, so a mod adds ambience like the
 //!   base game.
-//! - **How it sounds** is synthesized at startup ([`synth`]); the [`mixer`] decides
-//!   volumes and timing. Beds are chained segments that crossfade and never repeat a
-//!   variant back to back; one-shots sound from real blocks (birds in trees, frogs in
-//!   water), panned by direction, and ring in caves with a reverb as wet as the place is
-//!   enclosed.
+//! - **How it sounds** is recorded; the [`mixer`] decides volumes and timing. Beds are
+//!   chained segments that crossfade and never repeat a variant back to back; one-shots
+//!   sound from real blocks (birds in trees, frogs in water). Both are voices of the mix
+//!   (`crate::mix`), which muffles what is outdoors as far as the player is indoors, places
+//!   the one-shots and gives them the place's echo.
 //!
 //! Nothing here runs per voxel per frame: the scan runs on a worker about once a second,
 //! the roof look a few times a second over the handful of columns the player passed under,
@@ -21,17 +21,15 @@
 pub mod defs;
 pub mod enclosure;
 pub mod mixer;
-pub mod synth;
 #[cfg(test)]
 pub(crate) mod tests;
 
 use std::sync::{Arc, OnceLock};
 
-use bevy::audio::{AudioPlayer, AudioSink, AudioSinkPlayback, AudioSource, GlobalVolume, PlaybackSettings, Volume};
+use bevy::audio::{AudioSource, GlobalVolume};
 use bevy::math::Vec3Swizzles;
 use bevy::prelude::*;
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use rayon::prelude::*;
 use voxmar_engine::block::{BlockRegistry, RenderKind};
 use voxmar_engine::content::Content;
 use voxmar_engine::coords::ColumnPos;
@@ -39,17 +37,16 @@ use voxmar_engine::world::VoxelWorld;
 use voxmar_protocol::TICKS_PER_DAY;
 use voxmar_worldgen::{Body, Overworld, SEA_LEVEL, WorldContent};
 
-use self::defs::{Ambience, BedSound, Environment, Fixed, NO_SETTLEMENT};
+use self::defs::{Ambience, Environment, Fixed, NO_SETTLEMENT};
 use self::enclosure::{Enclosure, Kinds};
 use self::mixer::{Cue, Mixer};
-use self::synth::Synth;
 use crate::menu::Screen;
-use crate::mix::{Category, Voice};
+use crate::mix::{Category, Place as Space, Voice};
 use crate::player::LocalPlayer;
 use crate::render::DayCycle;
 use crate::session::Launch;
 use crate::settings::Settings;
-use crate::sfx::{self, mix};
+use crate::sfx::mix;
 use crate::weather::ClientWeather;
 use crate::world::ClientWorld;
 
@@ -94,11 +91,28 @@ pub struct Surroundings {
     /// before they joined or respawned.
     pub started: u64,
     pub surveyed: u64,
+    /// How indoors the player is, how great the closed space round them is, and how much they
+    /// are among leaves, 0 to 1 each, for what echoes there; and whether their head is under
+    /// water.
+    pub shelter: f32,
+    pub enclosed: f32,
+    pub leaves: f32,
+    pub underwater: bool,
 }
 
 impl Default for Surroundings {
     fn default() -> Self {
-        Self { flowers: 0.0, depth: 0.0, sky: 0.0, biome: Vec::new(), thunder: 1.0, settlement: None, started: 0, surveyed: 0 }
+        Self { flowers: 0.0, depth: 0.0, sky: 0.0, biome: Vec::new(), thunder: 1.0, settlement: None, started: 0, surveyed: 0, shelter: 0.0, enclosed: 0.0, leaves: 0.0, underwater: false }
+    }
+}
+
+impl Surroundings {
+    /// How much this is each kind of place that echoes.
+    pub(crate) fn places(&self) -> [(Space, f32); 4] {
+        // A few blocks down is under the ground, not in a cellar.
+        let below = ((self.depth - 2.0) / 4.0).clamp(0.0, 1.0);
+        let close = self.shelter * (1.0 - self.enclosed);
+        [(Space::Wood, self.leaves * self.sky.min(1.0) * (1.0 - self.shelter)), (Space::Indoors, close * (1.0 - below)), (Space::Tunnel, close * below), (Space::Cavern, self.enclosed)]
     }
 }
 
@@ -108,48 +122,15 @@ impl Plugin for AmbiencePlugin {
             .add_systems(Startup, start)
             // Playing runs muted too (it starts nothing then, as its level is zero), so
             // captures still log which beds would play.
-            .add_systems(Update, (receive_clips, (survey, listen, play).chain().run_if(in_state(Screen::InGame))))
+            .add_systems(Update, (survey, listen, play).chain().run_if(in_state(Screen::InGame)))
             .add_systems(OnExit(Screen::InGame), leave);
     }
 }
 
-/// The synthesized sounds: bed segments ready to play, and one-shots kept as samples to
-/// place in stereo each time they play.
+/// Each bed's segments and each one-shot's takes.
 struct Clips {
     beds: Vec<Vec<Handle<AudioSource>>>,
-    /// Each outdoor bed's segments as heard from indoors (none for the rest).
-    muffled: Vec<Vec<Handle<AudioSource>>>,
-    sounds: Vec<Arc<Vec<OneShotClip>>>,
-}
-
-/// A one-shot's variant, kept as 16-bit samples: half the memory of floats, and as fine
-/// as the WAV it is played from.
-struct OneShotClip {
-    dry: Vec<i16>,
-    wet: [Vec<i16>; 2],
-}
-
-impl OneShotClip {
-    fn new((dry, wet): (Vec<f32>, [Vec<f32>; 2])) -> Self {
-        let pcm = |samples: Vec<f32>| samples.into_iter().map(mixer::Sample::from_f32).collect();
-        let [left, right] = wet;
-        Self { dry: pcm(dry), wet: [pcm(left), pcm(right)] }
-    }
-}
-
-/// A one-shot placed and encoded off the main thread, ready to play.
-struct Placed {
-    wav: Arc<[u8]>,
-    playback: PlaybackSettings,
-    at: Option<Vec3>,
-}
-
-/// What the synthesis thread hands back: bed segments as WAV files, and one-shots.
-struct Synthesized {
-    beds: Vec<(Synth, Vec<Vec<u8>>)>,
-    /// Outdoor beds' muffled segments, by bed.
-    muffled: Vec<(usize, Vec<Vec<u8>>)>,
-    sounds: Vec<(Synth, Arc<Vec<OneShotClip>>)>,
+    sounds: Vec<Vec<Handle<AudioSource>>>,
 }
 
 /// Climate and terrain at the player, from the world generator.
@@ -247,10 +228,7 @@ struct Ambient {
     roof: RoofLook,
     kinds: Arc<Kinds>,
     content: Content,
-    clips: Option<Clips>,
-    /// The clips made, waiting on the recorded beds to load (see [`beds_ready`]).
-    loading: Option<Clips>,
-    clips_rx: Receiver<Synthesized>,
+    clips: Clips,
     surveys: Surveys,
     since_survey: f32,
     /// The generator of the world being played, made on first use.
@@ -265,8 +243,6 @@ struct Ambient {
     env: Environment,
     mixer: Mixer,
     cues: Vec<Cue>,
-    /// One-shots being placed and encoded on a worker, and those done (see [`Placed`]).
-    placed: (Sender<Placed>, Receiver<Placed>),
     /// The audible beds, as last logged.
     logged: String,
     /// The home ladder's effects, lowest first, for the `home` axis.
@@ -311,26 +287,8 @@ impl GoneOut {
 #[derive(Component)]
 struct BedSegment(usize);
 
-/// A bed segment's muffled twin, playing alongside it as loud as the place is indoors.
-#[derive(Component)]
-struct Muffled;
-
-/// A recording in the assets as `[left, right]` at the game's sample rate.
-pub(crate) fn decode(file: &std::path::Path) -> Result<[Vec<f32>; 2], String> {
-    use bevy::audio::{Decodable, Source};
-    let source = AudioSource { bytes: std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?.into() };
-    let decoder = source.decoder();
-    if decoder.sample_rate().get() != sfx::RATE {
-        return Err(format!("{}: not at {} Hz", file.display(), sfx::RATE));
-    }
-    let channels = decoder.channels().get() as usize;
-    let samples: Vec<f32> = decoder.collect();
-    let channel = |c: usize| samples.iter().skip(c.min(channels - 1)).step_by(channels).copied().collect();
-    Ok([channel(0), channel(1)])
-}
-
-/// Reads the ambience definitions and starts synthesizing what they use.
-fn start(mut commands: Commands, launch: Res<Launch>, world: Res<ClientWorld>, checked: Option<ResMut<Checked>>) {
+/// Reads the ambience definitions and loads what they play.
+fn start(mut commands: Commands, assets: Res<AssetServer>, launch: Res<Launch>, world: Res<ClientWorld>, checked: Option<ResMut<Checked>>) {
     let (ambience, roof_patters) = match checked {
         Some(mut checked) => {
             commands.remove_resource::<Checked>();
@@ -348,64 +306,14 @@ fn start(mut commands: Commands, launch: Res<Launch>, world: Res<ClientWorld>, c
         }
     };
     let kinds = Arc::new(kinds(&ambience, &world.registry, &launch.content.multiblocks, &voxmar_server::wall_shelters(&launch.content), voxmar_server::roof_scan(&launch.content)));
-    let bed_synths = ambience.beds.iter().filter_map(|b| match b.sound {
-        BedSound::Synth(synth) => Some(synth),
-        BedSound::Recorded(_) => None,
-    });
-    let mut synths: Vec<Synth> = bed_synths.chain(ambience.sounds.iter().map(|s| s.synth)).collect();
-    synths.sort_by_key(|s| *s as u8);
-    synths.dedup();
-    // Outdoor beds are also made muffled, to play beside them as loud as the place is
-    // indoors: a wall takes the brightness, not just the loudness.
-    let outdoor: Vec<(usize, BedSound)> = ambience.beds.iter().enumerate().filter(|(_, bed)| bed.outdoor()).map(|(i, bed)| (i, bed.sound.clone())).collect();
-    let cutoff = ambience.shelter.muffle;
-    let assets = voxmar_server::assets_dir();
-    let (tx, clips_rx) = unbounded();
-    rayon::spawn(move || {
-        let beds = synths
-            .par_iter()
-            .filter(|s| s.is_bed())
-            .map(|&s| (s, (0..synth::BED_VARIANTS).map(|v| synth::bed(s, v)).map(|[l, r]| sfx::wav_stereo(&l, &r)).collect()))
-            .collect();
-        let sounds = synths
-            .par_iter()
-            .filter(|s| !s.is_bed())
-            .map(|&s| {
-                let variants = (0..synth::ONE_SHOT_VARIANTS).map(|v| OneShotClip::new(synth::one_shot(s, v))).collect();
-                (s, Arc::new(variants))
-            })
-            .collect();
-        let muffled = outdoor
-            .par_iter()
-            .filter(|_| cutoff < defs::OPEN_AIR_HZ)
-            .filter_map(|(bed, sound)| {
-                let segments = (0..synth::BED_VARIANTS).map(|v| {
-                    let segment = match sound {
-                        BedSound::Synth(synth) => Ok(synth::bed(*synth, v)),
-                        BedSound::Recorded(paths) => decode(&assets.join(&paths[v])),
-                    };
-                    segment.map(|segment| {
-                        let [l, r] = mixer::muffled(segment, cutoff);
-                        sfx::wav_stereo_at(sfx::RATE / mixer::MUFFLED_STEP as u32, &l, &r)
-                    })
-                });
-                match segments.collect::<Result<Vec<_>, _>>() {
-                    Ok(segments) => Some((*bed, segments)),
-                    Err(e) => {
-                        warn!("ambience: no muffled bed: {e}");
-                        None
-                    }
-                }
-            })
-            .collect();
-        let _ = tx.send(Synthesized { beds, muffled, sounds });
-    });
-    commands.insert_resource(Ambient::new(ambience, roof_patters, kinds, launch.content.clone(), clips_rx));
+    let load = |paths: &Vec<String>| paths.iter().map(|path| assets.load(path.clone())).collect();
+    let clips = Clips { beds: ambience.beds.iter().map(|bed| load(&bed.segments)).collect(), sounds: ambience.sounds.iter().map(|sound| load(&sound.takes)).collect() };
+    commands.insert_resource(Ambient::new(ambience, roof_patters, kinds, launch.content.clone(), clips));
 }
 
 impl Ambient {
-    /// The ambience before anything is heard, its clips to come from `clips_rx`.
-    fn new(ambience: Ambience, roof_patters: Vec<Option<u8>>, kinds: Arc<Kinds>, content: Content, clips_rx: Receiver<Synthesized>) -> Self {
+    /// The ambience before anything is heard.
+    fn new(ambience: Ambience, roof_patters: Vec<Option<u8>>, kinds: Arc<Kinds>, content: Content, clips: Clips) -> Self {
         let axes = ambience.axes();
         let home = ambience.home_ladder(&content.effects);
         let held = ambience.held_effects(&content.effects);
@@ -418,9 +326,7 @@ impl Ambient {
             ambience: Arc::new(ambience),
             kinds,
             content,
-            clips: None,
-            loading: None,
-            clips_rx,
+            clips,
             surveys: Surveys::new(),
             since_survey: SURVEY_INTERVAL,
             generator: None,
@@ -430,17 +336,8 @@ impl Ambient {
             smooth: Enclosure::default(),
             env: Environment::new(axes),
             cues: Vec::new(),
-            placed: unbounded(),
             logged: String::new(),
             gone_out: GoneOut::default(),
-        }
-    }
-
-    /// Hands the clips made to the mixer once every recorded bed has loaded (`loaded`), and
-    /// not before (see [`beds_ready`]).
-    fn take_clips(&mut self, loaded: impl Fn(&Handle<AudioSource>) -> bool) {
-        if self.loading.as_ref().is_some_and(|clips| beds_ready(&clips.beds, loaded)) {
-            self.clips = self.loading.take();
         }
     }
 }
@@ -474,53 +371,6 @@ fn kinds(ambience: &Ambience, registry: &BlockRegistry, multiblocks: &voxmar_eng
         roof_scan,
         sky_judged: (0..ambience.groups.len()).map(|g| ambience.sounds.iter().any(|s| s.at == defs::Placement::OpenBlock(g))).collect(),
     }
-}
-
-fn receive_clips(ambient: Option<ResMut<Ambient>>, mut sources: ResMut<Assets<AudioSource>>, assets: Res<AssetServer>) {
-    let Some(mut ambient) = ambient else { return };
-    if ambient.clips.is_some() {
-        return;
-    }
-    if ambient.loading.is_none() {
-        let Ok(synthesized) = ambient.clips_rx.try_recv() else { return };
-        ambient.loading = Some(made_clips(&ambient, synthesized, &mut sources, &assets));
-    }
-    ambient.take_clips(|clip| sources.contains(clip) || assets.load_state(clip).is_failed());
-}
-
-/// Whether every bed's clips are ready to play (`loaded`: there, or failed to load). A
-/// recorded bed loads from its package as an asset, but its muffled twin is made from the
-/// recording on a worker and is there at once: the beds wait for the recordings, so the
-/// two start together and play in step.
-fn beds_ready<T>(beds: &[Vec<T>], loaded: impl Fn(&T) -> bool) -> bool {
-    beds.iter().flatten().all(loaded)
-}
-
-/// The clips made on the worker, as assets: the recorded beds asked of the asset server.
-fn made_clips(ambient: &Ambient, synthesized: Synthesized, sources: &mut Assets<AudioSource>, assets: &AssetServer) -> Clips {
-    let bed_handles: Vec<(Synth, Vec<Handle<AudioSource>>)> = synthesized
-        .beds
-        .into_iter()
-        .map(|(s, files)| (s, files.into_iter().map(|bytes| sources.add(AudioSource { bytes: Arc::from(bytes) })).collect()))
-        .collect();
-    let find_bed = |synth: Synth| bed_handles.iter().find(|(s, _)| *s == synth).map(|(_, h)| h.clone()).unwrap_or_default();
-    let find_sound = |synth: Synth| synthesized.sounds.iter().find(|(s, _)| *s == synth).map(|(_, c)| c.clone()).unwrap_or_default();
-    // Recorded beds load from their package like any other asset.
-    let beds = ambient
-        .ambience
-        .beds
-        .iter()
-        .map(|b| match &b.sound {
-            BedSound::Synth(synth) => find_bed(*synth),
-            BedSound::Recorded(paths) => paths.iter().map(|path| assets.load(path.clone())).collect(),
-        })
-        .collect();
-    let sounds = ambient.ambience.sounds.iter().map(|s| find_sound(s.synth)).collect();
-    let mut muffled = vec![Vec::new(); ambient.ambience.beds.len()];
-    for (bed, files) in synthesized.muffled {
-        muffled[bed] = files.into_iter().map(|bytes| sources.add(AudioSource { bytes: Arc::from(bytes) })).collect();
-    }
-    Clips { beds, muffled, sounds }
 }
 
 /// Scans the surroundings on a worker about once a second, and eases the environment
@@ -795,11 +645,14 @@ fn listen(
     surroundings.thunder = 1.0 - (1.0 - ambient.ambience.shelter.thunder) * smooth.shelter;
     let enclosed = (1.0 - smooth.sky) * ((smooth.air - 0.02) / 0.28).clamp(0.0, 1.0);
     env.set(Fixed::Reverb, enclosed);
+    (surroundings.shelter, surroundings.enclosed, surroundings.underwater) = (smooth.shelter, enclosed, cycle.underwater);
     for (group, &count) in smooth.groups.iter().enumerate() {
         let presence = ambient.ambience.presence(group, count);
         env.set_group(group, presence);
         if short(&ambient.ambience.groups[group].name) == "flowers" {
             surroundings.flowers = presence;
+        } else if short(&ambient.ambience.groups[group].name) == "leaves" {
+            surroundings.leaves = presence;
         }
     }
     let eye = player.eye().y;
@@ -866,73 +719,43 @@ fn play(
     settings: Res<Settings>,
     global: Res<GlobalVolume>,
     camera: Query<&GlobalTransform, With<Camera3d>>,
-    mut segments: Query<(Entity, &BedSegment, Has<Muffled>, &mut AudioSink)>,
-    mut sources: ResMut<Assets<AudioSource>>,
+    mut segments: Query<(Entity, &BedSegment, &mut Voice)>,
     mut ambient: ResMut<Ambient>,
 ) {
     let ambient = &mut *ambient;
-    let (Some(clips), Ok(camera), true) = (&ambient.clips, camera.single(), player.joined) else { return };
-    // Bevy applies the global volume only as a sound starts, and beds play on (see main.rs).
-    let master = AMBIENCE_GAIN * sfx::MASTER * settings.sound_volume as f32 / 100.0 * settings.ambience_volume as f32 / 100.0
-        * global.volume.to_linear();
-    let ears = camera.translation();
-    for Placed { wav, playback, at } in ambient.placed.1.try_iter() {
-        let source = sources.add(AudioSource { bytes: wav });
-        // One-shots are voices of the ambience, capped with the rest of it (`mix`);
-        // beds are the mixer's own, crossfading, never cut off.
-        let voice = at.map_or(Voice::of(Category::Ambience), |at| Voice::at(Category::Ambience, at));
-        commands.spawn((AudioPlayer(source), playback, voice));
-    }
+    let (Ok(camera), true) = (camera.single(), player.joined) else { return };
+    let master = AMBIENCE_GAIN * crate::sfx::master(&settings) * settings.ambience_volume as f32 / 100.0;
+    let audible = master > 0.0 && global.volume.to_linear() > 0.0;
     let mut cues = std::mem::take(&mut ambient.cues);
-    let length = |sound: usize, variant: usize| clips.sounds[sound].get(variant).map_or(1.0, |c| c.dry.len() as f32 / sfx::RATE as f32);
-    let variants = (synth::BED_VARIANTS, synth::ONE_SHOT_VARIANTS);
     let buildings = ambient.place.as_ref().map_or(&[][..], |place| &place.buildings[..]);
-    ambient.mixer.update(&ambient.ambience, &ambient.env, &ambient.enclosure.samples, &ambient.enclosure.open_to_sky, buildings, ears, time.delta_secs(), length, variants, &mut cues);
-    let audible = master > 0.0;
+    ambient.mixer.update(&ambient.ambience, &ambient.env, &ambient.enclosure.samples, &ambient.enclosure.open_to_sky, buildings, camera.translation(), time.delta_secs(), &mut cues);
+    // Outdoor layers are muffled as far as they duck indoors: a wall takes the brightness, not
+    // just the loudness.
+    let cutoff = ambient.ambience.shelter.muffle;
+    let muffled = |bed: usize| ambient.mixer.muffling(&ambient.env, &ambient.ambience.beds[bed].duck);
     for cue in cues.drain(..) {
-        if let Cue::Sound { sound, .. } = cue {
-            debug!("ambience: {}", short(&ambient.ambience.sounds[sound].name));
-        }
         match cue {
-            Cue::Segment { .. } | Cue::Sound { .. } if !audible => {}
-            Cue::Segment { bed, variant } => {
-                let Some(clip) = clips.beds[bed].get(variant) else { continue };
-                let [dry, wet] = heard(ambient, clips, bed, master);
-                commands.spawn((BedSegment(bed), AudioPlayer(clip.clone()), PlaybackSettings::DESPAWN.with_volume(Volume::Linear(dry))));
-                if let Some(clip) = clips.muffled[bed].get(variant) {
-                    commands.spawn((BedSegment(bed), Muffled, AudioPlayer(clip.clone()), PlaybackSettings::DESPAWN.with_volume(Volume::Linear(wet))));
-                }
+            Cue::Segment { bed, variant } if audible => {
+                let voice = Voice::new(Category::Ambience, ambient.clips.beds[bed][variant].clone(), ambient.mixer.level(bed) * master);
+                commands.spawn((BedSegment(bed), voice.muffled(muffled(bed), cutoff).steady()));
             }
-            Cue::Stop { bed } => {
-                for (entity, segment, _, _) in &segments {
-                    if segment.0 == bed {
-                        commands.entity(entity).despawn();
-                    }
-                }
-            }
+            Cue::Stop { bed } => segments.iter().filter(|(_, segment, _)| segment.0 == bed).for_each(|(entity, ..)| commands.entity(entity).despawn()),
             Cue::Sound { sound, variant, at, volume, speed, muffle } => {
-                if clips.sounds[sound].get(variant).is_none() {
-                    continue;
+                debug!("ambience: {}", short(&ambient.ambience.sounds[sound].name));
+                if audible {
+                    let voice = Voice::new(Category::Ambience, ambient.clips.sounds[sound][variant].clone(), volume * master).pitched(speed).muffled(muffle, cutoff);
+                    commands.spawn(match at {
+                        Some(at) => voice.from(at),
+                        None => voice,
+                    });
                 }
-                // Placing a clip in stereo and encoding it takes about a millisecond for the
-                // long ones: done on a worker, never on the frame, and played when it is back.
-                let (variants, tx) = (clips.sounds[sound].clone(), ambient.placed.0.clone());
-                let (reverb, cutoff) = (ambient.env.get(Fixed::Reverb), ambient.ambience.shelter.muffle);
-                let (right, forward) = (camera.right().into(), camera.forward().into());
-                let playback = PlaybackSettings { speed, ..PlaybackSettings::DESPAWN.with_volume(Volume::Linear(volume * master)) };
-                rayon::spawn(move || {
-                    let clip = &variants[variant];
-                    let mut placed = mixer::place(&clip.dry, &clip.wet, at, ears, right, forward, reverb);
-                    mixer::muffle(&mut placed, muffle, cutoff);
-                    let [left, right] = placed;
-                    let _ = tx.send(Placed { wav: Arc::from(sfx::wav_stereo(&left, &right)), playback, at });
-                });
             }
+            Cue::Segment { .. } => {}
         }
     }
     ambient.cues = cues;
-    for (_, segment, muffled, mut sink) in &mut segments {
-        sink.set_volume(Volume::Linear(heard(ambient, clips, segment.0, master)[muffled as usize]));
+    for (_, segment, mut voice) in &mut segments {
+        voice.set(ambient.mixer.level(segment.0) * master, muffled(segment.0));
     }
     // Say which beds are playing whenever that changes, for tuning.
     let beds: Vec<&str> = (ambient.ambience.beds.iter().enumerate())
@@ -947,17 +770,6 @@ fn play(
         info!("ambience: [{beds}] air {air:.2} sky {sky:.2} reverb {reverb:.2} relief {relief:.0} depth {depth:.0} shelter {shelter:.2}");
         ambient.logged = beds;
     }
-}
-
-/// How loud a bed plays as it is and muffled: split by how indoors the place is, if it has
-/// a muffled twin.
-fn heard(ambient: &Ambient, clips: &Clips, bed: usize, master: f32) -> [f32; 2] {
-    let level = ambient.mixer.level(bed) * master;
-    if clips.muffled[bed].is_empty() {
-        return [level, 0.0];
-    }
-    let muffled = ambient.mixer.muffling(&ambient.env, &ambient.ambience.beds[bed].duck);
-    [level * (1.0 - muffled), level * muffled]
 }
 
 /// What the settlement around is heard as, for the gate: the `settlement` axis now (blocks
@@ -1006,9 +818,6 @@ fn leave(
     // the music, or here: `Surveys::leave`).
     *surroundings = Surroundings { started: surroundings.started, ..default() };
     let Some(mut ambient) = ambient else { return };
-    // One-shots placed for the world left are not played in the next: a new channel, so a
-    // worker still placing one sends it where nobody reads.
-    ambient.placed = unbounded();
     let axes = ambient.ambience.axes();
     ambient.mixer = Mixer::new(&ambient.ambience, 0x616d_6269);
     ambient.roof = RoofLook::default();

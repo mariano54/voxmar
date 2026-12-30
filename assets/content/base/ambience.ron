@@ -8,9 +8,9 @@
 //   the first group that selects it. A group that `cools: ("kiln", 120)` selects nothing of
 //   its own: it counts a lit group's cores for that many seconds (at most 600) after their
 //   fire goes out, as the client saw it go.
-// beds: continuous layers, synthesized (`sound`) or recorded (`recording`: three segments in
-//   this package, eight seconds each, fading in and out over their first and last second
-//   and a half, as the mixer crossfades them). `volume` at full strength; `when` holds soft ranges on axes,
+// beds: continuous layers (`recording`: three segments or more in this package, eight seconds
+//   each, fading in and out over their first and last second and a half, as the mixer
+//   crossfades them). `volume` at full strength; `when` holds soft ranges on axes,
 //   each full between `min` and `max` and fading out over `fade` beyond them; `biome` and
 //   `not_biome` want or avoid biome tags; `duck` turns the bed down by an axis or another
 //   bed (0.8: to a fifth at its fullest); `fade` is the seconds to fade fully in or out.
@@ -28,7 +28,7 @@
 //   finds their gaps. Each bed must play on a group counting that tag, so the more of
 //   those walls near the louder, and none (every cell daubed) is silence. Every `shelter:`
 //   tag a block has must be in `roofs.shelter` or here, or the game does not start.
-// sounds: one-shots, played `per_minute` times a minute while their conditions fully hold,
+// sounds: one-shots (`takes`: files in this package), played `per_minute` times a minute while their conditions fully hold,
 //   then not again for `cooldown` seconds. `at` is Block(group) (a block the scan found),
 //   OpenBlock(group) (one of those with nothing over it but the sky; none, not heard),
 //   Around(distance, height) or Listener. `reach` is the distance (blocks) at which they
@@ -167,15 +167,15 @@
         // by curtains drawn across (`curtained`); on a
         // wet night with little wind, a fainter one. Daubing the wattle stops it.
         (
-            name: "draught", sound: Draught, volume: 0.22, fade: 4,
+            name: "draught", recording: ["sounds/ambience/draught_1.ogg", "sounds/ambience/draught_2.ogg", "sounds/ambience/draught_3.ogg"], volume: 0.22, fade: 4,
             when: {"draughty": (min: 1, fade: 0.95), "sheltered": (min: 0.35, fade: 0.2), "wind": (min: 7, fade: 5), "sun": (max: 0.05, fade: 0.15), "curtained": (max: 0, fade: 1)},
         ),
         (
-            name: "draught_rain", sound: Draught, volume: 0.12, fade: 4,
+            name: "draught_rain", recording: ["sounds/ambience/draught_1.ogg", "sounds/ambience/draught_2.ogg", "sounds/ambience/draught_3.ogg"], volume: 0.12, fade: 4,
             when: {"draughty": (min: 1, fade: 0.95), "sheltered": (min: 0.35, fade: 0.2), "raining": (min: 0.3, fade: 0.2), "sun": (max: 0.05, fade: 0.15), "curtained": (max: 0, fade: 1)},
             duck: {"draught": 1},
         ),
-        // Rain, recorded (CC0; see THIRD_PARTY_NOTICES.md) and layered the AmbientSounds
+        // Rain, layered the AmbientSounds
         // way. Out in the open, a patter on leaves and ground that grows with the rain, then
         // gives way to the roar of a downpour; under a roof close overhead, indoors or on a
         // porch, the drumming on it; under trees while they are wet, drops falling from the
@@ -198,15 +198,15 @@
             when: {"roof_tap": (min: 0.3, fade: 0.25), "depth": (max: 4, fade: 3)},
         ),
         (
-            name: "rain_on_thatch", sound: ThatchPatter, volume: 0.35, fade: 2,
+            name: "rain_on_thatch", recording: ["sounds/ambience/rain_thatch_1.ogg", "sounds/ambience/rain_thatch_2.ogg", "sounds/ambience/rain_thatch_3.ogg"], volume: 0.35, fade: 2,
             when: {"roof_soft": (min: 0.3, fade: 0.25), "depth": (max: 4, fade: 3)},
         ),
         (
-            name: "rain_on_stone", sound: StonePatter, volume: 0.35, fade: 2,
+            name: "rain_on_stone", recording: ["sounds/ambience/rain_stone_1.ogg", "sounds/ambience/rain_stone_2.ogg", "sounds/ambience/rain_stone_3.ogg"], volume: 0.35, fade: 2,
             when: {"roof_dull": (min: 0.3, fade: 0.25), "depth": (max: 4, fade: 3)},
         ),
         (
-            name: "rain_on_glass", sound: GlassPatter, volume: 0.3, fade: 2,
+            name: "rain_on_glass", recording: ["sounds/ambience/rain_glass_1.ogg", "sounds/ambience/rain_glass_2.ogg", "sounds/ambience/rain_glass_3.ogg"], volume: 0.3, fade: 2,
             when: {"roof_bright": (min: 0.3, fade: 0.25), "depth": (max: 4, fade: 3)},
         ),
         (
@@ -216,18 +216,18 @@
         ),
         // A soft breeze anywhere outdoors, stronger with the wind.
         (
-            name: "breeze", sound: Wind, volume: 0.2,
+            name: "breeze", recording: ["sounds/ambience/breeze_1.ogg", "sounds/ambience/breeze_2.ogg", "sounds/ambience/breeze_3.ogg"], volume: 0.2,
             when: {"sky": (min: 0.4, fade: 0.4), "air": (min: 0.3, fade: 0.3), "wind": (min: 8, fade: 12)},
             duck: {"sheltered": 1, "rain": 0.5, "high_wind": 0.7, "shelter": 0.85, "effect:door_shut": 0.5},
         ),
         // Wind on peaks and ridges, and in storms.
         (
-            name: "high_wind", sound: Gale, volume: 0.4, fade: 6,
+            name: "high_wind", recording: ["sounds/ambience/gale_1.ogg", "sounds/ambience/gale_2.ogg", "sounds/ambience/gale_3.ogg"], volume: 0.4, fade: 6,
             when: {"relief": (min: 30, fade: 25), "sky": (min: 0.6, fade: 0.3), "wind": (min: 10, fade: 14)},
             duck: {"sheltered": 1, "shelter": 0.8, "effect:door_shut": 0.5},
         ),
         (
-            name: "storm_wind", sound: Gale, volume: 0.32,
+            name: "storm_wind", recording: ["sounds/ambience/gale_1.ogg", "sounds/ambience/gale_2.ogg", "sounds/ambience/gale_3.ogg"], volume: 0.32,
             when: {"storm": (min: 0.6, fade: 0.5), "sky": (min: 0.3, fade: 0.4)},
             duck: {"sheltered": 1, "shelter": 0.75, "effect:door_shut": 0.5},
         ),
@@ -238,39 +238,39 @@
             duck: {"sheltered": 0.5, "shelter": 0.6, "effect:door_shut": 0.4},
         ),
         (
-            name: "sleet", sound: Sleet, volume: 0.3, fade: 3,
+            name: "sleet", recording: ["sounds/ambience/sleet_1.ogg", "sounds/ambience/sleet_2.ogg", "sounds/ambience/sleet_3.ogg"], volume: 0.3, fade: 3,
             when: {"sleet": (min: 0.2, fade: 0.2)},
             duck: {"sheltered": 0.6, "shelter": 0.7, "effect:door_shut": 0.4},
         ),
         // Sand and dust driven by a strong wind.
         (
-            name: "sandstorm", sound: Sandstorm, volume: 0.45, fade: 4,
+            name: "sandstorm", recording: ["sounds/ambience/sandstorm_1.ogg", "sounds/ambience/sandstorm_2.ogg", "sounds/ambience/sandstorm_3.ogg"], volume: 0.45, fade: 4,
             when: {"dust": (min: 0.4, fade: 0.35)},
             duck: {"sheltered": 0.7, "rain": 0.5, "shelter": 0.8},
         ),
         // Snow driven hard: a blizzard's howl.
         (
-            name: "blizzard", sound: Gale, volume: 0.36, fade: 5,
+            name: "blizzard", recording: ["sounds/ambience/blizzard_1.ogg", "sounds/ambience/blizzard_2.ogg", "sounds/ambience/blizzard_3.ogg"], volume: 0.36, fade: 5,
             when: {"snow": (min: 0.4, fade: 0.3), "wind": (min: 8, fade: 6), "sky": (min: 0.3, fade: 0.4)},
             duck: {"sheltered": 1, "shelter": 0.75},
         ),
         // Leaves in the breeze, under and among trees.
         (
-            name: "leaves", sound: Rustle, volume: 0.24,
+            name: "leaves", recording: ["sounds/ambience/rustle_1.ogg", "sounds/ambience/rustle_2.ogg", "sounds/ambience/rustle_3.ogg"], volume: 0.24,
             when: {"leaves": (min: 0.4, fade: 0.4), "sky": (min: 0.4, fade: 0.4), "wind": (min: 6, fade: 10)},
             duck: {"sheltered": 0.6, "rain": 0.6, "high_wind": 0.5, "shelter": 0.85},
         ),
         // Grasshoppers on a mild or warm day in open grassland. Temperatures are yearly
         // means, so insects sing from fairly cool climates up.
         (
-            name: "meadow", sound: Meadow, volume: 0.16,
+            name: "meadow", recording: ["sounds/ambience/meadow_1.ogg", "sounds/ambience/meadow_2.ogg", "sounds/ambience/meadow_3.ogg"], volume: 0.16,
             when: {"grass": (min: 0.4, fade: 0.4), "sun": (min: 0.15, fade: 0.15), "temperature": (min: 10, fade: 6), "sky": (min: 0.7, fade: 0.3), "leaves": (max: 0.15, fade: 0.25)},
             not_biome: ["desert", "frozen"],
             duck: {"sheltered": 0.8, "rain": 0.9, "high_wind": 0.6, "hail": 0.95, "sleet": 0.9, "dust": 0.95, "shelter": 0.85},
         ),
         // Crickets on warm nights wherever there is grass or trees.
         (
-            name: "crickets", sound: Crickets, volume: 0.12, fade: 8,
+            name: "crickets", recording: ["sounds/ambience/crickets_1.ogg", "sounds/ambience/crickets_2.ogg", "sounds/ambience/crickets_3.ogg"], volume: 0.12, fade: 8,
             when: {"sun": (max: -0.1, fade: 0.1), "temperature": (min: 9, fade: 6), "grass": (min: 0.35, fade: 0.3), "sky": (min: 0.4, fade: 0.4)},
             not_biome: ["desert", "frozen"],
             duck: {"sheltered": 0.6, "rain": 0.9, "high_wind": 0.6, "hail": 0.95, "sleet": 0.9, "dust": 0.95, "shelter": 0.75, "effect:evening_in": 0.5},
@@ -290,7 +290,7 @@
         ),
         // Surf on the coast.
         (
-            name: "surf", sound: Surf, volume: 0.36, fade: 6,
+            name: "surf", recording: ["sounds/ambience/surf_1.ogg", "sounds/ambience/surf_2.ogg", "sounds/ambience/surf_3.ogg", "sounds/ambience/surf_4.ogg"], volume: 0.36, fade: 6,
             when: {"water": (min: 0.4, fade: 0.4), "continentalness": (max: 0.05, fade: 0.15), "height": (max: 12, fade: 25), "sky": (min: 0.4, fade: 0.4)},
             duck: {"sheltered": 0.4, "rain": 0.3, "shelter": 0.75},
         ),
@@ -304,12 +304,12 @@
         // Dry rock: the low, still air of a cave with no water in it, a faint draught and
         // nothing dripping.
         (
-            name: "dry_cave", sound: Cave, volume: 0.4, fade: 5,
+            name: "dry_cave", recording: ["sounds/ambience/cave_dry_1.ogg", "sounds/ambience/cave_dry_2.ogg", "sounds/ambience/cave_dry_3.ogg"], volume: 0.4, fade: 5,
             when: {"sky": (max: 0.05, fade: 0.15), "depth": (min: 5, fade: 4), "air": (min: 0.02, fade: 0.05), "moisture": (max: 0.45, fade: 0.3)},
         ),
         // Water seeping into a pool underground, wet climate or dry: a thin trickle, near it.
         (
-            name: "cave_seep", sound: Stream, volume: 0.14, fade: 4,
+            name: "cave_seep", recording: ["sounds/ambience/seep_1.ogg", "sounds/ambience/seep_2.ogg", "sounds/ambience/seep_3.ogg"], volume: 0.14, fade: 4,
             when: {"sky": (max: 0.05, fade: 0.15), "depth": (min: 5, fade: 4), "water": (min: 0.05, fade: 0.05)},
         ),
         // Lava seething and bubbling, near it.
@@ -320,54 +320,54 @@
         // Bees about their hive by day: a warm drone by a skep or a wild nest, quiet at
         // night and in the cold, when they keep in, and while it rains.
         (
-            name: "bees", sound: Hum, volume: 0.16, fade: 3,
+            name: "bees", recording: ["sounds/ambience/bees_1.ogg", "sounds/ambience/bees_2.ogg", "sounds/ambience/bees_3.ogg"], volume: 0.16, fade: 3,
             when: {"hive": (min: 0.3, fade: 0.3), "sun": (min: 0.05, fade: 0.1), "temperature": (min: 10, fade: 4)},
             duck: {"raining": 0.9},
         ),
         // A fire burning close by: a warm low roar and the crackle of the wood, so home
         // sounds lived in. Quiet: it sits under the music.
         (
-            name: "fire", sound: Fire, volume: 0.3, fade: 2,
+            name: "fire", recording: ["sounds/ambience/fire_1.ogg", "sounds/ambience/fire_2.ogg", "sounds/ambience/fire_3.ogg"], volume: 0.3, fade: 2,
             when: {"fire": (min: 0.6, fade: 0.55)},
         ),
         // The player's own lit hearth, as their home grows round it: a bed of embers glowing
         // under the flames, the coals ticking as they settle. Faint by a bare hearthstone,
         // fuller with each step up the ladder, full in the Heart of the Home.
         (
-            name: "embers", sound: Embers, volume: 0.22, fade: 4,
+            name: "embers", recording: ["sounds/ambience/embers_1.ogg", "sounds/ambience/embers_2.ogg", "sounds/ambience/embers_3.ogg"], volume: 0.22, fade: 4,
             when: {"fire": (min: 0.6, fade: 0.55), "home": (min: 6, fade: 4.5)},
         ),
         // A kiln firing: a deep roar shut in the brick, the draught howling in its flue.
         (
-            name: "kiln_roar", sound: Kiln, volume: 0.32, fade: 2,
+            name: "kiln_roar", recording: ["sounds/ambience/kiln_1.ogg", "sounds/ambience/kiln_2.ogg", "sounds/ambience/kiln_3.ogg"], volume: 0.32, fade: 2,
             when: {"kiln": (min: 0.6, fade: 0.55)},
         ),
         // An earth clamp burning: a low, close hiss of the logs charring under the soil.
         (
-            name: "clamp_hiss", sound: Smoulder, volume: 0.18, fade: 2,
+            name: "clamp_hiss", recording: ["sounds/ambience/smoulder_1.ogg", "sounds/ambience/smoulder_2.ogg", "sounds/ambience/smoulder_3.ogg"], volume: 0.18, fade: 2,
             when: {"clamp": (min: 0.3, fade: 0.25)},
         ),
         // By the hearth on a stormy night: the wind moaning low over the chimney, louder
         // in the gusts.
         (
-            name: "flue", sound: Flue, volume: 0.14, fade: 4,
+            name: "flue", recording: ["sounds/ambience/flue_1.ogg", "sounds/ambience/flue_2.ogg", "sounds/ambience/flue_3.ogg"], volume: 0.14, fade: 4,
             when: {"fire": (min: 0.6, fade: 0.55), "shelter": (min: 0.6, fade: 0.3), "wind": (min: 10, fade: 6), "sun": (max: 0.05, fade: 0.15)},
         ),
         // The same moan over a lit kiln's stack, heard from shelter by it.
         (
-            name: "kiln_flue", sound: Flue, volume: 0.14, fade: 4,
+            name: "kiln_flue", recording: ["sounds/ambience/flue_1.ogg", "sounds/ambience/flue_2.ogg", "sounds/ambience/flue_3.ogg"], volume: 0.14, fade: 4,
             when: {"kiln": (min: 0.6, fade: 0.55), "shelter": (min: 0.6, fade: 0.3), "wind": (min: 10, fade: 6), "sun": (max: 0.05, fade: 0.15)},
         ),
         // Thatch about to catch: a soft, close sizzle, the warning before the flame (with
         // `smoulder_crackle`'s spits). Only while the server says it smoulders.
         (
-            name: "smoulder_hiss", sound: Smoulder, volume: 0.3, fade: 1,
+            name: "smoulder_hiss", recording: ["sounds/ambience/smoulder_1.ogg", "sounds/ambience/smoulder_2.ogg", "sounds/ambience/smoulder_3.ogg"], volume: 0.3, fade: 1,
             when: {"smoulder": (min: 0.05, fade: 0.05)},
         ),
         // Thatch and wattle burning: a crisp, busy crackle as loud as there is fire near, so
         // it thins as the fire burns out, and is gone with the last burning cell.
         (
-            name: "blaze_crackle", sound: Blaze, volume: 0.5, fade: 1,
+            name: "blaze_crackle", recording: ["sounds/ambience/blaze_1.ogg", "sounds/ambience/blaze_2.ogg", "sounds/ambience/blaze_3.ogg"], volume: 0.5, fade: 1,
             when: {"blaze": (min: 0.6, fade: 0.6)},
         ),
         // A settlement's people about their day: voices across it, too far to make out,
@@ -375,13 +375,13 @@
         // within its bounds and fading out over forty blocks past them; by day, above ground,
         // and fewer out in the rain.
         (
-            name: "murmur", sound: Murmur, volume: 0.24, fade: 6,
+            name: "murmur", recording: ["sounds/ambience/murmur_1.ogg", "sounds/ambience/murmur_2.ogg", "sounds/ambience/murmur_3.ogg"], volume: 0.24, fade: 6,
             when: {"settlement_edge": (max: 0, fade: 40), "settlement_people": (min: 24, fade: 22), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.5},
         ),
         // And at dusk, a few still about, talking low as the lamps come on.
         (
-            name: "murmur_evening", sound: Murmur, volume: 0.1, fade: 6,
+            name: "murmur_evening", recording: ["sounds/ambience/murmur_1.ogg", "sounds/ambience/murmur_2.ogg", "sounds/ambience/murmur_3.ogg"], volume: 0.1, fade: 6,
             when: {"settlement_edge": (max: 0, fade: 30), "settlement_people": (min: 24, fade: 22), "sun": (min: -0.2, max: 0.1, fade: 0.1), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.5},
         ),
@@ -391,32 +391,70 @@
             when: {"falls": (min: 0.5, fade: 0.45), "air": (min: 0.05, fade: 0.1)},
             duck: {"shelter": 0.7, "stream": 0.6},
         ),
+        // Far birds under the near ones: a wood by day is full of them past seeing.
+        (
+            name: "birds_far", recording: ["sounds/ambience/birds_far_1.ogg", "sounds/ambience/birds_far_2.ogg", "sounds/ambience/birds_far_3.ogg"], volume: 0.2, fade: 8,
+            when: {"sun": (min: 0.02, fade: 0.12), "leaves": (min: 0.4, fade: 0.3), "sky": (min: 0.3, fade: 0.3), "temperature": (min: 3, max: 24, fade: 6)},
+            not_biome: ["frozen", "desert"],
+            duck: {"sheltered": 0.7, "rain": 0.9, "high_wind": 0.7, "storm_wind": 0.9, "hail": 0.95, "shelter": 0.85},
+        ),
+        // Hot, wet woods never fall quiet: insects and birds without end.
+        (
+            name: "jungle", recording: ["sounds/ambience/jungle_1.ogg", "sounds/ambience/jungle_2.ogg", "sounds/ambience/jungle_3.ogg"], volume: 0.22, fade: 8,
+            when: {"temperature": (min: 21, fade: 4), "moisture": (min: 1.2, fade: 0.3), "leaves": (min: 0.35, fade: 0.3), "sky": (min: 0.2, fade: 0.3)},
+            duck: {"sheltered": 0.6, "rain": 0.6, "shelter": 0.8},
+        ),
+        // Cicadas in the heat of the day, in warm dry woods.
+        (
+            name: "cicadas", recording: ["sounds/ambience/cicadas_1.ogg", "sounds/ambience/cicadas_2.ogg", "sounds/ambience/cicadas_3.ogg"], volume: 0.14, fade: 8,
+            when: {"sun": (min: 0.35, fade: 0.2), "temperature": (min: 17, fade: 4), "moisture": (max: 1.0, fade: 0.3), "leaves": (min: 0.25, fade: 0.25), "sky": (min: 0.4, fade: 0.3)},
+            duck: {"sheltered": 0.7, "rain": 1, "jungle": 0.8, "shelter": 0.85},
+        ),
+        // Frogs past counting over still water on warm nights.
+        (
+            name: "marsh_night", recording: ["sounds/ambience/swamp_1.ogg", "sounds/ambience/swamp_2.ogg", "sounds/ambience/swamp_3.ogg"], volume: 0.18, fade: 8,
+            when: {"sun": (max: -0.05, fade: 0.1), "temperature": (min: 11, fade: 5), "water": (min: 0.2, fade: 0.2), "sky": (min: 0.4, fade: 0.4)},
+            biome: ["wetland"],
+            duck: {"sheltered": 0.6, "rain": 0.7, "shelter": 0.8, "effect:evening_in": 0.5},
+        ),
+        // The desert's own wind: thin, dry and a long way off.
+        (
+            name: "desert_wind", recording: ["sounds/ambience/desert_1.ogg", "sounds/ambience/desert_2.ogg", "sounds/ambience/desert_3.ogg"], volume: 0.24, fade: 8,
+            when: {"sky": (min: 0.5, fade: 0.4), "sand": (min: 0.3, fade: 0.3)},
+            biome: ["desert"],
+            duck: {"sheltered": 1, "sandstorm": 1, "high_wind": 0.8, "shelter": 0.85},
+        ),
+        // Head under water: the deep hum of it, close all round.
+        (
+            name: "underwater", recording: ["sounds/ambience/underwater_1.ogg", "sounds/ambience/underwater_2.ogg", "sounds/ambience/underwater_3.ogg"], volume: 0.5, fade: 0.3,
+            when: {"underwater": (min: 1, fade: 0.5)},
+        ),
     ],
     sounds: [
         // Songbirds in trees by day, above all in the morning.
         (
-            name: "warbler", sound: Warbler, volume: 0.45, at: Block("leaves"), per_minute: 5, cooldown: 7,
+            name: "warbler", takes: ["sounds/ambience/warbler_1.ogg", "sounds/ambience/warbler_2.ogg", "sounds/ambience/warbler_3.ogg", "sounds/ambience/warbler_4.ogg", "sounds/ambience/warbler_5.ogg", "sounds/ambience/warbler_6.ogg"], volume: 0.45, at: Block("leaves"), per_minute: 5, cooldown: 7,
             pitch: (0.9, 1.1), reach: 14,
             when: {"sun": (min: 0.05, fade: 0.15), "temperature": (min: 3, max: 32, fade: 6), "leaves": (min: 0.35, fade: 0.3)},
             not_biome: ["frozen"],
             duck: {"shelter": 0.8, "rain": 0.85, "high_wind": 0.6, "storm_wind": 0.8},
         ),
         (
-            name: "thrush", sound: Thrush, volume: 0.45, at: Block("leaves"), per_minute: 2, cooldown: 18,
+            name: "thrush", takes: ["sounds/ambience/thrush_1.ogg", "sounds/ambience/thrush_2.ogg", "sounds/ambience/thrush_3.ogg", "sounds/ambience/thrush_4.ogg", "sounds/ambience/thrush_5.ogg"], volume: 0.45, at: Block("leaves"), per_minute: 2, cooldown: 18,
             pitch: (0.95, 1.05), reach: 18,
             when: {"sun": (min: 0.05, fade: 0.15), "temperature": (min: 3, max: 28, fade: 6), "leaves": (min: 0.3, fade: 0.3)},
             biome: ["forest"],
             duck: {"shelter": 0.8, "rain": 0.85, "high_wind": 0.6},
         ),
         (
-            name: "whistler", sound: Whistler, volume: 0.38, at: Block("leaves"), per_minute: 1, cooldown: 25,
+            name: "whistler", takes: ["sounds/ambience/whistler_1.ogg", "sounds/ambience/whistler_2.ogg", "sounds/ambience/whistler_3.ogg", "sounds/ambience/whistler_4.ogg", "sounds/ambience/whistler_5.ogg"], volume: 0.38, at: Block("leaves"), per_minute: 1, cooldown: 25,
             reach: 16,
             when: {"sun": (min: 0.05, fade: 0.15), "temperature": (min: -10, max: 15, fade: 6), "leaves": (min: 0.35, fade: 0.3)},
             duck: {"shelter": 0.8, "rain": 0.85, "high_wind": 0.6},
         ),
         // The dawn chorus: many birds while the sun comes up.
         (
-            name: "dawn_chorus", sound: Warbler, volume: 0.38, at: Block("leaves"), per_minute: 14, cooldown: 1.5,
+            name: "dawn_chorus", takes: ["sounds/ambience/warbler_1.ogg", "sounds/ambience/warbler_2.ogg", "sounds/ambience/warbler_3.ogg", "sounds/ambience/warbler_4.ogg", "sounds/ambience/warbler_5.ogg", "sounds/ambience/warbler_6.ogg"], volume: 0.38, at: Block("leaves"), per_minute: 14, cooldown: 1.5,
             pitch: (0.85, 1.2), reach: 14,
             when: {"sun": (min: -0.08, max: 0.12, fade: 0.06), "temperature": (min: 3, fade: 6), "leaves": (min: 0.35, fade: 0.3)},
             not_biome: ["frozen"],
@@ -424,21 +462,21 @@
         ),
         // Doves in warm country, in trees.
         (
-            name: "dove", sound: Dove, volume: 0.38, at: Block("leaves"), per_minute: 1, cooldown: 30,
+            name: "dove", takes: ["sounds/ambience/dove_1.ogg", "sounds/ambience/dove_2.ogg", "sounds/ambience/dove_3.ogg", "sounds/ambience/dove_4.ogg", "sounds/ambience/dove_5.ogg"], volume: 0.38, at: Block("leaves"), per_minute: 1, cooldown: 30,
             reach: 16,
             when: {"sun": (min: 0.0, fade: 0.15), "temperature": (min: 16, fade: 5), "leaves": (min: 0.25, fade: 0.2)},
             duck: {"shelter": 0.8, "rain": 0.85},
         ),
         // Brighter, faster birds in the tropics.
         (
-            name: "tropical_bird", sound: Thrush, volume: 0.45, at: Block("leaves"), per_minute: 2.5, cooldown: 10,
-            pitch: (1.2, 1.4), reach: 18,
+            name: "tropical_bird", takes: ["sounds/ambience/tropical_1.ogg", "sounds/ambience/tropical_2.ogg", "sounds/ambience/tropical_3.ogg", "sounds/ambience/tropical_4.ogg", "sounds/ambience/tropical_5.ogg"], volume: 0.45, at: Block("leaves"), per_minute: 2.5, cooldown: 10,
+            pitch: (0.92, 1.08), reach: 18,
             when: {"sun": (min: 0.0, fade: 0.15), "temperature": (min: 22, fade: 4), "moisture": (min: 1.2, fade: 0.3), "leaves": (min: 0.3, fade: 0.3)},
             duck: {"shelter": 0.8, "rain": 0.7},
         ),
         // A woodpecker now and then, on a trunk.
         (
-            name: "woodpecker", sound: Woodpecker, volume: 0.38, at: Block("wood"), per_minute: 0.4, cooldown: 50,
+            name: "woodpecker", takes: ["sounds/ambience/woodpecker_1.ogg", "sounds/ambience/woodpecker_2.ogg", "sounds/ambience/woodpecker_3.ogg", "sounds/ambience/woodpecker_4.ogg"], volume: 0.38, at: Block("wood"), per_minute: 0.4, cooldown: 50,
             pitch: (0.9, 1.1), reach: 20,
             when: {"sun": (min: 0.1, fade: 0.15), "temperature": (min: 0, fade: 5), "wood": (min: 0.35, fade: 0.3)},
             biome: ["forest"],
@@ -446,7 +484,7 @@
         ),
         // Owls in the woods at night.
         (
-            name: "owl", sound: Owl, volume: 0.38, at: Block("leaves"), per_minute: 0.6, cooldown: 45,
+            name: "owl", takes: ["sounds/ambience/owl_1.ogg", "sounds/ambience/owl_2.ogg", "sounds/ambience/owl_3.ogg", "sounds/ambience/owl_4.ogg", "sounds/ambience/owl_5.ogg"], volume: 0.38, at: Block("leaves"), per_minute: 0.6, cooldown: 45,
             reach: 24,
             when: {"sun": (max: -0.1, fade: 0.1), "leaves": (min: 0.3, fade: 0.3)},
             biome: ["forest"],
@@ -454,7 +492,7 @@
         ),
         // A cricket close by in the grass at night.
         (
-            name: "cricket", sound: Cricket, volume: 0.3, at: Block("grass"), per_minute: 2.5, cooldown: 7,
+            name: "cricket", takes: ["sounds/ambience/cricket_1.ogg", "sounds/ambience/cricket_2.ogg", "sounds/ambience/cricket_3.ogg", "sounds/ambience/cricket_4.ogg", "sounds/ambience/cricket_5.ogg"], volume: 0.3, at: Block("grass"), per_minute: 2.5, cooldown: 7,
             pitch: (0.95, 1.05), reach: 6,
             when: {"sun": (max: -0.1, fade: 0.1), "temperature": (min: 9, fade: 6), "grass": (min: 0.35, fade: 0.3)},
             not_biome: ["desert", "frozen"],
@@ -463,7 +501,7 @@
         // A nightjar churring on a warm night over open ground (grass, few trees), from dusk:
         // a long dry rattle now and then, somewhere out past the camp.
         (
-            name: "nightjar", sound: Churr, volume: 0.3, at: Around(distance: (12, 28), height: (0, 3)), per_minute: 1.2, cooldown: 25,
+            name: "nightjar", takes: ["sounds/ambience/nightjar_1.ogg", "sounds/ambience/nightjar_2.ogg", "sounds/ambience/nightjar_3.ogg", "sounds/ambience/nightjar_4.ogg"], volume: 0.3, at: Around(distance: (12, 28), height: (0, 3)), per_minute: 1.2, cooldown: 25,
             pitch: (0.95, 1.05), reach: 20,
             when: {"sun": (max: -0.05, fade: 0.1), "temperature": (min: 12, fade: 5), "grass": (min: 0.4, fade: 0.3), "leaves": (max: 0.2, fade: 0.2), "sky": (min: 0.6, fade: 0.3)},
             not_biome: ["desert", "frozen", "wetland"],
@@ -472,14 +510,14 @@
         // Ice on frozen water singing as the night cools: a deep thoom, then a falling
         // whistle running away through the sheet. Now and then by day too, more after dark.
         (
-            name: "ice_sing", sound: IceSing, volume: 0.32, at: OpenBlock("ice"), per_minute: 1.5, cooldown: 18,
+            name: "ice_sing", takes: ["sounds/ambience/ice_1.ogg", "sounds/ambience/ice_2.ogg", "sounds/ambience/ice_3.ogg", "sounds/ambience/ice_4.ogg", "sounds/ambience/ice_5.ogg"], volume: 0.32, at: OpenBlock("ice"), per_minute: 1.5, cooldown: 18,
             pitch: (0.85, 1.15), reach: 40,
             when: {"ice": (min: 0.3, fade: 0.25), "sun": (max: 0.0, fade: 0.4), "sky": (min: 0.4, fade: 0.4)},
             duck: {"shelter": 0.7, "high_wind": 0.6},
         ),
         // Frogs by water on warm evenings and nights, most in wetlands.
         (
-            name: "frog", sound: Frog, volume: 0.38, at: Block("water"), per_minute: 3, cooldown: 5,
+            name: "frog", takes: ["sounds/ambience/frog_1.ogg", "sounds/ambience/frog_2.ogg", "sounds/ambience/frog_3.ogg", "sounds/ambience/frog_4.ogg", "sounds/ambience/frog_5.ogg", "sounds/ambience/frog_6.ogg"], volume: 0.38, at: Block("water"), per_minute: 3, cooldown: 5,
             pitch: (0.85, 1.15), reach: 12,
             when: {"sun": (max: 0.1, fade: 0.15), "temperature": (min: 12, fade: 5), "water": (min: 0.25, fade: 0.2), "continentalness": (min: 0.05, fade: 0.1)},
             biome: ["wetland", "river"],
@@ -487,21 +525,21 @@
         ),
         // Gusts on heights.
         (
-            name: "gust", sound: Gust, volume: 0.38, at: Around(distance: (6, 16), height: (2, 8)), per_minute: 2, cooldown: 12,
+            name: "gust", takes: ["sounds/ambience/gust_1.ogg", "sounds/ambience/gust_2.ogg", "sounds/ambience/gust_3.ogg", "sounds/ambience/gust_4.ogg", "sounds/ambience/gust_5.ogg"], volume: 0.38, at: Around(distance: (6, 16), height: (2, 8)), per_minute: 2, cooldown: 12,
             pitch: (0.85, 1.15), reach: 16,
             when: {"relief": (min: 20, fade: 20), "sky": (min: 0.6, fade: 0.3), "wind": (min: 6, fade: 10)},
             duck: {"shelter": 0.8},
         ),
         // Gusts anywhere out in the open on a gusty day, as often as the wind gusts.
         (
-            name: "gusty", sound: Gust, volume: 0.3, at: Around(distance: (8, 20), height: (1, 6)), per_minute: 3, cooldown: 9,
+            name: "gusty", takes: ["sounds/ambience/gust_1.ogg", "sounds/ambience/gust_2.ogg", "sounds/ambience/gust_3.ogg", "sounds/ambience/gust_4.ogg", "sounds/ambience/gust_5.ogg"], volume: 0.3, at: Around(distance: (8, 20), height: (1, 6)), per_minute: 3, cooldown: 9,
             pitch: (0.8, 1.2), reach: 18,
             when: {"gusts": (min: 0.45, fade: 0.25), "wind": (min: 5, fade: 4), "sky": (min: 0.5, fade: 0.3)},
             duck: {"shelter": 0.8, "high_wind": 0.5, "storm_wind": 0.5},
         ),
         // Trees creaking in strong wind.
         (
-            name: "creak", sound: Creak, volume: 0.3, at: Block("wood"), per_minute: 1.5, cooldown: 12,
+            name: "creak", takes: ["sounds/ambience/tree_creak_1.ogg", "sounds/ambience/tree_creak_2.ogg", "sounds/ambience/tree_creak_3.ogg", "sounds/ambience/tree_creak_4.ogg", "sounds/ambience/tree_creak_5.ogg"], volume: 0.3, at: Block("wood"), per_minute: 1.5, cooldown: 12,
             pitch: (0.8, 1.2), reach: 10,
             when: {"wind": (min: 9, fade: 6), "wood": (min: 0.35, fade: 0.3)},
             duck: {"shelter": 0.75},
@@ -509,21 +547,21 @@
         // A timber home settling at night as it cools: now and then a board ticks or a
         // rafter groans, low and slow, heard only indoors.
         (
-            name: "rafters", sound: Creak, volume: 0.16, at: Block("timber"), per_minute: 0.8, cooldown: 25,
+            name: "rafters", takes: ["sounds/ambience/tree_creak_1.ogg", "sounds/ambience/tree_creak_2.ogg", "sounds/ambience/tree_creak_3.ogg", "sounds/ambience/tree_creak_4.ogg", "sounds/ambience/tree_creak_5.ogg"], volume: 0.16, at: Block("timber"), per_minute: 0.8, cooldown: 25,
             pitch: (0.55, 0.8), reach: 8,
             when: {"shelter": (min: 0.6, fade: 0.3), "timber": (min: 0.35, fade: 0.3), "sun": (max: 0.0, fade: 0.15)},
         ),
         // Indoors in the rain: drops tapping at the window, from the window, a little busier
         // the harder it rains. Shut the shutters and it stops.
         (
-            name: "window_rain", sound: Drip, volume: 0.14, at: Block("window"), per_minute: 14, cooldown: 0.8,
+            name: "window_rain", takes: ["sounds/ambience/drip_1.ogg", "sounds/ambience/drip_2.ogg", "sounds/ambience/drip_3.ogg", "sounds/ambience/drip_4.ogg", "sounds/ambience/drip_5.ogg", "sounds/ambience/drip_6.ogg", "sounds/ambience/drip_7.ogg"], volume: 0.14, at: Block("window"), per_minute: 14, cooldown: 0.8,
             pitch: (1.6, 2.1), reach: 5,
             when: {"window": (min: 0.3, fade: 0.25), "shelter": (min: 0.6, fade: 0.3), "raining": (min: 0.25, fade: 0.2)},
         ),
         // After the rain, under a roof: the last of it running off the eaves, a drop now
         // and then on the sill or the step, thinning as the ground dries.
         (
-            name: "eaves_drip", sound: Drip, volume: 0.22, at: Around(distance: (2, 5), height: (0, 3)), per_minute: 9, cooldown: 1.5,
+            name: "eaves_drip", takes: ["sounds/ambience/drip_1.ogg", "sounds/ambience/drip_2.ogg", "sounds/ambience/drip_3.ogg", "sounds/ambience/drip_4.ogg", "sounds/ambience/drip_5.ogg", "sounds/ambience/drip_6.ogg", "sounds/ambience/drip_7.ogg"], volume: 0.22, at: Around(distance: (2, 5), height: (0, 3)), per_minute: 9, cooldown: 1.5,
             pitch: (1.1, 1.5), reach: 6,
             when: {"wetness": (min: 0.4, fade: 0.3), "raining": (max: 0.05, fade: 0.1), "roof": (min: 0.5, fade: 0.3)},
             duck: {"shelter": 0.5},
@@ -532,88 +570,88 @@
         // drips are wet rock's, and come oftener the deeper and more shut in the cave: a
         // second, deep tier joins the first where it is deep and echoing.
         (
-            name: "drip", sound: Drip, volume: 0.3, at: Block("rock"), per_minute: 4, cooldown: 3,
+            name: "drip", takes: ["sounds/ambience/drip_1.ogg", "sounds/ambience/drip_2.ogg", "sounds/ambience/drip_3.ogg", "sounds/ambience/drip_4.ogg", "sounds/ambience/drip_5.ogg", "sounds/ambience/drip_6.ogg", "sounds/ambience/drip_7.ogg"], volume: 0.3, at: Block("rock"), per_minute: 4, cooldown: 3,
             pitch: (0.8, 1.25), reach: 10,
             when: {"sky": (max: 0.05, fade: 0.15), "depth": (min: 6, fade: 6), "moisture": (min: 0.75, fade: 0.3)},
         ),
         (
-            name: "deep_drip", sound: Drip, volume: 0.35, at: Block("rock"), per_minute: 6, cooldown: 2,
+            name: "deep_drip", takes: ["sounds/ambience/drip_1.ogg", "sounds/ambience/drip_2.ogg", "sounds/ambience/drip_3.ogg", "sounds/ambience/drip_4.ogg", "sounds/ambience/drip_5.ogg", "sounds/ambience/drip_6.ogg", "sounds/ambience/drip_7.ogg"], volume: 0.35, at: Block("rock"), per_minute: 6, cooldown: 2,
             pitch: (0.7, 1.15), reach: 12,
             when: {"sky": (max: 0.02, fade: 0.1), "depth": (min: 24, fade: 12), "reverb": (min: 0.5, fade: 0.3), "moisture": (min: 0.75, fade: 0.3)},
         ),
         // Dry rock instead: grit now and then, ticking down from the roof.
         (
-            name: "grit", sound: Grit, volume: 0.25, at: Block("rock"), per_minute: 2, cooldown: 8,
+            name: "grit", takes: ["sounds/ambience/grit_1.ogg", "sounds/ambience/grit_2.ogg", "sounds/ambience/grit_3.ogg", "sounds/ambience/grit_4.ogg", "sounds/ambience/grit_5.ogg"], volume: 0.25, at: Block("rock"), per_minute: 2, cooldown: 8,
             pitch: (0.85, 1.2), reach: 10,
             when: {"sky": (max: 0.05, fade: 0.15), "depth": (min: 6, fade: 6), "moisture": (max: 0.45, fade: 0.3)},
         ),
         (
-            name: "rumble", sound: Rumble, volume: 0.35, at: Listener, per_minute: 0.3, cooldown: 120,
+            name: "rumble", takes: ["sounds/ambience/rumble_1.ogg", "sounds/ambience/rumble_2.ogg", "sounds/ambience/rumble_3.ogg"], volume: 0.35, at: Listener, per_minute: 0.3, cooldown: 120,
             pitch: (0.8, 1.1),
             when: {"sky": (max: 0.02, fade: 0.1), "depth": (min: 15, fade: 12)},
         ),
         // Far drips in a cave, echoing from somewhere off in the dark.
         (
-            name: "far_drip", sound: Drip, volume: 0.15, at: Around(distance: (14, 30), height: (-4, 6)), per_minute: 1.5, cooldown: 10,
+            name: "far_drip", takes: ["sounds/ambience/drip_1.ogg", "sounds/ambience/drip_2.ogg", "sounds/ambience/drip_3.ogg", "sounds/ambience/drip_4.ogg", "sounds/ambience/drip_5.ogg", "sounds/ambience/drip_6.ogg", "sounds/ambience/drip_7.ogg"], volume: 0.15, at: Around(distance: (14, 30), height: (-4, 6)), per_minute: 1.5, cooldown: 10,
             pitch: (0.7, 1.0), reach: 10,
             when: {"sky": (max: 0.05, fade: 0.15), "depth": (min: 5, fade: 4), "reverb": (min: 0.3, fade: 0.3), "moisture": (min: 0.75, fade: 0.3)},
         ),
         // Lava bursting a bubble now and then.
         (
-            name: "lava_pop", sound: LavaPop, volume: 0.35, at: Block("lava"), per_minute: 5, cooldown: 4,
+            name: "lava_pop", takes: ["sounds/ambience/lava_pop_1.ogg", "sounds/ambience/lava_pop_2.ogg", "sounds/ambience/lava_pop_3.ogg", "sounds/ambience/lava_pop_4.ogg", "sounds/ambience/lava_pop_5.ogg"], volume: 0.35, at: Block("lava"), per_minute: 5, cooldown: 4,
             pitch: (0.8, 1.15), reach: 10,
             when: {"lava": (min: 0.3, fade: 0.3)},
         ),
         // Thatch about to catch, crackling and spitting, from the thatch itself: quick and
         // sharp, so it is heard over the house.
         (
-            name: "smoulder_crackle", sound: Snap, volume: 0.4, at: Block("smoulder"), per_minute: 40, cooldown: 1,
+            name: "smoulder_crackle", takes: ["sounds/ambience/snap_1.ogg", "sounds/ambience/snap_2.ogg", "sounds/ambience/snap_3.ogg", "sounds/ambience/snap_4.ogg", "sounds/ambience/snap_5.ogg", "sounds/ambience/snap_6.ogg", "sounds/ambience/snap_7.ogg"], volume: 0.4, at: Block("smoulder"), per_minute: 40, cooldown: 1,
             pitch: (1.1, 1.45), reach: 8,
             when: {"smoulder": (min: 0.05, fade: 0.05)},
         ),
         // A withy or a bundle of straw popping as it burns, from the burning cells.
         (
-            name: "blaze_pop", sound: Snap, volume: 0.35, at: Block("blaze"), per_minute: 24, cooldown: 1,
+            name: "blaze_pop", takes: ["sounds/ambience/snap_1.ogg", "sounds/ambience/snap_2.ogg", "sounds/ambience/snap_3.ogg", "sounds/ambience/snap_4.ogg", "sounds/ambience/snap_5.ogg", "sounds/ambience/snap_6.ogg", "sounds/ambience/snap_7.ogg"], volume: 0.35, at: Block("blaze"), per_minute: 24, cooldown: 1,
             pitch: (1.0, 1.35), reach: 8,
             when: {"blaze": (min: 0.1, fade: 0.1)},
         ),
         // A log snapping in the fire, from the fire itself.
         (
-            name: "fire_snap", sound: Snap, volume: 0.3, at: Block("fire"), per_minute: 6, cooldown: 3,
+            name: "fire_snap", takes: ["sounds/ambience/snap_1.ogg", "sounds/ambience/snap_2.ogg", "sounds/ambience/snap_3.ogg", "sounds/ambience/snap_4.ogg", "sounds/ambience/snap_5.ogg", "sounds/ambience/snap_6.ogg", "sounds/ambience/snap_7.ogg"], volume: 0.3, at: Block("fire"), per_minute: 6, cooldown: 3,
             pitch: (0.85, 1.2), reach: 5,
             when: {"fire": (min: 0.25, fade: 0.2)},
         ),
         // A small flame's wick spitting now and then, faint and close: a candle on the table,
         // the lamp by the bed, a torch on the wall.
         (
-            name: "wick_spit", sound: Snap, volume: 0.12, at: Block("flame"), per_minute: 3, cooldown: 6,
+            name: "wick_spit", takes: ["sounds/ambience/snap_1.ogg", "sounds/ambience/snap_2.ogg", "sounds/ambience/snap_3.ogg", "sounds/ambience/snap_4.ogg", "sounds/ambience/snap_5.ogg", "sounds/ambience/snap_6.ogg", "sounds/ambience/snap_7.ogg"], volume: 0.12, at: Block("flame"), per_minute: 3, cooldown: 6,
             pitch: (1.5, 1.9), reach: 3,
             when: {"flame": (min: 0.3, fade: 0.25)},
         ),
         // Rain falling into a fire with the sky over it: drops hissing on the embers, from
         // that fire, wherever the player stands; a hearth under its roof never.
         (
-            name: "fire_sizzle", sound: Sizzle, volume: 0.24, at: OpenBlock("fire"), per_minute: 6, cooldown: 4,
+            name: "fire_sizzle", takes: ["sounds/ambience/sizzle_1.ogg", "sounds/ambience/sizzle_2.ogg", "sounds/ambience/sizzle_3.ogg", "sounds/ambience/sizzle_4.ogg"], volume: 0.24, at: OpenBlock("fire"), per_minute: 6, cooldown: 4,
             pitch: (0.9, 1.15), reach: 6,
             when: {"fire": (min: 0.6, fade: 0.55), "raining": (min: 0.3, fade: 0.2)},
         ),
         // Rain into a lit kiln's open top: the same hiss, from the kiln, by its own sky.
         (
-            name: "kiln_sizzle", sound: Sizzle, volume: 0.24, at: OpenBlock("kiln"), per_minute: 6, cooldown: 4,
+            name: "kiln_sizzle", takes: ["sounds/ambience/sizzle_1.ogg", "sounds/ambience/sizzle_2.ogg", "sounds/ambience/sizzle_3.ogg", "sounds/ambience/sizzle_4.ogg"], volume: 0.24, at: OpenBlock("kiln"), per_minute: 6, cooldown: 4,
             pitch: (0.8, 1.0), reach: 6,
             when: {"kiln": (min: 0.6, fade: 0.55), "raining": (min: 0.3, fade: 0.2)},
         ),
         // The soil of a burning clamp settling as the logs char: a few fine grains ticking
         // down.
         (
-            name: "clamp_settle", sound: Grit, volume: 0.2, at: Block("clamp"), per_minute: 3, cooldown: 8,
+            name: "clamp_settle", takes: ["sounds/ambience/grit_1.ogg", "sounds/ambience/grit_2.ogg", "sounds/ambience/grit_3.ogg", "sounds/ambience/grit_4.ogg", "sounds/ambience/grit_5.ogg"], volume: 0.2, at: Block("clamp"), per_minute: 3, cooldown: 8,
             pitch: (0.7, 0.9), reach: 5,
             when: {"clamp": (min: 0.3, fade: 0.25)},
         ),
         // A log settling in a fire now and then: a soft fall, sparks and a hiss, so a hearth
         // sat by for a while is never one loop.
         (
-            name: "hearth_settle", sound: Settle, volume: 0.28, at: Block("fire"), per_minute: 1.2, cooldown: 20,
+            name: "hearth_settle", takes: ["sounds/ambience/settle_1.ogg", "sounds/ambience/settle_2.ogg", "sounds/ambience/settle_3.ogg", "sounds/ambience/settle_4.ogg", "sounds/ambience/settle_5.ogg"], volume: 0.28, at: Block("fire"), per_minute: 1.2, cooldown: 20,
             pitch: (0.9, 1.1), reach: 6,
             when: {"fire": (min: 0.6, fade: 0.55)},
         ),
@@ -621,27 +659,27 @@
         // among them; a hearth gone out, its stones the same, lower and fewer. (Only a
         // structure's core is told burning, so a campfire, never out, has none.)
         (
-            name: "kiln_cooling", sound: Cooling, volume: 0.26, at: Block("kiln_cooling"), per_minute: 6, cooldown: 4,
+            name: "kiln_cooling", takes: ["sounds/ambience/cooling_1.ogg", "sounds/ambience/cooling_2.ogg", "sounds/ambience/cooling_3.ogg", "sounds/ambience/cooling_4.ogg", "sounds/ambience/cooling_5.ogg", "sounds/ambience/cooling_6.ogg"], volume: 0.26, at: Block("kiln_cooling"), per_minute: 6, cooldown: 4,
             pitch: (0.9, 1.15), reach: 6,
             when: {"kiln_cooling": (min: 0.3, fade: 0.25)},
             duck: {"rain": 0.5},
         ),
         (
-            name: "hearth_cooling", sound: Cooling, volume: 0.2, at: Block("fire_cooling"), per_minute: 3, cooldown: 8,
+            name: "hearth_cooling", takes: ["sounds/ambience/cooling_1.ogg", "sounds/ambience/cooling_2.ogg", "sounds/ambience/cooling_3.ogg", "sounds/ambience/cooling_4.ogg", "sounds/ambience/cooling_5.ogg", "sounds/ambience/cooling_6.ogg"], volume: 0.2, at: Block("fire_cooling"), per_minute: 3, cooldown: 8,
             pitch: (0.7, 0.85), reach: 5,
             when: {"fire_cooling": (min: 0.3, fade: 0.25)},
             duck: {"rain": 0.5},
         ),
         // A pot on the fire bubbling away while it cooks.
         (
-            name: "simmer", sound: Simmer, volume: 0.3, at: Block("pot"), per_minute: 14, cooldown: 1.5,
+            name: "simmer", takes: ["sounds/ambience/simmer_1.ogg", "sounds/ambience/simmer_2.ogg", "sounds/ambience/simmer_3.ogg", "sounds/ambience/simmer_4.ogg", "sounds/ambience/simmer_5.ogg"], volume: 0.3, at: Block("pot"), per_minute: 14, cooldown: 1.5,
             pitch: (0.85, 1.2), reach: 4,
             when: {"pot": (min: 0.3, fade: 0.3)},
         ),
         // Supper at home: while a pot simmers indoors, the bowls and ladle on the dresser
         // knock now and then as supper is got out, from the dresser itself.
         (
-            name: "home_supper", sound: Clatter, volume: 0.16, at: Block("dresser"), per_minute: 1.5, cooldown: 15,
+            name: "home_supper", takes: ["sounds/ambience/clatter_1.ogg", "sounds/ambience/clatter_2.ogg", "sounds/ambience/clatter_3.ogg", "sounds/ambience/clatter_4.ogg", "sounds/ambience/clatter_5.ogg"], volume: 0.16, at: Block("dresser"), per_minute: 1.5, cooldown: 15,
             pitch: (0.95, 1.1), reach: 6,
             when: {"dresser": (min: 0.3, fade: 0.25), "pot": (min: 0.3, fade: 0.3), "shelter": (min: 0.6, fade: 0.3)},
         ),
@@ -649,25 +687,25 @@
         // hens about. Heard fully within 24 blocks of its square or green, fading out by 80,
         // above ground, and quiet from dusk to dawn; less in the rain, when people keep in.
         (
-            name: "hammering", sound: Hammer, volume: 0.3, at: Around(distance: (10, 22), height: (0, 4)), per_minute: 3, cooldown: 9,
+            name: "hammering", takes: ["sounds/ambience/hammer_1.ogg", "sounds/ambience/hammer_2.ogg", "sounds/ambience/hammer_3.ogg", "sounds/ambience/hammer_4.ogg"], volume: 0.3, at: Around(distance: (10, 22), height: (0, 4)), per_minute: 3, cooldown: 9,
             pitch: (0.9, 1.1), reach: 14,
             when: {"settlement": (max: 24, fade: 56), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.6},
         ),
         (
-            name: "sawing", sound: Saw, volume: 0.22, at: Around(distance: (10, 22), height: (0, 3)), per_minute: 1.5, cooldown: 15,
+            name: "sawing", takes: ["sounds/ambience/saw_1.ogg", "sounds/ambience/saw_2.ogg", "sounds/ambience/saw_3.ogg"], volume: 0.22, at: Around(distance: (10, 22), height: (0, 3)), per_minute: 1.5, cooldown: 15,
             pitch: (0.92, 1.08), reach: 12,
             when: {"settlement": (max: 24, fade: 56), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.6},
         ),
         (
-            name: "hens", sound: Hen, volume: 0.28, at: Around(distance: (6, 18), height: (-1, 1)), per_minute: 3, cooldown: 6,
+            name: "hens", takes: ["sounds/ambience/hen_1.ogg", "sounds/ambience/hen_2.ogg", "sounds/ambience/hen_3.ogg", "sounds/ambience/hen_4.ogg", "sounds/ambience/hen_5.ogg"], volume: 0.28, at: Around(distance: (6, 18), height: (-1, 1)), per_minute: 3, cooldown: 6,
             pitch: (0.9, 1.12), reach: 10,
             when: {"settlement": (max: 24, fade: 56), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.8},
         ),
         (
-            name: "well_bucket", sound: Well, volume: 0.28, at: Building(buildings: ["well"]), per_minute: 0.8, cooldown: 30,
+            name: "well_bucket", takes: ["sounds/ambience/well_1.ogg", "sounds/ambience/well_2.ogg", "sounds/ambience/well_3.ogg", "sounds/ambience/well_4.ogg"], volume: 0.28, at: Building(buildings: ["well"]), per_minute: 0.8, cooldown: 30,
             pitch: (0.94, 1.06), reach: 12,
             when: {"settlement": (max: 24, fade: 56), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.6},
@@ -677,38 +715,38 @@
         // door with `door: true`, else from its middle). None of them near, none heard.
         // The smith at the anvil, by day.
         (
-            name: "smithy", sound: Hammer, volume: 0.3, at: Building(buildings: ["smithy"]), per_minute: 4, cooldown: 6,
+            name: "smithy", takes: ["sounds/ambience/hammer_1.ogg", "sounds/ambience/hammer_2.ogg", "sounds/ambience/hammer_3.ogg", "sounds/ambience/hammer_4.ogg"], volume: 0.3, at: Building(buildings: ["smithy"]), per_minute: 4, cooldown: 6,
             pitch: (1.05, 1.25), reach: 14,
             when: {"settlement_edge": (max: 10, fade: 40), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.7},
         ),
         // And the iron ringing under the hammer, heard further than the blows.
         (
-            name: "anvil", sound: Anvil, volume: 0.24, at: Building(buildings: ["smithy"]), per_minute: 2.5, cooldown: 8,
+            name: "anvil", takes: ["sounds/ambience/anvil_1.ogg", "sounds/ambience/anvil_2.ogg", "sounds/ambience/anvil_3.ogg", "sounds/ambience/anvil_4.ogg", "sounds/ambience/anvil_5.ogg"], volume: 0.24, at: Building(buildings: ["smithy"]), per_minute: 2.5, cooldown: 8,
             pitch: (0.95, 1.08), reach: 18,
             when: {"settlement_edge": (max: 10, fade: 40), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.7},
         ),
         // The smith working the bellows between heats.
         (
-            name: "bellows", sound: Bellows, volume: 0.22, at: Building(buildings: ["smithy"]), per_minute: 1.2, cooldown: 15,
+            name: "bellows", takes: ["sounds/ambience/bellows_1.ogg", "sounds/ambience/bellows_2.ogg", "sounds/ambience/bellows_3.ogg"], volume: 0.22, at: Building(buildings: ["smithy"]), per_minute: 1.2, cooldown: 15,
             pitch: (0.95, 1.05), reach: 12,
             when: {"settlement_edge": (max: 10, fade: 40), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
         ),
         // Flour ground by hand at the bakery and the granary.
         (
-            name: "quern", sound: Quern, volume: 0.22, at: Building(buildings: ["bakery", "granary"]), per_minute: 1.5, cooldown: 12,
+            name: "quern", takes: ["sounds/ambience/quern_far_1.ogg", "sounds/ambience/quern_far_2.ogg", "sounds/ambience/quern_far_3.ogg"], volume: 0.22, at: Building(buildings: ["bakery", "granary"]), per_minute: 1.5, cooldown: 12,
             pitch: (0.95, 1.05), reach: 10,
             when: {"settlement_edge": (max: 10, fade: 40), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
         ),
         // The mill wheel turning in its race all day, and the woodyard splitting logs.
         (
-            name: "mill_wheel", sound: Mill, volume: 0.26, at: Building(buildings: ["mill"]), per_minute: 10, cooldown: 3.5,
+            name: "mill_wheel", takes: ["sounds/ambience/mill_1.ogg", "sounds/ambience/mill_2.ogg", "sounds/ambience/mill_3.ogg", "sounds/ambience/mill_4.ogg"], volume: 0.26, at: Building(buildings: ["mill"]), per_minute: 10, cooldown: 3.5,
             pitch: (0.95, 1.05), reach: 14,
             when: {"settlement_edge": (max: 10, fade: 40), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
         ),
         (
-            name: "chopping", sound: Chop, volume: 0.28, at: Building(buildings: ["woodyard"]), per_minute: 2, cooldown: 12,
+            name: "chopping", takes: ["sounds/ambience/chop_far_1.ogg", "sounds/ambience/chop_far_2.ogg", "sounds/ambience/chop_far_3.ogg", "sounds/ambience/chop_far_4.ogg"], volume: 0.28, at: Building(buildings: ["woodyard"]), per_minute: 2, cooldown: 12,
             pitch: (0.92, 1.08), reach: 16,
             when: {"settlement_edge": (max: 10, fade: 40), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.8},
@@ -716,18 +754,18 @@
         // The tanner scraping hides on the beam, the smokehouse's fire snapping under its
         // racks, and boats knocking at the boathouse's jetty.
         (
-            name: "tannery", sound: Scrape, volume: 0.22, at: Building(buildings: ["tannery"]), per_minute: 1.5, cooldown: 12,
+            name: "tannery", takes: ["sounds/ambience/scrape_1.ogg", "sounds/ambience/scrape_2.ogg", "sounds/ambience/scrape_3.ogg"], volume: 0.22, at: Building(buildings: ["tannery"]), per_minute: 1.5, cooldown: 12,
             pitch: (0.92, 1.08), reach: 10,
             when: {"settlement_edge": (max: 10, fade: 40), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.6},
         ),
         (
-            name: "smokehouse", sound: Snap, volume: 0.2, at: Building(buildings: ["smokehouse"]), per_minute: 3, cooldown: 6,
+            name: "smokehouse", takes: ["sounds/ambience/snap_1.ogg", "sounds/ambience/snap_2.ogg", "sounds/ambience/snap_3.ogg", "sounds/ambience/snap_4.ogg", "sounds/ambience/snap_5.ogg", "sounds/ambience/snap_6.ogg", "sounds/ambience/snap_7.ogg"], volume: 0.2, at: Building(buildings: ["smokehouse"]), per_minute: 3, cooldown: 6,
             pitch: (0.8, 0.95), reach: 8,
             when: {"settlement_edge": (max: 10, fade: 40), "depth": (max: 2, fade: 4)},
         ),
         (
-            name: "moorings", sound: Hull, volume: 0.24, at: Building(buildings: ["boathouse"]), per_minute: 2, cooldown: 10,
+            name: "moorings", takes: ["sounds/ambience/hull_1.ogg", "sounds/ambience/hull_2.ogg", "sounds/ambience/hull_3.ogg", "sounds/ambience/hull_4.ogg"], volume: 0.24, at: Building(buildings: ["boathouse"]), per_minute: 2, cooldown: 10,
             pitch: (0.9, 1.1), reach: 12,
             when: {"settlement_edge": (max: 10, fade: 40), "depth": (max: 2, fade: 4)},
         ),
@@ -735,13 +773,13 @@
         // stalls now and then, a town's market all day (from forty-five). Only from stalls,
         // which a hamlet never has, so its trader is quiet however many live there.
         (
-            name: "market", sound: Coins, volume: 0.22, at: Building(buildings: ["stall"]), per_minute: 1, cooldown: 12,
+            name: "market", takes: ["sounds/ambience/coins_far_1.ogg", "sounds/ambience/coins_far_2.ogg", "sounds/ambience/coins_far_3.ogg", "sounds/ambience/coins_far_4.ogg"], volume: 0.22, at: Building(buildings: ["stall"]), per_minute: 1, cooldown: 12,
             pitch: (0.92, 1.08), reach: 10,
             when: {"settlement_edge": (max: 6, fade: 30), "settlement_people": (min: 22, fade: 6), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.7},
         ),
         (
-            name: "market_busy", sound: Coins, volume: 0.2, at: Building(buildings: ["stall"]), per_minute: 3, cooldown: 5,
+            name: "market_busy", takes: ["sounds/ambience/coins_far_1.ogg", "sounds/ambience/coins_far_2.ogg", "sounds/ambience/coins_far_3.ogg", "sounds/ambience/coins_far_4.ogg"], volume: 0.2, at: Building(buildings: ["stall"]), per_minute: 3, cooldown: 5,
             pitch: (0.95, 1.12), reach: 10,
             when: {"settlement_edge": (max: 6, fade: 30), "settlement_people": (min: 55, fade: 10), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.7},
@@ -750,20 +788,20 @@
         // way beyond it. Dawn and dusk last a minute or so: rung soon in it, and only once,
         // as it waits out the rest (`cooldown`).
         (
-            name: "shrine_bell", sound: Bell, volume: 0.28, at: Building(buildings: ["shrine"]), per_minute: 8, cooldown: 240,
+            name: "shrine_bell", takes: ["sounds/ambience/bell_1.ogg", "sounds/ambience/bell_2.ogg", "sounds/ambience/bell_3.ogg"], volume: 0.28, at: Building(buildings: ["shrine"]), per_minute: 8, cooldown: 240,
             pitch: (0.97, 1.03), reach: 48,
             when: {"settlement_edge": (max: 24, fade: 60), "sun": (min: -0.15, max: 0.15, fade: 0.05), "depth": (max: 2, fade: 4)},
         ),
         // Pigs rooting in the pens, by day.
         (
-            name: "pen_grunt", sound: Grunt, volume: 0.24, at: Building(buildings: ["pen", "barn"]), per_minute: 1.5, cooldown: 14,
+            name: "pen_grunt", takes: ["sounds/ambience/grunt_1.ogg", "sounds/ambience/grunt_2.ogg", "sounds/ambience/grunt_3.ogg", "sounds/ambience/grunt_4.ogg", "sounds/ambience/grunt_5.ogg"], volume: 0.24, at: Building(buildings: ["pen", "barn"]), per_minute: 1.5, cooldown: 14,
             pitch: (0.9, 1.15), reach: 10,
             when: {"settlement_edge": (max: 10, fade: 40), "sun": (min: 0.1, fade: 0.15), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.6},
         ),
         // Sheep in the pens and the barns, by day and into the evening.
         (
-            name: "pen_bleat", sound: Bleat, volume: 0.26, at: Building(buildings: ["pen", "barn"]), per_minute: 2.5, cooldown: 8,
+            name: "pen_bleat", takes: ["sounds/ambience/bleat_1.ogg", "sounds/ambience/bleat_2.ogg", "sounds/ambience/bleat_3.ogg", "sounds/ambience/bleat_4.ogg"], volume: 0.26, at: Building(buildings: ["pen", "barn"]), per_minute: 2.5, cooldown: 8,
             pitch: (0.9, 1.15), reach: 12,
             when: {"settlement_edge": (max: 10, fade: 40), "sun": (min: -0.15, fade: 0.1), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.8},
@@ -771,28 +809,63 @@
         // Evening: people coming home, doors opening and shutting along the lanes, and
         // supper things knocking in the houses. From dusk until full dark.
         (
-            name: "doors", sound: Door, volume: 0.28, at: Building(buildings: ["house", "inn", "trader"], door: true), per_minute: 3, cooldown: 6,
+            name: "doors", takes: ["sounds/ambience/door_far_1.ogg", "sounds/ambience/door_far_2.ogg", "sounds/ambience/door_far_3.ogg", "sounds/ambience/door_far_4.ogg"], volume: 0.28, at: Building(buildings: ["house", "inn", "trader"], door: true), per_minute: 3, cooldown: 6,
             pitch: (0.92, 1.08), reach: 12,
             when: {"settlement_edge": (max: 6, fade: 30), "sun": (min: -0.25, max: 0.1, fade: 0.08), "depth": (max: 2, fade: 4)},
         ),
         (
-            name: "supper", sound: Clatter, volume: 0.2, at: Building(buildings: ["house", "inn"]), per_minute: 2, cooldown: 10,
+            name: "supper", takes: ["sounds/ambience/clatter_1.ogg", "sounds/ambience/clatter_2.ogg", "sounds/ambience/clatter_3.ogg", "sounds/ambience/clatter_4.ogg", "sounds/ambience/clatter_5.ogg"], volume: 0.2, at: Building(buildings: ["house", "inn"]), per_minute: 2, cooldown: 10,
             pitch: (0.95, 1.1), reach: 8,
             when: {"settlement_edge": (max: 2, fade: 20), "sun": (min: -0.3, max: 0.05, fade: 0.08), "depth": (max: 2, fade: 4)},
         ),
         // Night: the place asleep. Now and then a dog somewhere barks, and an owl calls
         // from the roofs; nothing else.
         (
-            name: "night_dog", sound: Bark, volume: 0.26, at: Around(distance: (20, 45), height: (0, 3)), per_minute: 0.8, cooldown: 30,
+            name: "night_dog", takes: ["sounds/ambience/dog_far_1.ogg", "sounds/ambience/dog_far_2.ogg", "sounds/ambience/dog_far_3.ogg", "sounds/ambience/dog_far_4.ogg", "sounds/ambience/dog_far_5.ogg"], volume: 0.26, at: Around(distance: (20, 45), height: (0, 3)), per_minute: 0.8, cooldown: 30,
             pitch: (0.9, 1.1), reach: 16,
             when: {"settlement_edge": (max: 0, fade: 50), "sun": (max: -0.2, fade: 0.1), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.8, "effect:evening_in": 0.5},
         ),
         (
-            name: "night_owl", sound: Owl, volume: 0.3, at: Around(distance: (25, 45), height: (6, 14)), per_minute: 0.4, cooldown: 60,
+            name: "night_owl", takes: ["sounds/ambience/owl_1.ogg", "sounds/ambience/owl_2.ogg", "sounds/ambience/owl_3.ogg", "sounds/ambience/owl_4.ogg", "sounds/ambience/owl_5.ogg"], volume: 0.3, at: Around(distance: (25, 45), height: (6, 14)), per_minute: 0.4, cooldown: 60,
             reach: 24,
             when: {"settlement_edge": (max: 0, fade: 50), "sun": (max: -0.25, fade: 0.1), "depth": (max: 2, fade: 4)},
             duck: {"rain": 0.8, "effect:evening_in": 0.5},
+        ),
+        // Gulls along the coast by day.
+        (
+            name: "gull", takes: ["sounds/ambience/gull_1.ogg", "sounds/ambience/gull_2.ogg", "sounds/ambience/gull_3.ogg", "sounds/ambience/gull_4.ogg"], volume: 0.36, at: Around(distance: (14, 36), height: (6, 18)), per_minute: 1.6, cooldown: 14,
+            pitch: (0.94, 1.06), reach: 24,
+            when: {"sun": (min: 0.0, fade: 0.1), "water": (min: 0.25, fade: 0.25), "continentalness": (max: 0.06, fade: 0.12), "height": (max: 24, fade: 20), "sky": (min: 0.5, fade: 0.3)},
+            duck: {"shelter": 0.8, "rain": 0.7, "high_wind": 0.5},
+        ),
+        // A crow over cool woods and fields.
+        (
+            name: "crow", takes: ["sounds/ambience/crow_1.ogg", "sounds/ambience/crow_2.ogg", "sounds/ambience/crow_3.ogg", "sounds/ambience/crow_4.ogg", "sounds/ambience/crow_5.ogg"], volume: 0.32, at: Around(distance: (16, 40), height: (6, 16)), per_minute: 0.6, cooldown: 45,
+            pitch: (0.94, 1.06), reach: 24,
+            when: {"sun": (min: 0.0, fade: 0.1), "temperature": (min: -6, max: 14, fade: 5), "sky": (min: 0.4, fade: 0.3), "depth": (max: 2, fade: 4)},
+            not_biome: ["desert"],
+            duck: {"shelter": 0.8, "rain": 0.7, "high_wind": 0.5},
+        ),
+        // A hawk crying over the heights.
+        (
+            name: "hawk", takes: ["sounds/ambience/hawk_1.ogg", "sounds/ambience/hawk_2.ogg", "sounds/ambience/hawk_3.ogg"], volume: 0.3, at: Around(distance: (24, 50), height: (14, 30)), per_minute: 0.4, cooldown: 90,
+            pitch: (0.95, 1.05), reach: 34,
+            when: {"sun": (min: 0.15, fade: 0.15), "relief": (min: 18, fade: 15), "sky": (min: 0.6, fade: 0.3), "leaves": (max: 0.4, fade: 0.3)},
+            duck: {"shelter": 0.8, "rain": 0.9},
+        ),
+        // Wolves a valley away on a cold night.
+        (
+            name: "wolves_far", takes: ["sounds/ambience/wolves_far_1.ogg", "sounds/ambience/wolves_far_2.ogg", "sounds/ambience/wolves_far_3.ogg"], volume: 0.24, at: Around(distance: (50, 80), height: (0, 8)), per_minute: 0.25, cooldown: 200,
+            pitch: (0.92, 1.04), reach: 60,
+            when: {"sun": (max: -0.3, fade: 0.1), "temperature": (max: 9, fade: 5), "sky": (min: 0.4, fade: 0.3), "depth": (max: 2, fade: 4), "settlement_edge": (min: 60, fade: 40)},
+            duck: {"shelter": 0.6, "rain": 0.7, "high_wind": 0.5, "effect:evening_in": 0.4},
+        ),
+        // Bats somewhere up in the dark of a great cave.
+        (
+            name: "bats", takes: ["sounds/ambience/bats_1.ogg", "sounds/ambience/bats_2.ogg", "sounds/ambience/bats_3.ogg"], volume: 0.2, at: Around(distance: (8, 20), height: (3, 9)), per_minute: 0.8, cooldown: 40,
+            pitch: (0.9, 1.15), reach: 12,
+            when: {"sky": (max: 0.05, fade: 0.15), "depth": (min: 8, fade: 6), "reverb": (min: 0.4, fade: 0.3)},
         ),
     ],
 )

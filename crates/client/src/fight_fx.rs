@@ -25,12 +25,12 @@
 //!   (the music dips under it), and, for a blow whose reach the body cannot show, a ring on
 //!   the ground as far as it reaches, filling in as the wind-up runs out (`tells`).
 //! - Every fight sound is a voice of the mix's Combat category (`mix`).
-//! - Sounds are synthesized at startup from the file's layers ([`sound`]), unless a package
+//! - Sounds are recordings the file lists, several takes of each, unless a package
 //!   gives recordings.
 //!
 //! Screen Shake in the settings turns off every movement of the view.
 
-use bevy::audio::{AudioPlayer, AudioSource, PlaybackSettings, Volume};
+use bevy::audio::AudioSource;
 use bevy::prelude::*;
 use rustc_hash::FxHashMap;
 use voxmar_engine::combat::{Blow, Defended, Style};
@@ -46,12 +46,11 @@ use crate::render::particles::{Look, Motion, Particle, Particles};
 use crate::session::Launch;
 use crate::settings::Settings;
 use crate::mix::{Category, Voice};
-use crate::sfx::{Audible, MASTER};
+use crate::sfx::Audible;
 use crate::world::ClientWorld;
 use voxmar_engine::block::ParticleBlend;
 
 pub mod shot;
-pub mod sound;
 pub mod style;
 
 pub use style::FightLook;
@@ -67,7 +66,7 @@ impl Plugin for FightFxPlugin {
             .init_resource::<CameraKick>()
             .init_resource::<Heard>()
             .init_resource::<Queued>()
-            .add_systems(Startup, make_sounds)
+            .add_systems(Startup, load_sounds)
             .add_systems(PostStartup, spawn_vignette)
             .init_resource::<Pending>()
             .init_resource::<shot::Shots>()
@@ -204,9 +203,9 @@ pub fn stagger_stance(look: &StaggerLook, depth: f32, t: f32) -> Stance {
 }
 
 /// The sounds of a blow of the player's the server answered, by name and loudness: a hit by
-/// the weapon's style (with the shell's clack on a shelled creature) and the kind's accent
-/// over it, a miss's air, bleeding's drip.
-pub fn struck_sounds(damage: u16, blow: Blow, killed: bool, style: Style, shell: bool) -> Vec<(String, f32)> {
+/// the weapon's style with what it struck over it (`body`: a shell's clack, a pelt's thump)
+/// and the kind's accent, a miss's air, bleeding's drip.
+pub fn struck_sounds(damage: u16, blow: Blow, killed: bool, style: Style, body: &str) -> Vec<(String, f32)> {
     if blow == Blow::Bleed {
         return vec![("bleed".into(), 1.0)];
     }
@@ -214,9 +213,7 @@ pub fn struck_sounds(damage: u16, blow: Blow, killed: bool, style: Style, shell:
         return vec![("miss".into(), 1.0)];
     }
     let mut sounds = vec![(format!("hit.{}", style.key()), 1.0)];
-    if shell {
-        sounds.push(("hit.shell".into(), 1.0));
-    }
+    sounds.push((format!("hit.{body}"), 1.0));
     match blow {
         Blow::Beat => sounds.push(("beat".into(), 1.0)),
         Blow::Flourish => sounds.extend([("beat".into(), 1.0), ("flourish".into(), 1.0)]),
@@ -240,13 +237,13 @@ pub fn hurt_sounds(damage: u16, defended: Defended) -> Vec<(&'static str, f32)> 
     }
 }
 
-/// The sound a name plays: its own, else its family's (`swing.mace` falls back to `swing`).
-pub fn resolve<'a>(look: &'a FightLook, name: &'a str) -> Option<&'a str> {
-    if look.sounds.contains_key(name) {
-        return Some(name);
+/// The sound a name plays: its own, else its family's (`swing.mace.left` falls back to
+/// `swing.mace`, and that to `swing`).
+pub fn resolve<'a>(look: &FightLook, mut name: &'a str) -> Option<&'a str> {
+    while !look.sounds.contains_key(name) {
+        name = name.rsplit_once('.')?.0;
     }
-    let family = name.split('.').next()?;
-    look.sounds.contains_key(family).then_some(family)
+    Some(name)
 }
 
 /// How long the swing in hand holds still with a blow that landed.
@@ -353,9 +350,10 @@ pub struct Heard {
     pub cancelled: u32,
 }
 
-/// Sounds to play this frame: name, loudness and pitch.
+/// Sounds to play this frame: name, loudness, pitch, whether the music dips under it, and
+/// where it comes from (nowhere: the player's own hands and body).
 #[derive(Resource, Default)]
-struct Queued(Vec<(String, f32, f32, bool)>);
+struct Queued(Vec<(String, f32, f32, bool, Option<Vec3>)>);
 
 /// Tells' sounds waiting for their moment (app seconds), so each one's loudest lands with
 /// its blow, whose wind-up they tell and when that wind-up ends (its blow): one whose
@@ -416,33 +414,17 @@ struct Seen {
     guarding: bool,
 }
 
-/// Every fight sound's takes, by name.
+/// Every fight sound's takes, by name, and how far off its pitch each may be heard.
 #[derive(Resource, Default)]
 struct Bank {
-    clips: FxHashMap<String, Vec<Handle<AudioSource>>>,
-    gains: FxHashMap<String, f32>,
-    counter: u64,
+    sounds: FxHashMap<String, (Vec<Handle<AudioSource>>, f32, f32)>,
+    turns: crate::sfx::Turns,
 }
 
-/// Makes every fight sound once, at startup, or loads its recordings.
-fn make_sounds(mut commands: Commands, look: Option<Res<FightLook>>, assets: Res<AssetServer>, mut sources: ResMut<Assets<AudioSource>>) {
+fn load_sounds(mut commands: Commands, look: Option<Res<FightLook>>, assets: Res<AssetServer>) {
     let Some(look) = look else { return };
-    let started = std::time::Instant::now();
-    let mut bank = Bank::default();
-    for (i, (name, def)) in look.sounds.iter().enumerate() {
-        let clips = if def.recordings.is_empty() {
-            sound::render(def, crate::sfx::mix(i as u64 * 7919 + 17))
-                .iter()
-                .map(|samples| sources.add(AudioSource { bytes: std::sync::Arc::from(crate::sfx::wav(samples)) }))
-                .collect()
-        } else {
-            def.recordings.iter().map(|path| assets.load::<AudioSource>(path.clone())).collect()
-        };
-        bank.clips.insert(name.clone(), clips);
-        bank.gains.insert(name.clone(), def.gain);
-    }
-    info!("fight sounds: {} made in {} ms", bank.clips.len(), started.elapsed().as_millis());
-    commands.insert_resource(bank);
+    let sounds = look.sounds.iter().map(|(name, def)| (name.clone(), (def.takes.iter().map(|path| assets.load(path.clone())).collect(), def.gain, def.loose))).collect();
+    commands.insert_resource(Bank { sounds, ..default() });
 }
 
 fn play(mut commands: Commands, mut queued: ResMut<Queued>, bank: Option<ResMut<Bank>>, settings: Res<Settings>) {
@@ -450,19 +432,17 @@ fn play(mut commands: Commands, mut queued: ResMut<Queued>, bank: Option<ResMut<
         queued.0.clear();
         return;
     };
-    let master = MASTER * settings.sound_volume as f32 / 100.0;
-    for (name, gain, pitch, ducks) in queued.0.drain(..) {
-        bank.counter += 1;
-        let roll = crate::sfx::mix(bank.counter);
-        let Some(clips) = bank.clips.get(&name).filter(|c| !c.is_empty()) else { continue };
-        let clip = clips[(roll % clips.len() as u64) as usize].clone();
-        let jitter = ((roll >> 32) & 0xffff) as f32 / 65535.0;
-        let volume = Volume::Linear(bank.gains[&name] * gain * master);
-        commands.spawn((
-            AudioPlayer(clip),
-            PlaybackSettings { speed: pitch * (0.96 + 0.08 * jitter), ..PlaybackSettings::DESPAWN.with_volume(volume) },
-            Voice { category: Category::Combat, at: None, ducks },
-        ));
+    let Bank { sounds, turns } = &mut *bank;
+    for (name, gain, pitch, ducks, at) in queued.0.drain(..) {
+        let Some((takes, loud, loose)) = sounds.get(&name) else { continue };
+        let Some(clip) = turns.take(takes, |clip| clip) else { continue };
+        let volume = loud * gain * crate::sfx::master(&settings) * turns.between(0.92, 1.06);
+        let voice = Voice::new(Category::Combat, clip.clone(), volume).pitched(pitch * turns.between(1.0 - loose, 1.0 + loose)).ducking(ducks);
+        // What is struck is an arm's length off: heard from its side, at its own loudness.
+        commands.spawn(match at {
+            Some(at) => voice.from(at),
+            None => voice,
+        });
     }
 }
 
@@ -520,7 +500,8 @@ fn tell(
             continue;
         }
         if struck || cue.due <= now {
-            queued.0.push((cue.sound, cue.gain, 1.0, cue.ducks));
+            let at = creatures.body(cue.id).map(|(_, at, _)| at + Vec3::Y * 0.8);
+            queued.0.push((cue.sound, cue.gain, 1.0, cue.ducks, at));
         } else {
             pending.0.push(cue);
         }
@@ -688,10 +669,10 @@ fn react(
 ) {
     let Some(look) = look else { return };
     let now = time.elapsed_secs();
-    let mut say = |name: &str, gain: f32, pitch: f32, heard: &mut Heard| {
+    let mut say = |name: &str, gain: f32, pitch: f32, at: Option<Vec3>, heard: &mut Heard| {
         if let Some(name) = resolve(&look, name) {
             *heard.asked.entry(name.to_owned()).or_default() += 1;
-            queued.0.push((name.to_owned(), gain, pitch, false));
+            queued.0.push((name.to_owned(), gain, pitch, false, at));
         }
     };
     // The fight so far is not news on joining.
@@ -712,10 +693,11 @@ fn react(
     // A swing at the air whooshes, its class's whiff (`whiff`, or `whiff.<class>`).
     if fighting.whiffs != seen.whiffs {
         seen.whiffs = fighting.whiffs;
-        say(&format!("whiff.{class}"), 1.0, 1.0, &mut heard);
+        say(&format!("whiff.{class}"), 1.0, 1.0, None, &mut heard);
     }
     if held == seen.held && since < seen.since - 1e-3 && !cancelled {
-        say(&format!("swing.{class}"), 1.0, 1.0, &mut heard);
+        // What looses a shot is heard drawn now, and loosed as it lets go (`shot::fly`).
+        say(&format!("{}.{class}", if shooting.is_some() { "draw" } else { "swing" }), 1.0, 1.0, None, &mut heard);
         // Its shot, if it draws one, is the one a cancel takes back.
         shots.last = None;
         // A shot is drawn, if there is one to loose: it lets go to reach the creature
@@ -732,7 +714,7 @@ fn react(
     (seen.since, seen.held) = (since, held);
     let dashing = fighting.dash.is_some();
     if dashing && !seen.dashing {
-        say("dodge", 1.0, 1.0, &mut heard);
+        say("dodge", 1.0, 1.0, None, &mut heard);
         // The view leans the way the player goes.
         if let Some((dir, ..)) = fighting.dash
             && settings.screen_shake
@@ -744,7 +726,7 @@ fn react(
     }
     let guarding = fighting.guard.is_some();
     if guarding && !seen.guarding {
-        say("guard", 1.0, 1.0, &mut heard);
+        say("guard", 1.0, 1.0, None, &mut heard);
     }
     (seen.dashing, seen.guarding) = (dashing, guarding);
 
@@ -768,8 +750,10 @@ fn react(
         let pitch = (1.0 / height.max(0.2)).powf(0.15).clamp(0.82, 1.25);
         let share = def.map_or(0.2, |def| f32::from(damage) / f32::from(def.health.max(1)));
         let loud = 0.75 + 0.25 * (share * 3.0).min(1.0);
-        for (name, gain) in struck_sounds(damage, blow, killed, weapon.style, shell) {
-            say(&name, gain * loud, pitch, &mut heard);
+        let made_of = def.and_then(|def| look.struck.get(&def.name)).map_or("flesh", String::as_str);
+        let from = body.map(|(_, feet, _)| feet + Vec3::Y * height * 0.55);
+        for (name, gain) in struck_sounds(damage, blow, killed, weapon.style, made_of) {
+            say(&name, gain * loud, pitch, from, &mut heard);
         }
         // A shot that missed sails on past; one that hit strikes home. Told whatever is in
         // hand now: a missile loosed before the weapon was put away still waits for its
@@ -806,8 +790,10 @@ fn react(
     let new = (fighting.hurt_count.wrapping_sub(seen.hurt) as usize).min(fighting.hurt.len());
     seen.hurt = fighting.hurt_count;
     for &(id, damage, defended, _) in &fighting.hurt[fighting.hurt.len() - new..] {
+        let from = creatures.body(id).map(|(_, feet, _)| feet + Vec3::Y * 0.8);
         for (name, gain) in hurt_sounds(damage, defended) {
-            say(name, gain, 1.0, &mut heard);
+            // A blow past the player is heard go by; one that lands is in their own bones.
+            say(name, gain, 1.0, from.filter(|_| name == "miss"), &mut heard);
         }
         let camera = &look.camera;
         match defended {
@@ -857,7 +843,7 @@ fn react(
         let pitch = (1.0 / height.max(0.2)).powf(0.15).clamp(0.82, 1.25);
         // Heard as a blow near at hand is, fainter further off.
         let gain = (TOLD_NEAR / head.distance(player.position).max(TOLD_NEAR)).sqrt();
-        say("stagger", gain, pitch, &mut heard);
+        say("stagger", gain, pitch, Some(head), &mut heard);
         let sparks = look.stagger.sparks;
         let colour = sparks.color.map_or(coat, |c| [c.0, c.1, c.2]);
         dizzy(&mut particles, &sparks, amount, head, height, colour, light_at(head), head.to_array().iter().map(|v| v.to_bits() as u64).fold(11, |a, b| a ^ b.rotate_left(23)));
@@ -973,14 +959,45 @@ mod tests {
         FightLook::load(&[voxmar_engine::content::ContentFile { package: "core".into(), name: style::FILE.into(), source }]).unwrap()
     }
 
+    /// Every take of every fight sound is there, short, starts at once (but for what swells: air
+    /// moved, a draw, a wind-up) and ends in silence; the blows of a class swing through as
+    /// long as its wind-up, a mace lower and longer than a dagger.
+    #[test]
+    fn fight_sounds_are_sharp_and_whooshes_fill_their_wind_ups() {
+        let look = look();
+        let peak_at = |samples: &[f32]| -> f32 {
+            let window = crate::sfx::RATE as usize / 50;
+            let loudest = samples.windows(window).step_by(64).map(|w| w.iter().map(|s| s * s).sum::<f32>()).enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0;
+            (loudest * 64 + window / 2) as f32 / crate::sfx::RATE as f32
+        };
+        for (name, def) in &look.sounds {
+            assert!(def.takes.len() >= 3, "{name} has {} takes: it is heard to repeat", def.takes.len());
+            for path in &def.takes {
+                let [take, _] = crate::ambience::tests::decode(path);
+                let seconds = take.len() as f32 / crate::sfx::RATE as f32;
+                assert!(seconds < 1.5, "{path} lasts {seconds} s");
+                assert!(take.iter().rev().take(44).all(|s| s.abs() < 0.03), "{path} ends on a click");
+                let swells = ["swing", "whiff", "miss", "dodge", "draw", "tell", "guard", "bleed", "shot"].iter().any(|s| name.starts_with(s));
+                assert!(swells || peak_at(&take) < 0.09, "{path} is loudest {} s in: it lands late", peak_at(&take));
+            }
+        }
+        let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
+        for class in ["dagger", "sword", "spear", "axe", "mace", "fist"] {
+            let windup = content.combat.classes().iter().find(|c| c.name == class).unwrap().windup;
+            let sound = &look.sounds[resolve(&look, &format!("swing.{class}")).unwrap()];
+            for path in &sound.takes {
+                let peak = peak_at(&crate::ambience::tests::decode(path)[0]);
+                assert!((peak - windup).abs() < 0.05, "{path} is loudest {peak:.2} s in, the {class}'s blow lands at {windup} s");
+            }
+        }
+    }
+
     /// Every fight sound, each of its takes as the game plays it (its gain, every volume at
     /// 100%), is heard within the Combat band.
     #[test]
     fn fight_sounds_are_heard_within_the_combat_band() {
         let look = look();
-        let heard = look.sounds.iter().filter(|(_, def)| def.recordings.is_empty()).flat_map(|(name, def)| {
-            sound::render(def, 7).into_iter().enumerate().map(move |(i, take)| (format!("{name} #{i}"), crate::sfx::loudness(&take, 1) * def.gain * MASTER))
-        });
+        let heard = look.sounds.iter().flat_map(|(name, def)| def.takes.iter().map(move |take| (format!("{name} {take}"), crate::mix::tests::measure(take)[0] * def.gain * crate::sfx::MASTER)));
         crate::mix::tests::all([crate::mix::tests::within(Category::Combat, heard)]);
     }
 
@@ -1005,7 +1022,8 @@ mod tests {
         }
         let window = (0.05 * crate::sfx::RATE as f32) as usize; // the loudness window (`sfx::loudness`)
         for (name, tell) in &look.tells {
-            for take in sound::render(&look.sounds[&tell.sound], 3) {
+            for take in &look.sounds[&tell.sound].takes {
+                let [take, _] = crate::ambience::tests::decode(take);
                 let energy = |at: usize| take[at..(at + window).min(take.len())].iter().map(|s| s * s).sum::<f32>();
                 let loudest = (0..take.len().saturating_sub(window)).step_by(window / 8).max_by(|a, b| energy(*a).total_cmp(&energy(*b))).unwrap();
                 let at = (loudest + window / 2) as f32 / crate::sfx::RATE as f32;
@@ -1143,8 +1161,8 @@ mod tests {
         let styles = [Style::Stab, Style::Slash, Style::Crush, Style::Ranged, Style::Magic];
         for blow in blows {
             for style in styles {
-                for (damage, killed, shell) in [(0, false, false), (3, false, false), (3, true, true)] {
-                    for (name, gain) in struck_sounds(damage, blow, killed, style, shell) {
+                for (damage, killed, body) in [(0, false, "flesh"), (3, false, "hide"), (3, true, "shell"), (3, false, "wood"), (3, false, "spirit")] {
+                    for (name, gain) in struck_sounds(damage, blow, killed, style, body) {
                         assert!(resolve(&look, &name).is_some(), "no sound for {name}");
                         assert!(gain > 0.0);
                     }
@@ -1152,10 +1170,10 @@ mod tests {
             }
         }
         // A hit sounds its weapon's style; on the beat it ticks; a kill thumps; a miss is air.
-        assert_eq!(struck_sounds(3, Blow::Beat, false, Style::Slash, false).iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["hit.slash", "beat"]);
-        assert!(struck_sounds(3, Blow::Plain, true, Style::Crush, true).iter().any(|(n, _)| n == "kill"));
-        assert!(struck_sounds(3, Blow::Plain, false, Style::Crush, true).iter().any(|(n, _)| n == "hit.shell"));
-        assert_eq!(struck_sounds(0, Blow::Plain, false, Style::Stab, false)[0].0, "miss");
+        assert_eq!(struck_sounds(3, Blow::Beat, false, Style::Slash, "flesh").iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["hit.slash", "hit.flesh", "beat"]);
+        assert!(struck_sounds(3, Blow::Plain, true, Style::Crush, "shell").iter().any(|(n, _)| n == "kill"));
+        assert!(struck_sounds(3, Blow::Plain, false, Style::Crush, "shell").iter().any(|(n, _)| n == "hit.shell"));
+        assert_eq!(struck_sounds(0, Blow::Plain, false, Style::Stab, "flesh")[0].0, "miss");
         for defended in [Defended::Hit, Defended::Missed, Defended::Blocked, Defended::Perfect, Defended::Dodged, Defended::Evaded] {
             for damage in [0, 4] {
                 for (name, _) in hurt_sounds(damage, defended) {

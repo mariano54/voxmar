@@ -2,6 +2,8 @@
 
 use std::path::Path;
 
+use bevy::audio::Volume;
+
 use super::*;
 use crate::sfx::RATE;
 
@@ -86,7 +88,7 @@ fn silent_runs_drain_and_play_nothing() {
     assert!(app.world().resource::<CreatureSounds>().0.is_empty());
     assert_eq!(app.world().resource::<Heard>().asked[&Kind::Hurt], 1);
     assert_eq!(app.world().resource::<Heard>().played, 0);
-    assert_eq!(app.world_mut().query::<&AudioPlayer>().iter(app.world()).count(), 0);
+    assert_eq!(app.world_mut().query::<&crate::mix::Voice>().iter(app.world()).count(), 0);
 }
 
 /// A munch heard by chance when a ewe grazes unbidden is always heard when she eats from
@@ -153,7 +155,7 @@ fn creature_sound_preview() {
                 // Played at the species' pitch: resampled.
                 let step = voice.pitch;
                 let played: Vec<f32> = (0..(samples.len() as f32 / step) as usize)
-                    .map(|i| samples.get((i as f32 * step) as usize).copied().unwrap_or(0.0) * event.gain * MASTER)
+                    .map(|i| samples.get((i as f32 * step) as usize).copied().unwrap_or(0.0) * event.gain * sfx::MASTER)
                     .collect();
                 out.extend(played);
                 out.extend(gap(0.25));
@@ -190,7 +192,7 @@ fn creature_voices_are_heard_within_their_band() {
         .map(|(clip, gain)| {
             let path = bank.clips[clip].path.as_str();
             let level = *measured.entry(path).or_insert_with(|| crate::mix::tests::measure(path)[0]);
-            (format!("{path} at {}", gain as f32 / 1000.0), level * gain as f32 / 1000.0)
+            (format!("{path} at {}", gain as f32 / 1000.0), level * gain as f32 / 1000.0 * sfx::MASTER)
         })
         .collect();
     crate::mix::tests::all([crate::mix::tests::within(Category::Creatures, heard)]);

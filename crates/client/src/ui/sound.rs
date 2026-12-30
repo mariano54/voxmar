@@ -16,7 +16,6 @@
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
-use bevy::audio::Volume;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -24,7 +23,7 @@ use super::widgets::Disabled;
 use crate::mix::{Category, Voice};
 use crate::settings::Settings;
 use crate::session::Launch;
-use crate::sfx::{Audible, InterfaceSound, MASTER, RATE, Recordings, Tap, wav};
+use crate::sfx::{Audible, InterfaceSound, RATE, Recordings, Tap, master, wav};
 
 pub struct UiSoundPlugin;
 
@@ -34,7 +33,7 @@ impl Plugin for UiSoundPlugin {
             .init_resource::<JinglesAsked>()
             .add_systems(Startup, (synthesize, jingle_clips))
             .add_systems(Update, ask_jingles)
-            .add_systems(Update, ((click_buttons, hover_buttons, hear_screens, hear_refusals, hear_news), play.in_set(Audible)).chain())
+            .add_systems(Update, ((click_buttons, hover_buttons, hear_screens, hear_refusals, hear_news, hear_progress), play.in_set(Audible)).chain())
             .add_systems(Update, play_jingles.in_set(Audible));
     }
 }
@@ -57,8 +56,14 @@ pub enum UiSound {
     Open,
     /// A screen closed, with none opening.
     Close,
+    /// One screen turned to straight from another (by the menu bar or its key).
+    Tab,
     /// A quest picked in the book.
     QuestPick,
+    /// An aim of a quest met, with others still to go.
+    QuestStep,
+    /// Something new written in the journal.
+    Discover,
     /// Something the player tried was refused, and the HUD says why.
     Refuse,
     /// A quest finished.
@@ -77,14 +82,17 @@ pub enum UiSound {
 }
 
 impl UiSound {
-    pub const ALL: [UiSound; 14] = [
+    pub const ALL: [UiSound; 17] = [
         UiSound::Click,
         UiSound::Hover,
         UiSound::Item,
         UiSound::Split,
         UiSound::Open,
         UiSound::Close,
+        UiSound::Tab,
         UiSound::QuestPick,
+        UiSound::QuestStep,
+        UiSound::Discover,
         UiSound::Refuse,
         UiSound::QuestDone,
         UiSound::QuestClaim,
@@ -103,7 +111,10 @@ impl UiSound {
             UiSound::Split => "split",
             UiSound::Open => "open",
             UiSound::Close => "close",
+            UiSound::Tab => "tab",
             UiSound::QuestPick => "quest_pick",
+            UiSound::QuestStep => "quest_step",
+            UiSound::Discover => "discover",
             UiSound::Refuse => "refuse",
             UiSound::QuestDone => "quest_done",
             UiSound::QuestClaim => "quest_claim",
@@ -412,14 +423,13 @@ fn ask_jingles(mut sounds: MessageReader<UiSound>, jingles: Option<Res<Jingles>>
 /// where it lists several.
 fn play_jingles(mut commands: Commands, mut sounds: MessageReader<UiSound>, jingles: Option<Res<Jingles>>, settings: Res<Settings>, mut turn: Local<usize>) {
     let Some(jingles) = jingles else { return };
-    let volume = MASTER * settings.sound_volume as f32 / 100.0;
+    let volume = master(&settings);
     let mut played = Vec::new();
     for &sound in sounds.read() {
         let Some((list, gain)) = jingles.of(sound).filter(|_| volume > 0.0 && !played.contains(&sound)) else { continue };
         played.push(sound);
         *turn += 1;
-        let playback = PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain * volume));
-        commands.spawn((AudioPlayer(list[*turn % list.len()].clone()), playback, Voice::of(Category::Jingles)));
+        commands.spawn(Voice::new(Category::Jingles, list[*turn % list.len()].clone(), gain * volume));
     }
 }
 
@@ -436,15 +446,27 @@ fn click_buttons(
 }
 
 #[allow(clippy::type_complexity)]
-fn hover_buttons(buttons: Query<&Interaction, (Changed<Interaction>, With<Button>, Without<Disabled>)>, mut sounds: MessageWriter<UiSound>) {
-    if buttons.iter().any(|interaction| *interaction == Interaction::Hovered) {
-        sounds.write(UiSound::Hover);
+fn hover_buttons(
+    buttons: Query<(Entity, &Interaction), (Changed<Interaction>, With<Button>, Without<Disabled>, Without<Silent>)>,
+    mut last: Local<Option<Entity>>,
+    mut sounds: MessageWriter<UiSound>,
+) {
+    // Coming onto a button from another or from none, not let go of the one just pressed.
+    for (button, interaction) in &buttons {
+        match interaction {
+            Interaction::Hovered if *last != Some(button) => {
+                *last = Some(button);
+                sounds.write(UiSound::Hover);
+            }
+            Interaction::None if *last == Some(button) => *last = None,
+            _ => {}
+        }
     }
 }
 
-fn play(mut commands: Commands, mut sounds: MessageReader<UiSound>, clips: Option<Res<Clips>>, interface: Option<Res<Interface>>, settings: Res<Settings>, mut turn: Local<usize>) {
+fn play(mut commands: Commands, mut sounds: MessageReader<UiSound>, clips: Option<Res<Clips>>, interface: Option<Res<Interface>>, settings: Res<Settings>, mut turns: Local<crate::sfx::Turns>) {
     let (Some(clips), Some(interface)) = (clips, interface) else { return };
-    let volume = MASTER * settings.sound_volume as f32 / 100.0;
+    let volume = master(&settings);
     let set = clips.0.iter().find(|(set, _)| *set == settings.ui_sounds).map(|(_, clips)| clips);
     let mut played = Vec::new();
     for &sound in sounds.read() {
@@ -454,14 +476,13 @@ fn play(mut commands: Commands, mut sounds: MessageReader<UiSound>, clips: Optio
         played.push(sound);
         let (clip, gain, speed) = match interface.of(sound) {
             Heard::Tap(clip, gain, speed) => (set[*clip].clone(), *gain, *speed),
-            Heard::Clips(list, gain, speed) if !list.is_empty() => {
-                *turn += 1;
-                (list[*turn % list.len()].clone(), *gain, *speed)
+            Heard::Clips(list, gain, speed) => {
+                let Some(clip) = turns.take(list, |clip| clip) else { continue };
+                (clip.clone(), *gain, *speed * turns.between(0.97, 1.03))
             }
-            _ => continue,
+            Heard::Not => continue,
         };
-        let playback = PlaybackSettings { speed, ..PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain * volume)) };
-        commands.spawn((AudioPlayer(clip), playback, Voice::of(Category::Ui)));
+        commands.spawn(Voice::new(Category::Ui, clip, gain * volume).pitched(speed));
     }
 }
 
@@ -494,16 +515,46 @@ fn hear_news(toasts: Option<ResMut<crate::hud::skills::SkillToasts>>, mut sounds
     }
 }
 
+/// An aim of a quest met, or something new in the journal, is heard as it is told: not what
+/// was so on joining, and not a quest finished, which has its tune.
+#[derive(Default)]
+struct Told {
+    aims: Option<(usize, usize)>,
+    entries: Option<usize>,
+}
+
+fn hear_progress(player: Option<Res<crate::player::LocalPlayer>>, mut told: Local<Told>, mut sounds: MessageWriter<UiSound>) {
+    let Some(player) = player else { return };
+    if !player.joined || player.states == 0 {
+        *told = Told::default();
+        return;
+    }
+    if !player.is_changed() {
+        return;
+    }
+    let met = |quest: &voxmar_engine::quest::QuestState| quest.tasks.iter().filter(|goals| !goals.is_empty() && goals.iter().all(|(have, need)| have >= need)).count();
+    let aims = (player.quests.iter().map(met).sum(), player.quests.iter().filter(|quest| quest.done).count());
+    if told.aims.replace(aims).is_some_and(|(met, done)| aims.0 > met && aims.1 == done) {
+        sounds.write(UiSound::QuestStep);
+    }
+    let entries = player.journal.entries().count();
+    if told.entries.replace(entries).is_some_and(|before| entries > before) {
+        sounds.write(UiSound::Discover);
+    }
+}
+
 /// A screen opening sounds `Open`; one closing with none opening, `Close` (the recipes
-/// closing back onto the inventory, the last screen shut). Switching from one screen to
-/// another in a frame is an opening.
+/// closing back onto the inventory, the last screen shut). Turning straight from one to
+/// another is a `Tab`.
 fn hear_screens(ui: Option<Res<crate::player::UiState>>, mut was: Local<[bool; 6]>, mut sounds: MessageWriter<UiSound>) {
     let Some(ui) = ui else { return };
     let now = [ui.inventory_open, ui.quests_open, ui.character_open, ui.journal_open, ui.recipes_open, ui.menu_open];
-    if now.iter().zip(was.iter()).any(|(now, was)| *now && !was) {
-        sounds.write(UiSound::Open);
-    } else if now.iter().zip(was.iter()).any(|(now, was)| !now && *was) {
-        sounds.write(UiSound::Close);
+    let (opened, closed) = (now.iter().zip(was.iter()).any(|(now, was)| *now && !was), now.iter().zip(was.iter()).any(|(now, was)| !now && *was));
+    match (opened, closed) {
+        (true, true) => drop(sounds.write(UiSound::Tab)),
+        (true, false) => drop(sounds.write(UiSound::Open)),
+        (false, true) => drop(sounds.write(UiSound::Close)),
+        (false, false) => {}
     }
     *was = now;
 }
@@ -517,7 +568,7 @@ mod tests {
     #[test]
     fn interface_sounds_and_jingles_are_heard_within_their_bands() {
         use crate::mix::tests::{all, measure, within};
-        use crate::sfx::loudness;
+        use crate::sfx::{MASTER, loudness};
         let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
         let recorded = Recordings::load(&content.files).unwrap();
         let mut taps = Vec::new();
@@ -530,13 +581,13 @@ mod tests {
             for sound in UiSound::ALL {
                 let def = &recorded.interface[sound.name()];
                 if let Some(tap) = def.tap {
-                    taps.push((format!("{set:?} {sound:?}"), levels[if tap == Tap::Click { 0 } else { 1 }] * def.volume));
+                    taps.push((format!("{set:?} {sound:?}"), levels[if tap == Tap::Click { 0 } else { 1 }] * def.volume * MASTER));
                 }
             }
         }
         for sound in UiSound::ALL {
             let def = &recorded.interface[sound.name()];
-            taps.extend(def.sounds.iter().map(|path| (path.clone(), measure(path)[0] * def.volume)));
+            taps.extend(def.sounds.iter().map(|path| (path.clone(), measure(path)[0] * def.volume * MASTER)));
         }
         assert!(taps.iter().any(|(name, _)| name.contains("refuse")), "the refusal's clips are measured");
         let events = [
@@ -546,12 +597,12 @@ mod tests {
             (UiSound::Milestone, &recorded.level_milestone),
             (UiSound::CapstoneDone, &recorded.capstone_done),
         ];
-        let jingles = events.into_iter().flat_map(|(sound, paths)| paths.iter().map(move |path| (path.clone(), measure(path)[0] * jingle_gain(sound))));
+        let jingles = events.into_iter().flat_map(|(sound, paths)| paths.iter().map(move |path| (path.clone(), measure(path)[0] * jingle_gain(sound) * MASTER)));
         all([within(Category::Ui, taps), within(Category::Jingles, jingles)]);
     }
 
-    /// Opening a screen sounds once, switching straight to another opens again, and only
-    /// the last one closing closes.
+    /// Opening a screen sounds once, turning straight to another turns a leaf, and only the
+    /// last one closing closes.
     #[test]
     fn screens_open_and_close_aloud() {
         let mut app = App::new();
@@ -564,7 +615,7 @@ mod tests {
         assert_eq!(step(&mut app, |_| {}), []);
         assert_eq!(step(&mut app, |ui| ui.inventory_open = true), [UiSound::Open]);
         assert_eq!(step(&mut app, |_| {}), []);
-        assert_eq!(step(&mut app, |ui| (ui.inventory_open, ui.quests_open) = (false, true)), [UiSound::Open]);
+        assert_eq!(step(&mut app, |ui| (ui.inventory_open, ui.quests_open) = (false, true)), [UiSound::Tab]);
         assert_eq!(step(&mut app, |ui| ui.quests_open = false), [UiSound::Close]);
         assert_eq!(step(&mut app, |_| {}), []);
         // The recipes over the inventory open, and close back onto it; so does the menu.
@@ -643,7 +694,8 @@ mod tests {
         assert_eq!(interface.of(UiSound::Click), &Heard::Tap(0, 0.4, 1.0));
         assert!(matches!(interface.of(UiSound::Split), Heard::Tap(1, _, pitch) if *pitch > 1.0));
         assert!(matches!(interface.of(UiSound::Refuse), Heard::Clips(list, ..) if list.len() == 2));
-        assert_eq!([interface.of(UiSound::Hover), interface.of(UiSound::QuestDone)], [&Heard::Not, &Heard::Not]);
+        assert_eq!(interface.of(UiSound::QuestDone), &Heard::Not);
+        assert!(matches!(interface.of(UiSound::Hover), Heard::Clips(_, volume, _) if *volume < 0.3), "the hover is the quietest of them");
         assert!(loaded.iter().any(|p| p == "content/base/sounds/page_1.ogg"), "{loaded:?}");
     }
 

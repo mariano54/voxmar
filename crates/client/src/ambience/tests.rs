@@ -3,22 +3,19 @@
 use bevy::math::{IVec2, IVec3, Vec3};
 use voxmar_engine::content::ContentFile;
 
-use super::defs::{Ambience, BedSound, Environment, FILE, Fixed};
-use super::mixer::{Cue, Mixer, muffle, place};
-use super::synth::{self, OVERLAP};
+use super::defs::{Ambience, Environment, FILE, Fixed};
+use super::mixer::{Cue, Mixer, OVERLAP, SEGMENT};
 use crate::sfx::{self, RATE, mix};
 
-/// A bed's segment as `[left, right]`: synthesized, or decoded from its recording.
-pub(crate) fn segment(sound: &BedSound, variant: usize) -> [Vec<f32>; 2] {
-    match sound {
-        BedSound::Synth(synth) => synth::bed(*synth, variant),
-        BedSound::Recorded(paths) => decode(&paths[variant]),
-    }
-}
-
-/// A recording under `assets/` as `[left, right]` at the game's sample rate.
+/// A recording under `assets/` as `[left, right]`, which must be at the game's sample rate.
 pub(crate) fn decode(path: &str) -> [Vec<f32>; 2] {
-    super::decode(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets").join(path)).unwrap()
+    use bevy::audio::{Decodable, Source};
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets").join(path);
+    let decoder = bevy::audio::AudioSource { bytes: std::fs::read(&file).unwrap_or_else(|e| panic!("{path}: {e}")).into() }.decoder();
+    assert_eq!(decoder.sample_rate().get(), RATE, "{path}");
+    let channels = decoder.channels().get() as usize;
+    let samples: Vec<f32> = decoder.collect();
+    [0, 1].map(|ear: usize| samples.iter().skip(ear.min(channels - 1)).step_by(channels).copied().collect())
 }
 
 fn base() -> Ambience {
@@ -131,7 +128,7 @@ fn run(ambience: &Ambience, scene: &Scene, seconds: f32) -> (Vec<(f32, Cue)>, Ve
     let mut cues = Vec::new();
     let steps = (seconds * 100.0) as usize;
     for step in 0..steps {
-        mixer.update(ambience, &scene.env, &scene.samples, &scene.sky, &scene.buildings, Vec3::ZERO, 0.01, |_, _| 2.0, (synth::BED_VARIANTS, synth::ONE_SHOT_VARIANTS), &mut cues);
+        mixer.update(ambience, &scene.env, &scene.samples, &scene.sky, &scene.buildings, Vec3::ZERO, 0.01, &mut cues);
         timeline.extend(cues.drain(..).map(|c| (step as f32 * 0.01, c)));
     }
     let levels = (0..ambience.beds.len()).map(|b| mixer.level(b)).collect();
@@ -271,20 +268,6 @@ fn outdoor_beds_are_heard_muffled_from_indoors() {
     env.set(Fixed::Shelter, 1.0);
     assert!(mixer.muffling(&env, &bed("breeze").duck) > 0.8);
     assert_eq!(mixer.muffling(&env, &bed("fire").duck), 0.0);
-    // A recorded bed and a synthesized one, muffled: as long, a quarter of the samples, and
-    // far darker than the same kept at that rate unfiltered.
-    let brightness = |c: &[f32]| {
-        let rms = |x: &mut dyn Iterator<Item = f32>| (x.map(|v| v * v).sum::<f32>() / c.len() as f32).sqrt();
-        rms(&mut c.windows(2).map(|w| w[1] - w[0])) / rms(&mut c.iter().copied()).max(1e-9)
-    };
-    for sound in [&bed("rain").sound, &bed("breeze").sound] {
-        let dry = segment(sound, 0);
-        let kept: Vec<f32> = dry[0].iter().step_by(super::mixer::MUFFLED_STEP).copied().collect();
-        let [left, right] = super::mixer::muffled(dry.clone(), ambience.shelter.muffle);
-        assert_eq!((left.len(), right.len()), (kept.len(), kept.len()));
-        assert!(brightness(&left) < 0.5 * brightness(&kept), "{sound:?}: {} against {}", brightness(&left), brightness(&kept));
-        assert!(left.iter().any(|s| s.abs() > 1e-3), "{sound:?} muffled to nothing");
-    }
 }
 
 /// Recorded beds are what the mixer expects: segments of `SEGMENT` seconds that fade in
@@ -292,23 +275,19 @@ fn outdoor_beds_are_heard_muffled_from_indoors() {
 #[test]
 fn recorded_beds_fit_the_mixer() {
     let ambience = base();
-    let mut recorded = 0;
     for bed in &ambience.beds {
-        let BedSound::Recorded(paths) = &bed.sound else { continue };
-        for path in paths {
+        for path in &bed.segments {
             let [left, right] = decode(path);
             let seconds = left.len() as f32 / RATE as f32;
-            assert!((seconds - synth::SEGMENT).abs() < 0.1, "{path}: {seconds} s");
+            assert!((seconds - SEGMENT).abs() < 0.1, "{path}: {seconds} s");
             let loudest = |s: &[f32]| s.iter().fold(0f32, |m, x| m.max(x.abs()));
             let edge = RATE as usize / 200;
             for channel in [&left, &right] {
                 assert!(loudest(&channel[..edge]) < 0.03 && loudest(&channel[channel.len() - edge..]) < 0.03, "{path} starts or ends abruptly");
                 assert!(loudest(channel) > 0.05 && loudest(channel) < 1.0, "{path}");
             }
-            recorded += 1;
         }
     }
-    assert!(recorded >= 18);
 }
 
 /// `cargo test --release -p voxmar_client ambience_preview -- --ignored` writes about
@@ -349,115 +328,65 @@ fn indoor_preview() {
     println!("wrote {}", path.display());
 }
 
-/// About twenty seconds of each scene, one after another, mixed as the game mixes them,
-/// with `extra` clips laid over: (scene, seconds into it, gain, clip).
+/// About twenty seconds of each scene, one after another, played on the game's desk, with
+/// `extra` clips laid over: (scene, seconds into it, gain, clip).
 fn render(ambience: &Ambience, scenes: Vec<Scene>, extra: &[(usize, f32, f32, &[Vec<f32>; 2])]) -> [Vec<f32>; 2] {
-    let beds: Vec<Vec<[Vec<f32>; 2]>> =
-        ambience.beds.iter().map(|b| (0..synth::BED_VARIANTS).map(|v| segment(&b.sound, v)).collect()).collect();
-    // Outdoor beds' muffled twins, held back up to the full rate, as the game plays them.
-    let step = super::mixer::MUFFLED_STEP;
-    let muffled: Vec<Vec<[Vec<f32>; 2]>> = ambience
-        .beds
-        .iter()
-        .zip(&beds)
-        .map(|(bed, segments)| {
-            let up = |c: Vec<f32>| c.into_iter().flat_map(|s| std::iter::repeat_n(s, step)).collect::<Vec<f32>>();
-            if !bed.outdoor() {
-                return Vec::new();
-            }
-            segments.iter().map(|segment| super::mixer::muffled(segment.clone(), ambience.shelter.muffle).map(up)).collect()
-        })
-        .collect();
-    type Variants = Vec<(Vec<f32>, [Vec<f32>; 2])>;
-    let sounds: Vec<Variants> =
-        ambience.sounds.iter().map(|s| (0..synth::ONE_SHOT_VARIANTS).map(|v| synth::one_shot(s.synth, v)).collect()).collect();
-    let block = RATE as usize / 100;
+    use crate::mix::desk::{Desk, Level, Order, Tape};
+    let tape = |clip: &[Vec<f32>; 2]| {
+        let samples: Vec<f32> = clip[0].iter().zip(&clip[1]).flat_map(|(l, r)| [*l, *r]).collect();
+        Tape { samples: Box::new(samples.into_iter()), channels: 2, rate: RATE }
+    };
+    let master = sfx::MASTER * super::AMBIENCE_GAIN;
     let (mut left, mut right) = (Vec::new(), Vec::new());
     for (index, scene) in scenes.into_iter().enumerate() {
         println!("{} starts at {:.0} s", scene.name, left.len() as f32 / RATE as f32);
-        let seconds = 20.0;
-        let total = (seconds * RATE as f32) as usize;
-        let start = left.len();
-        left.resize(start + total + RATE as usize * 4, 0.0);
-        right.resize(start + total + RATE as usize * 4, 0.0);
+        let (orders, taken) = crossbeam_channel::unbounded();
+        let mut desk = Desk::new(taken, crossbeam_channel::unbounded().0);
         let mut mixer = Mixer::new(ambience, 9);
-        // Skip the warm-up and the beds' fade-in, as if the player had been there a while.
         let mut cues = Vec::new();
-        for _ in 0..1000 {
-            mixer.update(ambience, &scene.env, &scene.samples, &scene.sky, &scene.buildings, Vec3::ZERO, 0.01, |_, _| 2.0, (synth::BED_VARIANTS, synth::ONE_SHOT_VARIANTS), &mut cues);
-        }
-        cues.clear();
-        let mut playing: Vec<(usize, usize, usize)> = (0..ambience.beds.len())
-            .filter(|&b| mixer.level(b) > 0.0)
-            .map(|b| (b, 0, block * (OVERLAP * 100.0) as usize))
-            .collect();
-        for step in 0..total / block {
-            let at = start + step * block;
-            mixer.update(ambience, &scene.env, &scene.samples, &scene.sky, &scene.buildings, Vec3::ZERO, 0.01, |s, v| sounds[s][v].0.len() as f32 / RATE as f32, (synth::BED_VARIANTS, synth::ONE_SHOT_VARIANTS), &mut cues);
+        let dulled = |muffled: f32| if muffled > 0.0 { 16_000.0 * (ambience.shelter.muffle / 16_000.0f32).powf(muffled) } else { f32::INFINITY };
+        let mut beds: Vec<(u64, usize)> = Vec::new();
+        let mut id = 0;
+        // The warm-up and the beds' fade-in are not kept, as if the player had been there a while.
+        let (warm, seconds) = (10.0, 20.0);
+        let mut made = Vec::new();
+        for step in 0..((warm + seconds) * 100.0) as usize {
+            mixer.update(ambience, &scene.env, &scene.samples, &scene.sky, &scene.buildings, Vec3::ZERO, 0.01, &mut cues);
+            let level = |bed: usize| Level { gain: mixer.level(bed) * master, cutoff: dulled(mixer.muffling(&scene.env, &ambience.beds[bed].duck)), ..Level::default() };
             for cue in cues.drain(..) {
+                id += 1;
                 match cue {
-                    Cue::Segment { bed, variant } => playing.push((bed, variant, 0)),
-                    Cue::Stop { bed } => playing.retain(|p| p.0 != bed),
-                    Cue::Sound { sound, variant, at: position, volume, muffle: muffled, .. } => {
-                        let (dry, wet) = &sounds[sound][variant];
-                        let reverb = scene.env.get(Fixed::Reverb);
-                        let mut placed = place(dry, wet, position, Vec3::ZERO, Vec3::X, Vec3::NEG_Z, reverb);
-                        muffle(&mut placed, muffled, ambience.shelter.muffle);
-                        let [l, r] = placed;
-                        for (i, (l, r)) in l.iter().zip(&r).enumerate() {
-                            if let (Some(a), Some(b)) = (left.get_mut(at + i), right.get_mut(at + i)) {
-                                *a += l * volume * sfx::MASTER * super::AMBIENCE_GAIN;
-                                *b += r * volume * sfx::MASTER * super::AMBIENCE_GAIN;
-                            }
-                        }
+                    Cue::Segment { bed, variant } => {
+                        beds.push((id, bed));
+                        orders.send(Order::Start { id, tape: tape(&decode(&ambience.beds[bed].segments[variant])), bus: 1, key: false, level: level(bed) }).unwrap();
+                    }
+                    Cue::Stop { bed } => beds.iter().filter(|b| b.1 == bed).for_each(|b| orders.send(Order::Stop { id: b.0, over: 0.06 }).unwrap()),
+                    Cue::Sound { sound, variant, at, volume, speed, muffle } => {
+                        let pan = at.map_or(0.0, |at| at.normalize_or_zero().x * 0.9);
+                        let level = Level { gain: volume * master, pan, speed, cutoff: dulled(muffle), ..Level::default() };
+                        orders.send(Order::Start { id, tape: tape(&decode(&ambience.sounds[sound].takes[variant])), bus: 1, key: false, level }).unwrap();
                     }
                 }
             }
-            for (bed, variant, offset) in &mut playing {
-                let [l, r] = &beds[*bed][*variant];
-                let level = mixer.level(*bed) * sfx::MASTER * super::AMBIENCE_GAIN;
-                let wet = if muffled[*bed].is_empty() { 0.0 } else { mixer.muffling(&scene.env, &ambience.beds[*bed].duck) };
-                for i in 0..block {
-                    if let Some(s) = l.get(*offset + i) {
-                        left[at + i] += s * level * (1.0 - wet);
-                        right[at + i] += r[*offset + i] * level * (1.0 - wet);
-                    }
-                    if let Some([ml, mr]) = muffled[*bed].get(*variant)
-                        && let (Some(a), Some(b)) = (ml.get(*offset + i), mr.get(*offset + i))
-                    {
-                        left[at + i] += a * level * wet;
-                        right[at + i] += b * level * wet;
-                    }
-                }
-                *offset += block;
+            beds.iter().for_each(|&(id, bed)| orders.send(Order::Set { id, level: level(bed) }).unwrap());
+            for &(_, _, gain, clip) in extra.iter().filter(|e| e.0 == index && ((warm + e.1) * 100.0) as usize == step) {
+                orders.send(Order::Start { id: u64::MAX, tape: tape(clip), bus: 7, key: false, level: Level { gain, ..Level::default() } }).unwrap();
             }
-            playing.retain(|&(bed, variant, offset)| offset < beds[bed][variant][0].len());
+            made.extend(desk.by_ref().take(RATE as usize / 100 * 2));
         }
-        for &(_, at, gain, clip) in extra.iter().filter(|e| e.0 == index) {
-            let from = start + (at * RATE as f32) as usize;
-            for (i, (l, r)) in clip[0].iter().zip(&clip[1]).enumerate() {
-                if let (Some(a), Some(b)) = (left.get_mut(from + i), right.get_mut(from + i)) {
-                    *a += l * gain;
-                    *b += r * gain;
-                }
-            }
+        let kept = &made[(warm * RATE as f32) as usize * 2..];
+        let peak = kept.iter().fold(0.0f32, |p, s| p.max(s.abs()));
+        println!("  peak {peak:.2}, rms {:.3}", sfx::mean_loudness(kept));
+        assert!(peak < crate::mix::desk::CEILING, "{} reaches the limiter", scene.name);
+        // A fade and a short gap between scenes.
+        let last = kept.len() / 2;
+        for (i, frame) in kept.chunks(2).enumerate() {
+            let fade = ((last - i) as f32 / RATE as f32).min(1.0);
+            left.push(frame[0] * fade);
+            right.push(frame[1] * fade);
         }
-        // A short gap between scenes, and fade out whatever rings on.
-        let end = start + total;
-        for i in 0..RATE as usize {
-            let fade = 1.0 - i as f32 / RATE as f32;
-            left[end + i] *= fade;
-            right[end + i] *= fade;
-        }
-        left.truncate(end + RATE as usize * 2);
-        right.truncate(end + RATE as usize * 2);
-        for s in left[end + RATE as usize..].iter_mut().chain(right[end + RATE as usize..].iter_mut()) {
-            *s = 0.0;
-        }
-        let peak = left[start..end].iter().chain(&right[start..end]).fold(0.0f32, |p, s| p.max(s.abs()));
-        let rms = (left[start..end].iter().map(|s| s * s).sum::<f32>() / total as f32).sqrt();
-        println!("  peak {peak:.2}, rms {rms:.3}");
-        assert!(peak < 1.0, "{} clips", scene.name);
+        left.extend(std::iter::repeat_n(0.0, RATE as usize));
+        right.extend(std::iter::repeat_n(0.0, RATE as usize));
     }
     [left, right]
 }
@@ -541,7 +470,7 @@ fn leaving_a_world_forgets_the_surroundings() {
     use bevy::ecs::system::RunSystemOnce;
     use bevy::prelude::World;
     let mut world = World::new();
-    world.insert_resource(super::Surroundings { flowers: 0.6, depth: 40.0, sky: 0.0, biome: Vec::new(), thunder: 0.5, settlement: Some((3, 0.0)), started: 9, surveyed: 9 });
+    world.insert_resource(super::Surroundings { flowers: 0.6, depth: 40.0, sky: 0.0, biome: Vec::new(), thunder: 0.5, settlement: Some((3, 0.0)), started: 9, surveyed: 9, ..Default::default() });
     world.run_system_once(super::leave).unwrap();
     let left = world.resource::<super::Surroundings>();
     let fresh = super::Surroundings::default();
@@ -560,12 +489,12 @@ fn the_ambience_is_heard_within_its_band() {
     let ambience = base();
     let mut heard = Vec::new();
     for bed in &ambience.beds {
-        for variant in 0..synth::BED_VARIANTS {
-            let [left, right] = segment(&bed.sound, variant);
+        for path in &bed.segments {
+            let [left, right] = decode(path);
             // The middle of the segment, past its fades.
             let fade = (OVERLAP * RATE as f32) as usize;
             let stereo: Vec<f32> = left[fade..left.len() - fade].iter().zip(&right[fade..right.len() - fade]).flat_map(|(l, r)| [*l, *r]).collect();
-            heard.push((format!("bed {} {variant}", bed.name), sfx::mean_loudness(&stereo) * bed.volume * super::AMBIENCE_GAIN));
+            heard.push((path.clone(), sfx::mean_loudness(&stereo) * bed.volume * super::AMBIENCE_GAIN * sfx::MASTER));
         }
     }
     for sound in &ambience.sounds {
@@ -574,10 +503,9 @@ fn the_ambience_is_heard_within_its_band() {
             // A building may be close by.
             Placement::Block(_) | Placement::OpenBlock(_) | Placement::Listener | Placement::Building(_) => 0.0,
         };
-        for variant in 0..synth::ONE_SHOT_VARIANTS {
-            let (dry, _) = synth::one_shot(sound.synth, variant);
+        for path in &sound.takes {
             let near = sound.reach / (sound.reach + distance);
-            heard.push((format!("{} {variant}", sound.name), sfx::loudness(&dry, 1) * sound.volume * near * super::AMBIENCE_GAIN));
+            heard.push((format!("{} {path}", sound.name), crate::mix::tests::measure(path)[0] * sound.volume * near * super::AMBIENCE_GAIN * sfx::MASTER));
         }
     }
     all([within(Category::Ambience, heard)]);
@@ -1367,17 +1295,6 @@ fn a_survey_of_the_world_left_is_not_heard_in_the_next() {
     assert!(!surveys.out);
 }
 
-/// The beds wait for every recorded clip to load (or fail) before any plays, so a muffled
-/// twin, made at once from the same recording, never starts ahead of its dry clip.
-#[test]
-fn recorded_beds_and_their_muffled_twins_start_together() {
-    // Bed 0 synthesized (there at once), bed 1 recorded in two clips.
-    let beds = vec![vec![0], vec![1, 2]];
-    assert!(!super::beds_ready(&beds, |&clip| clip != 2), "a recording still loading");
-    assert!(super::beds_ready(&beds, |_| true));
-    assert!(super::beds_ready(&Vec::<Vec<u8>>::new(), |_| false), "no beds, nothing to wait on");
-}
-
 /// Leaving a game drops the surveys still out (the `leave` system, not only `Surveys`): an
 /// answer of the world left that comes back after is not taken in the next, and the next
 /// game's first survey goes out without waiting on it.
@@ -1415,51 +1332,9 @@ fn left_world() -> bevy::prelude::World {
     let ambience = Ambience::load(&content.files).unwrap();
     let kinds = std::sync::Arc::new(super::kinds(&ambience, &content.blocks, &content.multiblocks, &voxmar_server::wall_shelters(&content), voxmar_server::roof_scan(&content)));
     let mut world = bevy::prelude::World::new();
-    world.insert_resource(super::Ambient::new(ambience, Vec::new(), kinds, content, crossbeam_channel::unbounded().1));
+    world.insert_resource(super::Ambient::new(ambience, Vec::new(), kinds, content, super::Clips { beds: Vec::new(), sounds: Vec::new() }));
     world.insert_resource(super::Surroundings { started: 7, surveyed: 7, ..Default::default() });
     world
-}
-
-/// A one-shot still being placed on a worker when the player leaves is never played in the
-/// next world, nor one already back.
-#[test]
-fn leaving_drops_the_one_shots_still_placing() {
-    use bevy::ecs::system::RunSystemOnce;
-    let mut world = left_world();
-    let late = world.resource::<super::Ambient>().placed.0.clone();
-    let placed = || super::Placed { wav: std::sync::Arc::from(Vec::new()), playback: Default::default(), at: None };
-    world.resource::<super::Ambient>().placed.0.send(placed()).unwrap();
-    world.run_system_once(super::leave).unwrap();
-    // The worker finishes after the leave.
-    let _ = late.send(placed());
-    assert!(world.resource::<super::Ambient>().placed.1.try_recv().is_err(), "a one-shot of the world left plays in the next");
-}
-
-/// The clips go to the mixer only once the recordings have loaded (`receive_clips`): with
-/// one still loading the beds wait, muffled twins and all.
-#[test]
-fn the_beds_wait_for_their_recordings() {
-    use bevy::asset::{AssetApp, AssetPlugin, Assets, Handle, uuid::Uuid};
-    use bevy::audio::AudioSource;
-    use bevy::ecs::system::RunSystemOnce;
-    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    let content = voxmar_server::load_content(&assets).unwrap();
-    let ambience = Ambience::load(&content.files).unwrap();
-    let kinds = std::sync::Arc::new(super::kinds(&ambience, &content.blocks, &content.multiblocks, &voxmar_server::wall_shelters(&content), voxmar_server::roof_scan(&content)));
-    let mut ambient = super::Ambient::new(ambience, Vec::new(), kinds, content, crossbeam_channel::unbounded().1);
-    let mut app = bevy::app::App::new();
-    app.add_plugins((bevy::app::TaskPoolPlugin::default(), AssetPlugin::default())).init_asset::<AudioSource>();
-    let clip = || AudioSource { bytes: std::sync::Arc::from(Vec::new()) };
-    let made = app.world_mut().resource_mut::<Assets<AudioSource>>().add(clip());
-    let recorded = Handle::<AudioSource>::Uuid(Uuid::from_u128(2), Default::default());
-    ambient.loading = Some(super::Clips { beds: vec![vec![made.clone()], vec![recorded.clone()]], muffled: vec![vec![], vec![made]], sounds: Vec::new() });
-    app.world_mut().insert_resource(ambient);
-    app.world_mut().run_system_once(super::receive_clips).unwrap();
-    assert!(app.world().resource::<super::Ambient>().clips.is_none(), "the beds play while a recording still loads");
-    app.world_mut().resource_mut::<Assets<AudioSource>>().insert(recorded.id(), clip()).unwrap();
-    app.world_mut().run_system_once(super::receive_clips).unwrap();
-    let ambient = app.world().resource::<super::Ambient>();
-    assert!(ambient.clips.is_some() && ambient.loading.is_none());
 }
 
 /// The home ladder names effects.ron's homes, lowest first, and a player stands as high on
@@ -1541,7 +1416,7 @@ fn a_towns_market_is_busier_than_a_villages() {
 /// --nocapture`): a town of ninety at noon, every set of its buildings twenty times over
 /// round the player, run at 60 frames a second for ten minutes. Prints the mixer's cost a
 /// frame (mean, p99, worst), the one-shots it starts a minute, and the most playing at once
-/// (each as long as its longer variant) against the mix's Ambience cap.
+/// (each as long as its longest take) against the mix's Ambience cap.
 #[test]
 #[ignore]
 fn big_town_sound_cost() {
@@ -1551,14 +1426,14 @@ fn big_town_sound_cost() {
     town.buildings = (0..ambience.buildings.len())
         .map(|s| (0..20).map(|i| { let a = (s * 20 + i) as f32 * 0.7; Vec3::new(a.cos() * (8.0 + i as f32 * 2.0), 0.0, a.sin() * (8.0 + i as f32 * 2.0)) }).collect())
         .collect();
-    let length: Vec<f32> = ambience.sounds.iter().map(|s| (0..2).map(|v| synth::one_shot(s.synth, v).0.len() as f32 / RATE as f32).fold(0.0, f32::max)).collect();
+    let length: Vec<f32> = ambience.sounds.iter().map(|s| s.takes.iter().map(|take| decode(take)[0].len() as f32 / RATE as f32).fold(0.0, f32::max)).collect();
     let mut mixer = Mixer::new(&ambience, 5);
     let (mut cues, mut costs, mut playing, mut started, mut most) = (Vec::new(), Vec::new(), Vec::<f32>::new(), 0usize, 0usize);
     let (dt, seconds) = (1.0 / 60.0, 600.0);
     for frame in 0..(seconds / dt) as usize {
         let now = frame as f32 * dt;
         let begun = std::time::Instant::now();
-        mixer.update(&ambience, &town.env, &town.samples, &town.sky, &town.buildings, Vec3::ZERO, dt, |_, _| 2.0, (synth::BED_VARIANTS, synth::ONE_SHOT_VARIANTS), &mut cues);
+        mixer.update(&ambience, &town.env, &town.samples, &town.sky, &town.buildings, Vec3::ZERO, dt, &mut cues);
         costs.push(begun.elapsed().as_secs_f64() * 1e6);
         playing.retain(|&end| end > now);
         for cue in cues.drain(..) {
@@ -1586,8 +1461,8 @@ fn an_effect_held_is_an_axis() {
     let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
     let effects = &content.effects;
     let file = |source: &str| ContentFile { package: "mod".into(), name: FILE.into(), source: source.into() };
-    let source = r#"(beds: [(name: "in", sound: Embers, volume: 0.2, when: {"effect:evening_in": (min: 1, fade: 1)}, duck: {"effect:door_shut": 0.5}),
-        (name: "out", sound: Wind, volume: 0.2, duck: {"effect:door_shut": 0.6})])"#;
+    let source = r#"(beds: [(name: "in", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 0.2, when: {"effect:evening_in": (min: 1, fade: 1)}, duck: {"effect:door_shut": 0.5}),
+        (name: "out", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 0.2, duck: {"effect:door_shut": 0.6})])"#;
     let ambience = Ambience::load(&[file(source)]).unwrap();
     assert_eq!(ambience.held, ["door_shut", "evening_in"]);
     assert_eq!(ambience.check_home(effects), Ok(()));
@@ -1604,7 +1479,7 @@ fn an_effect_held_is_an_axis() {
     assert!(ambience.beds[1].duck.contains(&(super::defs::DuckBy::Axis(shut), 0.6)));
     // The effect axes come after every other, so no group or patter moves.
     assert_eq!(shut, Fixed::ALL.len() + ambience.groups.len() + ambience.roofs.patters.len());
-    let mistyped = Ambience::load(&[file(r#"(beds: [(name: "x", sound: Wind, volume: 0.2, when: {"effect:palace": (min: 1)})])"#)]).unwrap();
+    let mistyped = Ambience::load(&[file(r#"(beds: [(name: "x", recording: ["1.ogg", "2.ogg", "3.ogg"], volume: 0.2, when: {"effect:palace": (min: 1)})])"#)]).unwrap();
     assert!(mistyped.check_home(effects).unwrap_err().contains("palace"));
 }
 

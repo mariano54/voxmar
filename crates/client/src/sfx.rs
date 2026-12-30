@@ -1,37 +1,30 @@
-//! Sound effects for block materials, thunder, swimming and splashing, and what the player
-//! does (eating, crafting, lighting a fire, opening a door: `sounds.ron`'s `actions`).
+//! Sound effects for block materials, thunder, swimming and splashing, what the player
+//! does (eating, crafting, lighting a fire, opening a door: `sounds.ron`'s `actions`) and
+//! what happens to them (`events`: a tool taken in hand, a heart beating when badly hurt,
+//! something heavy falling dead).
 //!
-//! A block declares what it is made of (`sound: Wood`); every cue for that material (a
-//! step, landing, placing, a tap while mining, breaking) comes from the player's own
-//! Minecraft install when they have one and allow it (the `minecraft_assets` setting; see
-//! `minecraft`), played with the volume and pitch Minecraft gives that use of it, so grass,
-//! flowers, dirt and stone sound exactly as they do there. Without an install, without the
-//! setting, or for a cue the install lacks, the cue is synthesized at startup from the
-//! material.
+//! Every sound is a recording a package lists in its `sounds.ron` and loads like any asset
+//! (credited in THIRD_PARTY_NOTICES.md; made into what we ship by `tools/sfx`), several
+//! takes of each.
 //!
-//! Sound philosophy, for the synthesized cues:
-//! - Sounds come from materials, not from individual blocks. A block only declares what it
-//!   is made of (`sound: Wood`), so a mod's new block sounds right without new audio.
-//! - Quiet, short and warm. The world is calm; effects confirm what the player did and never
-//!   compete with the music. Nothing is harsh or high-pitched for long.
-//! - Never identical twice. Every cue has several synthesized variants and is played with a
-//!   small random pitch change, so repetition (footsteps above all) does not grate.
-//! - One recipe per material, varied per event: a step is the material's short signature,
-//!   placing adds a soft low thump, breaking is longer and lower, mining taps are quieter.
-//! - Deterministic generation, like textures: a material always sounds the same on every
-//!   machine, and nothing is downloaded or shipped.
+//! - Sounds come from materials, not from individual blocks. A block declares what it is
+//!   made of (`sound: Wood`, the file's `families`) or carries a building material's tags
+//!   (`materials`), so a mod's new block sounds right without new audio. Each has its own
+//!   step, run, landing, placing, tap while mined and break; what it leaves out is made of
+//!   what it has (a run of its steps, quicker and louder).
+//! - Never identical twice. No take is heard twice running ([`Turns`]), and each is played
+//!   a little higher or lower, louder or softer than the last.
+//! - The player's own Minecraft install lends its block sounds when they have one and allow
+//!   it (the `minecraft_assets` setting; see `minecraft`), at the volume and pitch
+//!   Minecraft gives that use of them, levelled to ours.
 //!
-//! Thunder, swimming strokes and splashes are field recordings (CC0, credited in
-//! THIRD_PARTY_NOTICES.md), listed in each package's `sounds.ron` and loaded from the
-//! package like any asset: close strikes crack and roll, farther ones are muffled, far ones
-//! only roll, each arriving as late as sound takes to travel. Water falls back to a
-//! synthesized swash and splash (after Andy Farnell's *Designing Sound*) for a package
-//! that lists none. Rain is the ambience's (`ambience.ron`), layered by strength and cover.
+//! Thunder arrives as late as sound takes to travel: close strikes crack and roll, farther
+//! ones are muffled, far ones only roll. Rain is the ambience's (`ambience.ron`), layered by
+//! strength and cover.
 
-use std::f32::consts::{PI, TAU};
 use std::sync::Arc;
 
-use bevy::audio::{AudioPlayer, AudioSource, GlobalVolume, PlaybackSettings, SpatialScale, Volume};
+use bevy::audio::{AudioSource, GlobalVolume};
 use bevy::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Deserialize;
@@ -40,9 +33,8 @@ use voxmar_engine::block::{BlockId, BlockRegistry, RenderKind, Sound};
 use voxmar_engine::station::{Phase, Stations};
 use voxmar_engine::physics::player as dims;
 
-use self::dsp::{OnePole, Pink, Svf};
 use self::minecraft::SoundStore;
-use crate::mix::{Category, PAN_SCALE, Voice, falloff};
+use crate::mix::{Category, Voice};
 use crate::player::LocalPlayer;
 use crate::session::Launch;
 use crate::settings::Settings;
@@ -50,11 +42,11 @@ use crate::weather::Thunder;
 use crate::world::ClientWorld;
 
 pub(crate) mod dsp;
+pub mod events;
 mod minecraft;
 
-/// Sample rate of every synthesized sound, shared with `ambience`.
+/// Sample rate the game mixes at, which every clip we ship is recorded at.
 pub(crate) const RATE: u32 = 44_100;
-const VARIANTS: u64 = 4;
 /// Volume at 100% in the settings.
 pub(crate) const MASTER: f32 = 0.6;
 /// Thunder's volume from lightning right overhead.
@@ -65,10 +57,9 @@ const NEAR_LIGHTNING: f32 = 250.0;
 const FAR_LIGHTNING: f32 = 900.0;
 /// The file listing a package's recorded sounds.
 const RECORDINGS: &str = "sounds.ron";
-/// Cues placed in the world fade out over this many blocks from the listener, as
-/// Minecraft's block sounds do, along the curve every sound in the world fades by
-/// ([`falloff`]).
-const HEARD_WITHIN: f32 = 16.0;
+/// Cues placed in the world fade out over this many blocks from the listener, along the
+/// curve every sound in the world fades by ([`crate::mix::falloff`]).
+const HEARD_WITHIN: f32 = 20.0;
 /// Seconds of the loudest stretch of a clip, by which clips are levelled.
 const LOUDNESS_WINDOW: f32 = 0.05;
 
@@ -82,8 +73,43 @@ impl Plugin for SfxPlugin {
             .add_message::<Done>()
             .init_resource::<MaterialsAsked>()
             .configure_sets(Update, Audible.run_if(sound_on))
-            .add_systems(Startup, synthesize)
+            .add_systems(Startup, load_sounds)
             .add_systems(Update, ((footsteps, (play_cues.in_set(Audible), ask_materials)).chain(), thunder.in_set(Audible), play_catches.in_set(Audible), play_work_done.in_set(Audible), action_sounds(), play_wear));
+        events::build(app);
+    }
+}
+
+/// Which take of a sound is heard next: any but the one heard last, so that nothing repeats
+/// like a machine, and how far off its usual pitch and loudness.
+#[derive(Default)]
+pub(crate) struct Turns {
+    last: FxHashMap<AssetId<AudioSource>, usize>,
+    counter: u64,
+}
+
+impl Turns {
+    /// A number from 0 to 1.
+    pub(crate) fn roll(&mut self) -> f32 {
+        self.counter += 1;
+        (mix(self.counter) >> 40) as f32 / (1u64 << 24) as f32
+    }
+
+    /// Something from `low` to `high`.
+    pub(crate) fn between(&mut self, low: f32, high: f32) -> f32 {
+        low + (high - low) * self.roll()
+    }
+
+    /// Which of `takes` (whose clips `clip` gives) is heard now.
+    pub(crate) fn take<'a, T>(&mut self, takes: &'a [T], clip: impl Fn(&T) -> &Handle<AudioSource>) -> Option<&'a T> {
+        let roll = self.roll();
+        let id = clip(takes.first()?).id();
+        let last = self.last.get(&id).copied().filter(|&last| last < takes.len() && takes.len() > 1);
+        let mut pick = ((roll * (takes.len() - last.is_some() as usize) as f32) as usize).min(takes.len() - 1);
+        if last.is_some_and(|last| pick >= last) {
+            pick += 1;
+        }
+        self.last.insert(id, pick);
+        takes.get(pick)
     }
 }
 
@@ -101,6 +127,10 @@ pub fn sound_on(global: Option<Res<GlobalVolume>>) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cue {
     Step,
+    /// A step at a run: harder and quicker.
+    Run,
+    /// Pushing off the ground.
+    Jump,
     /// Landing from a fall.
     Land,
     Place,
@@ -112,15 +142,17 @@ pub enum Cue {
 }
 
 impl Cue {
-    const ALL: [Cue; 6] = [Cue::Step, Cue::Land, Cue::Place, Cue::Break, Cue::Hit, Cue::Pickup];
+    const ALL: [Cue; 8] = [Cue::Step, Cue::Run, Cue::Jump, Cue::Land, Cue::Place, Cue::Break, Cue::Hit, Cue::Pickup];
 
-    fn gain(self) -> f32 {
+    pub(crate) fn gain(self) -> f32 {
         match self {
             Cue::Step => 0.3,
-            Cue::Land => 0.4,
+            Cue::Run => 0.38,
+            Cue::Jump => 0.26,
+            Cue::Land => 0.48,
             Cue::Place => 0.55,
-            Cue::Break => 0.6,
-            Cue::Hit => 0.22,
+            Cue::Break => 0.72,
+            Cue::Hit => 0.36,
             Cue::Pickup => 0.3,
         }
     }
@@ -221,7 +253,7 @@ pub fn catches(fire: &voxmar_engine::fire::Fire, old: Option<BlockId>, new: Bloc
 }
 
 /// One clip a cue may play, and how loud and fast.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Clip {
     source: Handle<AudioSource>,
     gain: f32,
@@ -231,15 +263,17 @@ struct Clip {
 /// Result sounds by action: each with the tags its items must all carry.
 type Brings = FxHashMap<voxmar_engine::action::ActionId, Vec<(Vec<String>, Vec<Clip>)>>;
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 struct Sfx {
+    /// Each family's clips by cue (`sounds.ron`'s `families`), or the player's own
+    /// Minecraft's.
     clips: FxHashMap<(Sound, Cue), Vec<Clip>>,
     /// Each building material's clips by cue (`sounds.ron`'s `materials`), and which
     /// material each block is of, by block id.
     materials: Vec<FxHashMap<Cue, Vec<Clip>>>,
     material: Vec<Option<usize>>,
     /// Thunder from near, middling and far lightning, a few variants each.
-    thunder: [Vec<Handle<AudioSource>>; 3],
+    thunder: [Vec<Clip>; 3],
     /// What actions sound like as the player does them.
     actions: FxHashMap<voxmar_engine::action::ActionId, Vec<Clip>>,
     /// A tool nearly worn out, and one that broke.
@@ -262,15 +296,10 @@ struct Sfx {
     clicked: Vec<(voxmar_engine::action::ActionId, IVec3, f32)>,
     /// The ways of doing them that sound their own, in order, by what each is done with.
     ways: FxHashMap<voxmar_engine::action::ActionId, Vec<(FxHashSet<BlockId>, Vec<Clip>)>>,
-    counter: u64,
+    turns: Turns,
 }
 
 impl Sfx {
-    fn random(&mut self) -> f32 {
-        self.counter += 1;
-        (mix(self.counter) >> 40) as f32 / (1u64 << 24) as f32
-    }
-
     /// The clips `cue` plays from: its block's material's, when it has some for the cue,
     /// else its family's.
     fn clips(&self, cue: &SoundCue) -> Option<&Vec<Clip>> {
@@ -300,14 +329,15 @@ fn minecraft_event(sound: Sound, cue: Cue) -> Option<(String, f32, f32)> {
         Sound::Moss => "moss",
         Sound::Water => {
             return match cue {
-                Cue::Step => Some(("entity.player.swim".to_owned(), 0.2, 1.0)),
+                Cue::Step | Cue::Run => Some(("entity.player.swim".to_owned(), 0.2, 1.0)),
                 Cue::Land => Some(("entity.player.splash".to_owned(), 0.3, 1.0)),
                 _ => None,
             };
         }
     };
     let (event, volume, pitch) = match cue {
-        Cue::Step => ("step", 0.15, 1.0),
+        Cue::Step | Cue::Jump => ("step", 0.15, 1.0),
+        Cue::Run => ("step", 0.15, 1.05),
         Cue::Land => ("fall", 0.5, 0.75),
         Cue::Place => ("place", 1.0, 0.8),
         Cue::Break => ("break", 1.0, 0.8),
@@ -317,21 +347,14 @@ fn minecraft_event(sound: Sound, cue: Cue) -> Option<(String, f32, f32)> {
     Some((format!("block.{kind}.{event}"), volume, pitch))
 }
 
-/// Loads each cue's clips from the player's Minecraft install where it has them (with the
-/// `minecraft_assets` setting on), and synthesizes the rest.
+/// Loads every package's recordings, and the player's own Minecraft block sounds in place of
+/// the families' when they have an install and opted in (`minecraft_assets`).
 ///
-/// Minecraft's clips are levelled to the loudness of our synthesized ones for the same
-/// cue: Minecraft plays a step at 0.15 of a clip already quieter than its break, which
-/// under music and ambience was lost altogether. Within a cue's clips their own volumes
-/// and Minecraft's variation stay; across materials each cue sounds about as loud.
-fn synthesize(
-    mut commands: Commands,
-    mut sources: ResMut<Assets<AudioSource>>,
-    assets: Res<AssetServer>,
-    launch: Res<Launch>,
-    settings: Res<crate::settings::Settings>,
-) {
-    let started = std::time::Instant::now();
+/// Every clip we ship is made at one loudness ([`ACTION_LOUDNESS`]), and Minecraft's are
+/// brought to it by measuring them: Minecraft plays a step at 0.15 of a clip already quieter
+/// than its break, which under music and ambience was lost altogether. Within a cue's clips
+/// their own volumes and Minecraft's variation stay.
+fn load_sounds(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>, assets: Res<AssetServer>, launch: Res<Launch>, settings: Res<Settings>) {
     let recorded = match Recordings::load(&launch.content.files) {
         Ok(recorded) => recorded,
         Err(e) => {
@@ -339,171 +362,106 @@ fn synthesize(
             Recordings::default()
         }
     };
-    let load = |paths: &[String]| paths.iter().map(|path| assets.load::<AudioSource>(path.clone())).collect::<Vec<_>>();
-    // The player's own Minecraft sounds only when they opted in.
-    let store = if settings.minecraft_assets { SoundStore::discover() } else { None };
-    // Hits, steps and falls share files; each is read and measured once.
-    let mut loaded: FxHashMap<String, Option<(Handle<AudioSource>, f32)>> = FxHashMap::default();
-    let mut clips = FxHashMap::default();
-    let mut borrowed = 0;
-    // How loud each cue's synthesized clips are, to level borrowed ones to.
-    let mut target: FxHashMap<Cue, (f32, f32)> = FxHashMap::default();
-    let mut synthesized: FxHashMap<(Sound, Cue), Vec<Vec<f32>>> = FxHashMap::default();
-    for sound in Sound::ALL {
-        for cue in Cue::ALL {
-            let variants: Vec<Vec<f32>> = (0..VARIANTS).map(|v| render(sound, cue, mix(sound as u64 * 131 + cue as u64 * 17 + v))).collect();
-            let entry = target.entry(cue).or_default();
-            for samples in &variants {
-                *entry = (entry.0 + loudness(samples, 1), entry.1 + 1.0);
-            }
-            synthesized.insert((sound, cue), variants);
-        }
+    let load = |paths: &[String], gain: f32| paths.iter().map(|path| Clip { source: assets.load(path.clone()), gain, speed: 1.0 }).collect::<Vec<_>>();
+    // What the player does sounds as loud as placing a block, times its volume.
+    let place = Cue::Place.gain();
+    let cues = |material: &MaterialSound| -> FxHashMap<Cue, Vec<Clip>> {
+        let of = |cue: Cue| material.clips(cue).map(|(paths, gain, speed)| (cue, load(paths, cue.gain() * gain).into_iter().map(|clip| Clip { speed, ..clip }).collect()));
+        Cue::ALL.into_iter().filter_map(of).collect()
+    };
+    let mut clips: FxHashMap<(Sound, Cue), Vec<Clip>> = FxHashMap::default();
+    for (&sound, family) in &recorded.families {
+        clips.extend(cues(family).into_iter().map(|(cue, takes)| ((sound, cue), takes)));
+        clips.insert((sound, Cue::Pickup), load(&recorded.pickup, Cue::Pickup.gain()));
     }
-    for sound in Sound::ALL {
-        for cue in Cue::ALL {
-            // Water's recordings come first, then Minecraft's clips, then synthesis.
-            let mut variants: Vec<Clip> = match (sound, cue) {
-                (Sound::Water, Cue::Step) => load(&recorded.swim),
-                (Sound::Water, Cue::Land) => load(&recorded.splash),
-                _ => Vec::new(),
-            }
-            .into_iter()
-            .map(|source| Clip { source, gain: cue.gain() * RECORDED_GAIN, speed: 1.0 })
-            .collect();
-            let recorded_here = !variants.is_empty();
-            if let (false, Some(store), Some((event, volume, pitch))) = (recorded_here, &store, minecraft_event(sound, cue)) {
-                let event = store.event(&event);
-                let measured: Vec<_> = event
-                    .iter()
-                    .filter_map(|clip| {
-                        let entry = loaded.entry(clip.name.clone()).or_insert_with(|| {
-                            let source = AudioSource { bytes: Arc::from(store.read(clip)?) };
-                            let level = measure(&source)?;
-                            Some((sources.add(source), level))
-                        });
-                        entry.clone().map(|(source, level)| (clip, source, level))
-                    })
-                    .collect();
-                // The event's clips as Minecraft plays them, levelled together.
-                let level = measured.iter().map(|(clip, _, level)| level * clip.volume * volume).sum::<f32>() / measured.len().max(1) as f32;
-                let (sum, count) = target[&cue];
-                let gain = cue.gain() * (sum / count) / level.max(1e-4);
-                for (clip, source, _) in measured {
-                    variants.push(Clip { source, gain: gain * clip.volume * volume, speed: pitch * clip.pitch });
-                }
-            }
-            // Our own pop for a pickup Minecraft's sounds do not give, as loud as the one
-            // synthesized.
-            if variants.is_empty() && cue == Cue::Pickup && !recorded.pickup.is_empty() {
-                let gain = cue.gain() * level(&target, cue) / ACTION_LOUDNESS;
-                variants = load(&recorded.pickup).into_iter().map(|source| Clip { source, gain, speed: 1.0 }).collect();
-            } else if recorded_here {
-            } else if variants.is_empty() {
-                variants = synthesized[&(sound, cue)]
-                    .iter()
-                    .map(|samples| Clip { source: sources.add(AudioSource { bytes: Arc::from(wav(samples)) }), gain: cue.gain(), speed: 1.0 })
-                    .collect();
-            } else {
-                borrowed += 1;
-            }
-            clips.insert((sound, cue), variants);
-        }
+    if let Some(store) = settings.minecraft_assets.then(SoundStore::discover).flatten() {
+        let borrowed = borrow(&store, &mut sources);
+        info!("block sounds: {} of {} cues from Minecraft's assets", borrowed.len(), clips.len());
+        // Swimming and splashing stay ours, which are recordings of just that.
+        clips.extend(borrowed.into_iter().filter(|((sound, _), _)| *sound != Sound::Water));
     }
-    info!(
-        "block sounds: {borrowed} of {} cues from Minecraft's assets, the rest synthesized ({} ms)",
-        clips.len(),
-        started.elapsed().as_millis()
-    );
-    // Building materials sound about as loud as the family cues they stand in for.
-    let materials = recorded
-        .materials
-        .iter()
-        .map(|material| {
-            Cue::ALL
-                .into_iter()
-                .filter_map(|cue| {
-                    let (paths, speed) = material.clips(cue)?;
-                    let gain = cue.gain() * level(&target, cue) / ACTION_LOUDNESS;
-                    Some((cue, load(paths).into_iter().map(|source| Clip { source, gain, speed }).collect()))
-                })
-                .collect()
-        })
-        .collect();
     let blocks = &launch.content.blocks;
-    let material = blocks.ids().map(|id| recorded.material_of(blocks, id)).collect();
-    let thunder = [&recorded.thunder.near, &recorded.thunder.middle, &recorded.thunder.far].map(|paths| load(paths));
-    // What the player does sounds about as loud as placing a block, times its volume.
-    let actions = recorded
-        .actions
-        .iter()
-        .filter_map(|(name, sound)| {
-            let gain = sound.volume * Cue::Place.gain() * level(&target, Cue::Place) / ACTION_LOUDNESS;
-            Some((launch.content.actions.id(name)?, load(&sound.sounds).into_iter().map(|source| Clip { source, gain, speed: 1.0 }).collect()))
-        })
-        .collect();
-    // A tool's warning and break, about as loud as breaking a block.
-    let gain = Cue::Break.gain() * level(&target, Cue::Break) / ACTION_LOUDNESS;
-    let wore = [&recorded.tool_worn, &recorded.tool_break].map(|paths| load(paths).into_iter().map(|source| Clip { source, gain, speed: 1.0 }).collect());
+    let action = |name: &String| launch.content.actions.id(name);
+    let actions = recorded.actions.iter().filter_map(|(name, sound)| Some((action(name)?, load(&sound.sounds, sound.volume * place)))).collect();
     let ways = recorded
         .actions
         .iter()
         .filter_map(|(name, sound)| {
-            let ways = sound
-                .ways
-                .iter()
-                .filter_map(|way| {
-                    let items = way.items(blocks).inspect_err(|e| error!("{RECORDINGS}: `{name}`'s way `{}`: {e}", way.name)).ok()?;
-                    let gain = way.volume * Cue::Place.gain() * level(&target, Cue::Place) / ACTION_LOUDNESS;
-                    Some((items, load(&way.sounds).into_iter().map(|source| Clip { source, gain, speed: 1.0 }).collect()))
-                })
-                .collect();
-            Some((launch.content.actions.id(name)?, ways))
+            let ways = sound.ways.iter().filter_map(|way| {
+                let items = way.items(blocks).inspect_err(|e| error!("{RECORDINGS}: `{name}`'s way `{}`: {e}", way.name)).ok()?;
+                Some((items, load(&way.sounds, way.volume * place)))
+            });
+            Some((action(name)?, ways.collect()))
         })
         .collect();
-    // Catching fire as loud as placing a block, times its volume.
-    let gain = recorded.fire.volume * Cue::Place.gain() * level(&target, Cue::Place) / ACTION_LOUDNESS;
-    let catch = load(&recorded.fire.catch).into_iter().map(|source| Clip { source, gain, speed: 1.0 }).collect();
-    // Work done as loud as placing a block, times its volume.
     let work_done = recorded
         .work_done
         .iter()
         .filter_map(|work| {
-            let (from, to) = (named_blocks(&work.from, blocks), named_blocks(&work.to, blocks));
-            let (from, to) = (from.inspect_err(|e| error!("{RECORDINGS}: work done `{}`: {e}", work.name)).ok()?, to.inspect_err(|e| error!("{RECORDINGS}: work done `{}`: {e}", work.name)).ok()?);
-            let gain = work.volume * Cue::Place.gain() * level(&target, Cue::Place) / ACTION_LOUDNESS;
-            Some((from, to, load(&work.sounds).into_iter().map(|source| Clip { source, gain, speed: 1.0 }).collect()))
+            let named = |names| named_blocks(names, blocks).inspect_err(|e| error!("{RECORDINGS}: work done `{}`: {e}", work.name)).ok();
+            Some((named(&work.from)?, named(&work.to)?, load(&work.sounds, work.volume * place)))
         })
         .collect();
     let brings = recorded
         .actions
         .iter()
         .filter(|(_, sound)| !sound.brings.is_empty())
-        .filter_map(|(name, sound)| {
-            let rules = sound.brings.iter().map(|brought| {
-                let gain = brought.volume * Cue::Place.gain() * level(&target, Cue::Place) / ACTION_LOUDNESS;
-                (brought.tags.clone(), load(&brought.sounds).into_iter().map(|source| Clip { source, gain, speed: 1.0 }).collect())
-            });
-            Some((launch.content.actions.id(name)?, rules.collect()))
-        })
+        .filter_map(|(name, sound)| Some((action(name)?, sound.brings.iter().map(|brought| (brought.tags.clone(), load(&brought.sounds, brought.volume * place))).collect())))
         .collect();
-    let when_done = recorded.actions.iter().filter(|(_, sound)| sound.when_done).filter_map(|(name, _)| launch.content.actions.id(name)).collect();
-    let brought_within = recorded.actions.iter().filter_map(|(name, sound)| Some((launch.content.actions.id(name)?, sound.brought_within?))).collect();
-    commands.insert_resource(Sfx { clips, materials, material, thunder, actions, brings, awaiting: Vec::new(), when_done, brought_within, clicked: Vec::new(), catch, work_done, wore, ways, counter: 0 });
+    commands.insert_resource(events::Bank::load(&recorded.events, |path| assets.load(path.to_owned())));
+    commands.insert_resource(Sfx {
+        clips,
+        materials: recorded.materials.iter().map(cues).collect(),
+        material: blocks.ids().map(|id| recorded.material_of(blocks, id)).collect(),
+        thunder: [&recorded.thunder.near, &recorded.thunder.middle, &recorded.thunder.far].map(|paths| load(paths, 1.0)),
+        actions,
+        ways,
+        brings,
+        work_done,
+        // A tool's warning and break, as loud as breaking a block.
+        wore: [&recorded.tool_worn, &recorded.tool_break].map(|paths| load(paths, Cue::Break.gain())),
+        catch: load(&recorded.fire.catch, recorded.fire.volume * place),
+        when_done: recorded.actions.iter().filter(|(_, sound)| sound.when_done).filter_map(|(name, _)| action(name)).collect(),
+        brought_within: recorded.actions.iter().filter_map(|(name, sound)| Some((action(name)?, sound.brought_within?))).collect(),
+        awaiting: Vec::new(),
+        clicked: Vec::new(),
+        turns: Turns::default(),
+    });
 }
 
-/// How loud a synthesized cue's clips are on average.
-fn level(target: &FxHashMap<Cue, (f32, f32)>, cue: Cue) -> f32 {
-    let (sum, count) = target[&cue];
-    sum / count.max(1.0)
+/// The block cues the player's Minecraft install has, brought to our clips' loudness.
+fn borrow(store: &SoundStore, sources: &mut Assets<AudioSource>) -> FxHashMap<(Sound, Cue), Vec<Clip>> {
+    // Hits, steps and falls share files; each is read and measured once.
+    let mut loaded: FxHashMap<String, Option<(Handle<AudioSource>, f32)>> = FxHashMap::default();
+    let mut clips = FxHashMap::default();
+    for (sound, cue) in Sound::ALL.into_iter().flat_map(|sound| Cue::ALL.map(|cue| (sound, cue))) {
+        let Some((event, volume, pitch)) = minecraft_event(sound, cue) else { continue };
+        let event = store.event(&event);
+        let measured: Vec<_> = event
+            .iter()
+            .filter_map(|clip| {
+                let entry = loaded.entry(clip.name.clone()).or_insert_with(|| {
+                    let source = AudioSource { bytes: Arc::from(store.read(clip)?) };
+                    let level = measure(&source)?;
+                    Some((sources.add(source), level))
+                });
+                entry.clone().map(|(source, level)| (clip, source, level))
+            })
+            .collect();
+        if measured.is_empty() {
+            continue;
+        }
+        // The event's clips as Minecraft plays them, levelled together.
+        let level = measured.iter().map(|(clip, _, level)| level * clip.volume).sum::<f32>() / measured.len() as f32 * volume;
+        let gain = cue.gain() * ACTION_LOUDNESS / level.max(1e-4) * volume;
+        clips.insert((sound, cue), measured.into_iter().map(|(clip, source, _)| Clip { source, gain: gain * clip.volume, speed: pitch * clip.pitch }).collect());
+    }
+    clips
 }
 
-/// How loud our own action and pickup clips are made (tools/generate_sfx.py), by
-/// [`loudness`]; a package's own should be made as loud.
+/// How loud every clip we ship is made (tools/sfx), by [`loudness`]; a package's own should
+/// be made as loud.
 pub(crate) const ACTION_LOUDNESS: f32 = 0.22;
-
-/// Recorded swimming strokes and splashes are levelled to a peak of -3 dBFS; this brings
-/// them to the loudness of the synthesized cues.
-const RECORDED_GAIN: f32 = 0.6;
 
 /// Every package's `sounds.ron`: recorded sounds for events, as paths within the package.
 /// Later packages add to the lists.
@@ -511,10 +469,12 @@ const RECORDED_GAIN: f32 = 0.6;
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Recordings {
     thunder: ThunderRecordings,
-    /// Strokes while swimming.
-    swim: Vec<String>,
-    /// Jumping or falling into water.
-    splash: Vec<String>,
+    /// What each family of blocks sounds like, by the `sound` a block declares. A later
+    /// package that names a family replaces it.
+    pub(crate) families: FxHashMap<Sound, MaterialSound>,
+    /// What happens to the player and round them, by name (see [`events`]). A later package
+    /// that names one replaces it.
+    pub(crate) events: std::collections::BTreeMap<String, events::EventSound>,
     /// The jingles of events (`ui::sound`): a quest finished, a quest's rewards claimed, a
     /// skill's level reached, a milestone level reached (which levels are is
     /// `celebrations.ron`'s), and a path's capstone finished (none: a quest's). A later package that lists any for an event replaces the
@@ -640,37 +600,59 @@ impl Default for FireSounds {
     }
 }
 
-/// The sound of one building material (timber, thatch, cobblestone): the clips of a step on
-/// it, of a piece set down and of one broken, made at the loudness of [`ACTION_LOUDNESS`].
-/// Every block carrying all of `tags` sounds as it; of several that fit, the one naming
-/// the most tags (the later, if as many). Mining taps and landings use the steps, the
-/// landing lower; a cue it lists no clips for is its block's family's (`sound: Stone`).
+/// The sound of one building material (timber, thatch, cobblestone) or of a family of
+/// blocks (`Stone`): the clips of a step on it, a step at a run, pushing off it, landing on
+/// it, a piece set down, a tap while it is mined and a piece broken, made at the loudness of
+/// [`ACTION_LOUDNESS`].
+/// Every block carrying all of a material's `tags` sounds as it; of several that fit, the one
+/// naming the most tags (the later, if as many). What it lists no clips for is made of its
+/// steps where that is near enough (a run, a jump, a landing, a tap), else it is its block's
+/// family's (`sound: Stone`).
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct MaterialSound {
     pub(crate) name: String,
     pub(crate) tags: Vec<String>,
     pub(crate) step: Vec<String>,
+    pub(crate) run: Vec<String>,
+    pub(crate) jump: Vec<String>,
+    pub(crate) land: Vec<String>,
     pub(crate) place: Vec<String>,
+    pub(crate) hit: Vec<String>,
     #[serde(rename = "break")]
     pub(crate) breaks: Vec<String>,
 }
 
-/// How much lower a landing on a material sounds than a step on it.
-const LANDING_PITCH: f32 = 0.8;
-
 impl MaterialSound {
-    /// The clips `cue` plays on this material, and at what speed; none for a cue it leaves
-    /// to the block's family.
-    pub(crate) fn clips(&self, cue: Cue) -> Option<(&[String], f32)> {
-        let (paths, speed) = match cue {
-            Cue::Step | Cue::Hit => (&self.step, 1.0),
-            Cue::Land => (&self.step, LANDING_PITCH),
-            Cue::Place => (&self.place, 1.0),
-            Cue::Break => (&self.breaks, 1.0),
+    /// The clips `cue` plays on this material, how loud and at what speed; none for a cue it
+    /// leaves to the block's family.
+    pub(crate) fn clips(&self, cue: Cue) -> Option<(&[String], f32, f32)> {
+        let (own, else_steps) = match cue {
+            Cue::Step => (&self.step, None),
+            Cue::Run => (&self.run, Some((1.0, 1.06))),
+            Cue::Jump => (&self.jump, Some((1.0, 1.1))),
+            // Lower and heavier than a step.
+            Cue::Land => (&self.land, Some((1.0, 0.8))),
+            Cue::Hit => (&self.hit, Some((1.0, 0.92))),
+            Cue::Place => (&self.place, None),
+            Cue::Break => (&self.breaks, None),
             Cue::Pickup => return None,
         };
-        (!paths.is_empty()).then_some((paths.as_slice(), speed))
+        if !own.is_empty() {
+            return Some((own.as_slice(), 1.0, 1.0));
+        }
+        let (gain, speed) = else_steps?;
+        (!self.step.is_empty()).then_some((self.step.as_slice(), gain, speed))
+    }
+
+    /// The same with `path` made of each clip's.
+    fn located(self, path: impl Fn(Vec<String>) -> Vec<String>) -> Self {
+        let Self { name, tags, step, run, jump, land, place, hit, breaks } = self;
+        Self { name, tags, step: path(step), run: path(run), jump: path(jump), land: path(land), place: path(place), hit: path(hit), breaks: path(breaks) }
+    }
+
+    fn lists(&self) -> [&[String]; 7] {
+        [&self.step, &self.run, &self.jump, &self.land, &self.place, &self.hit, &self.breaks]
     }
 
     fn fits(&self, def: &voxmar_engine::block::BlockDef) -> bool {
@@ -793,8 +775,8 @@ impl Recordings {
             all.thunder.near.extend(path(def.thunder.near));
             all.thunder.middle.extend(path(def.thunder.middle));
             all.thunder.far.extend(path(def.thunder.far));
-            all.swim.extend(path(def.swim));
-            all.splash.extend(path(def.splash));
+            all.families.extend(def.families.into_iter().map(|(sound, family)| (sound, family.located(|list| path(list).collect()))));
+            all.events.extend(def.events.into_iter().map(|(name, event)| (name, events::EventSound { sounds: path(event.sounds).collect(), ..event })));
             let replace = |all: &mut Vec<String>, list: Vec<String>| {
                 if !list.is_empty() {
                     *all = path(list).collect();
@@ -819,12 +801,7 @@ impl Recordings {
                 all.interface.insert(name, InterfaceSound { sounds: path(sound.sounds).collect(), ..sound });
             }
             for material in def.materials {
-                let material = MaterialSound {
-                    step: path(material.step).collect(),
-                    place: path(material.place).collect(),
-                    breaks: path(material.breaks).collect(),
-                    ..material
-                };
+                let material = material.located(|list| path(list).collect());
                 match all.materials.iter_mut().find(|m| m.name == material.name) {
                     Some(earlier) => *earlier = material,
                     None => all.materials.push(material),
@@ -994,12 +971,12 @@ impl Recordings {
     /// Every list of clips in the file, with what it is the sound of. Each struct is taken
     /// apart field by field, never with `..`, so a list added to one cannot be left out.
     fn clip_lists(&self) -> Vec<(String, &[String])> {
-        let Recordings { thunder, swim, splash, quest_done, quest_claim, level_up, level_milestone, capstone_done, pickup, tool_worn, tool_break, actions, interface, materials, fire, work_done, mix: _ } = self;
+        let Recordings { thunder, families, events, quest_done, quest_claim, level_up, level_milestone, capstone_done, pickup, tool_worn, tool_break, actions, interface, materials, fire, work_done, mix: _ } = self;
         let ThunderRecordings { near, middle, far } = thunder;
         let FireSounds { catch, volume: _ } = fire;
         let mut lists: Vec<(String, &[String])> = vec![
             ("thunder".into(), near), ("thunder".into(), middle), ("thunder".into(), far),
-            ("swim".into(), swim), ("splash".into(), splash), ("pickup".into(), pickup),
+            ("pickup".into(), pickup),
             ("quest_done".into(), quest_done), ("quest_claim".into(), quest_claim),
             ("level_up".into(), level_up), ("level_milestone".into(), level_milestone),
             ("capstone_done".into(), capstone_done),
@@ -1019,8 +996,14 @@ impl Recordings {
         for (event, InterfaceSound { tap: _, sounds, jingle: _, silent: _, volume: _, pitch: _ }) in interface {
             lists.push((format!("interface `{event}`"), sounds));
         }
-        for MaterialSound { name, tags: _, step, place, breaks } in materials {
-            lists.extend([step, place, breaks].map(|clips| (format!("material `{name}`"), clips.as_slice())));
+        for (sound, family) in families {
+            lists.extend(family.lists().map(|clips| (format!("family {sound:?}"), clips)));
+        }
+        for (name, event) in events {
+            lists.push((format!("event `{name}`"), &event.sounds));
+        }
+        for material in materials {
+            lists.extend(material.lists().map(|clips| (format!("material `{}`", material.name), clips)));
         }
         for WorkDone { name, from: _, to: _, sounds, volume: _ } in work_done {
             lists.push((format!("work done `{name}`"), sounds));
@@ -1083,6 +1066,14 @@ impl Recordings {
         if !missing.is_empty() {
             return Err(format!("{RECORDINGS}: no sound for {}; give each `sounds`, `silent: true` or `heard`", missing.join(", ")));
         }
+        // Every family of blocks sounds stepped on, set down, mined and broken.
+        for sound in Sound::ALL {
+            let family = self.families.get(&sound).ok_or_else(|| format!("{RECORDINGS}: no sounds for the family {sound:?}"))?;
+            if let Some(cue) = Cue::ALL.into_iter().find(|&cue| cue != Cue::Pickup && family.clips(cue).is_none()) {
+                return Err(format!("{RECORDINGS}: the family {sound:?} has no {cue:?} sound"));
+            }
+        }
+        events::covers(&self.events)?;
         // And everything the interface does, likewise.
         let missing: Vec<&str> = crate::ui::sound::UiSound::ALL.iter().map(|e| e.name()).filter(|name| !self.interface.contains_key(*name)).collect();
         if !missing.is_empty() {
@@ -1155,129 +1146,82 @@ fn thunder_gain(distance: f32) -> f32 {
 }
 
 /// Plays thunder as it reaches the player, quieter the farther the lightning, and indoors.
-fn thunder(
-    mut commands: Commands,
-    mut heard: MessageReader<Thunder>,
-    sfx: Option<ResMut<Sfx>>,
-    settings: Res<Settings>,
-    surroundings: Option<Res<crate::ambience::Surroundings>>,
-) {
+fn thunder(mut commands: Commands, mut heard: MessageReader<Thunder>, sfx: Option<ResMut<Sfx>>, settings: Res<Settings>, surroundings: Option<Res<crate::ambience::Surroundings>>) {
     let Some(mut sfx) = sfx else { return };
-    let master = MASTER * settings.sound_volume as f32 / 100.0 * surroundings.map_or(1.0, |s| s.thunder);
-    for thunder in heard.read() {
-        let (pick, jitter) = (sfx.random(), sfx.random());
-        let clips = &sfx.thunder[Reach::of(thunder.distance) as usize];
-        let Some(clip) = clips.get((pick * clips.len() as f32) as usize).cloned() else { continue };
-        let speed = 0.95 + jitter * 0.1;
-        let volume = Volume::Linear(thunder_gain(thunder.distance) * master);
-        commands.spawn((AudioPlayer(clip), PlaybackSettings { speed, ..PlaybackSettings::DESPAWN.with_volume(volume) }, Voice::of(Category::Weather)));
+    let master = master(&settings) * surroundings.map_or(1.0, |s| s.thunder);
+    let Sfx { thunder, turns, .. } = &mut *sfx;
+    for heard in heard.read() {
+        let Some(clip) = turns.take(&thunder[Reach::of(heard.distance) as usize], |clip| &clip.source) else { continue };
+        commands.spawn(Voice::new(Category::Weather, clip.source.clone(), thunder_gain(heard.distance) * master).pitched(turns.between(0.95, 1.05)));
     }
 }
 
-fn play_cues(
-    mut commands: Commands,
-    mut cues: MessageReader<SoundCue>,
-    sfx: Option<ResMut<Sfx>>,
-    settings: Res<Settings>,
-    listener: Query<&GlobalTransform, With<Camera3d>>,
-) {
+/// The volume of everything here, by the settings.
+pub(crate) fn master(settings: &Settings) -> f32 {
+    MASTER * settings.sound_volume as f32 / 100.0
+}
+
+/// One of `clips` as it is heard now: a little off its usual pitch (by up to `loose`) and
+/// loudness, at the player's ears, or from `at`.
+fn voiced(turns: &mut Turns, clips: &[Clip], volume: f32, loose: f32, at: Option<Vec3>) -> Option<Voice> {
+    let clip = turns.take(clips, |clip| &clip.source)?;
+    let (speed, loud) = (turns.between(1.0 - loose, 1.0 + loose), turns.between(0.88, 1.06));
+    let voice = Voice::new(Category::Everyday, clip.source.clone(), clip.gain * volume * loud).pitched(clip.speed * speed);
+    Some(match at {
+        Some(at) => voice.at(at, HEARD_WITHIN),
+        None => voice,
+    })
+}
+
+fn play_cues(mut commands: Commands, mut cues: MessageReader<SoundCue>, sfx: Option<ResMut<Sfx>>, settings: Res<Settings>, listener: Query<&GlobalTransform, With<Camera3d>>) {
     let Some(mut sfx) = sfx else { return };
-    let master = MASTER * settings.sound_volume as f32 / 100.0;
-    let listener = listener.single().map(|t| t.translation()).ok();
+    let sfx = &mut *sfx;
+    let ear = listener.iter().next().map(|t| t.translation());
     for cue in cues.read() {
-        let distance = cue.at.zip(listener).map_or(0.0, |(at, ear)| at.distance(ear));
-        let gain = cue.gain * falloff(distance, HEARD_WITHIN);
-        if gain <= 0.0 {
+        if cue.at.zip(ear).is_some_and(|(at, ear)| at.distance(ear) >= HEARD_WITHIN) {
             continue;
         }
-        let (pick, jitter) = (sfx.random(), sfx.random());
-        let Some(clip) = sfx.clips(cue).and_then(|clips| clips.get((pick * clips.len() as f32) as usize)) else {
-            continue;
-        };
-        let speed = clip.speed * cue.pitch * (0.94 + 0.12 * jitter);
-        let playback = PlaybackSettings { speed, ..PlaybackSettings::DESPAWN.with_volume(Volume::Linear(clip.gain * gain * master)) };
-        match cue.at {
-            // Placed in the world: panned to the nearer ear, as a creature's call is.
-            Some(at) => commands.spawn((
-                AudioPlayer(clip.source.clone()),
-                PlaybackSettings { spatial: true, spatial_scale: Some(SpatialScale::new(PAN_SCALE)), ..playback },
-                Transform::from_translation(at),
-                Voice::at(Category::Everyday, at),
-            )),
-            None => commands.spawn((AudioPlayer(clip.source.clone()), playback, Voice::of(Category::Everyday))),
-        };
+        let mut turns = std::mem::take(&mut sfx.turns);
+        if let Some(voice) = sfx.clips(cue).and_then(|clips| voiced(&mut turns, clips, cue.gain * master(&settings), 0.06, cue.at)) {
+            commands.spawn(voice.faster(cue.pitch));
+        }
+        sfx.turns = turns;
     }
 }
 
 /// Plays something catching fire, from the block, as the server says it caught.
-fn play_catches(
-    mut commands: Commands,
-    mut caught: MessageReader<Catches>,
-    sfx: Option<ResMut<Sfx>>,
-    settings: Res<Settings>,
-    listener: Query<&GlobalTransform, With<Camera3d>>,
-) {
+fn play_catches(mut commands: Commands, mut caught: MessageReader<Catches>, sfx: Option<ResMut<Sfx>>, settings: Res<Settings>) {
     let Some(mut sfx) = sfx else { return };
-    let master = MASTER * settings.sound_volume as f32 / 100.0;
-    let listener = listener.single().map(|t| t.translation()).ok();
+    let Sfx { catch, turns, .. } = &mut *sfx;
     for &Catches { at } in caught.read() {
-        let gain = falloff(listener.map_or(0.0, |ear| at.distance(ear)), HEARD_WITHIN);
-        let (pick, jitter) = (sfx.random(), sfx.random());
-        let Some(clip) = sfx.catch.get((pick * sfx.catch.len() as f32) as usize) else { continue };
-        if gain <= 0.0 {
-            continue;
+        if let Some(voice) = voiced(turns, catch, master(&settings), 0.06, Some(at)) {
+            commands.spawn(voice);
         }
-        let speed = clip.speed * (0.94 + 0.12 * jitter);
-        let playback = PlaybackSettings { speed, ..PlaybackSettings::DESPAWN.with_volume(Volume::Linear(clip.gain * gain * master)) };
-        commands.spawn((
-            AudioPlayer(clip.source.clone()),
-            PlaybackSettings { spatial: true, spatial_scale: Some(SpatialScale::new(PAN_SCALE)), ..playback },
-            Transform::from_translation(at),
-            Voice::at(Category::Everyday, at),
-        ));
     }
 }
 
 /// Plays work done nearby (`work_done`), from the block, as the server changes it: one of
 /// each a frame, the nearest, so a row of skeps filling at once is one.
-fn play_work_done(
-    mut commands: Commands,
-    mut changed: MessageReader<Changed>,
-    sfx: Option<ResMut<Sfx>>,
-    settings: Res<Settings>,
-    listener: Query<&GlobalTransform, With<Camera3d>>,
-) {
+fn play_work_done(mut commands: Commands, mut changed: MessageReader<Changed>, sfx: Option<ResMut<Sfx>>, settings: Res<Settings>, listener: Query<&GlobalTransform, With<Camera3d>>) {
     let Some(mut sfx) = sfx else {
         changed.clear();
         return;
     };
-    let master = MASTER * settings.sound_volume as f32 / 100.0;
-    let listener = listener.single().map(|t| t.translation()).ok();
+    let Sfx { work_done, turns, .. } = &mut *sfx;
+    let ear = listener.iter().next().map(|t| t.translation());
     let mut nearest: FxHashMap<usize, (f32, Vec3)> = FxHashMap::default();
     for &Changed { at, old, new } in changed.read() {
-        let Some(work) = work_done_of(&sfx.work_done, old, new) else { continue };
+        let Some(work) = work_done_of(work_done, old, new) else { continue };
         let at = at.as_vec3() + Vec3::splat(0.5);
-        let distance = listener.map_or(0.0, |ear| at.distance(ear));
-        if nearest.get(&work).is_none_or(|(d, _)| distance < *d) {
+        let distance = ear.map_or(0.0, |ear| at.distance(ear));
+        if distance < HEARD_WITHIN && nearest.get(&work).is_none_or(|(d, _)| distance < *d) {
             nearest.insert(work, (distance, at));
         }
     }
-    for (work, (distance, at)) in nearest {
-        let gain = falloff(distance, HEARD_WITHIN);
-        let (pick, jitter) = (sfx.random(), sfx.random());
-        let clips = &sfx.work_done[work].2;
-        let Some(clip) = clips.get((pick * clips.len() as f32) as usize) else { continue };
-        if gain <= 0.0 {
-            continue;
+    for (work, (_, at)) in nearest {
+        if let Some(voice) = voiced(turns, &work_done[work].2, master(&settings), 0.06, Some(at)) {
+            commands.spawn(voice);
         }
-        let speed = clip.speed * (0.94 + 0.12 * jitter);
-        let playback = PlaybackSettings { speed, ..PlaybackSettings::DESPAWN.with_volume(Volume::Linear(clip.gain * gain * master)) };
-        commands.spawn((
-            AudioPlayer(clip.source.clone()),
-            PlaybackSettings { spatial: true, spatial_scale: Some(SpatialScale::new(PAN_SCALE)), ..playback },
-            Transform::from_translation(at),
-            Voice::at(Category::Everyday, at),
-        ));
     }
 }
 
@@ -1290,40 +1234,21 @@ fn action_sounds() -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::Sc
 
 /// Plays an action the client sees done, from where it is done, as the server does it for
 /// a click of the player's.
-fn play_done(
-    mut commands: Commands,
-    time: Option<Res<Time>>,
-    mut done: MessageReader<Done>,
-    sfx: Option<ResMut<Sfx>>,
-    settings: Res<Settings>,
-    listener: Query<&GlobalTransform, With<Camera3d>>,
-) {
+fn play_done(mut commands: Commands, time: Option<Res<Time>>, mut done: MessageReader<Done>, sfx: Option<ResMut<Sfx>>, settings: Res<Settings>) {
     let Some(mut sfx) = sfx else { return };
     let now = time.map_or(0.0, |time| time.elapsed_secs());
-    sfx.clicked.retain(|&(_, _, until)| until >= now);
-    let master = MASTER * settings.sound_volume as f32 / 100.0;
-    let listener = listener.single().map(|t| t.translation()).ok();
+    let Sfx { clicked, ways, actions, turns, .. } = &mut *sfx;
+    clicked.retain(|&(_, _, until)| until >= now);
     for &Done { at: cell, action, with } in done.read() {
         // Only the block the player clicked, and only once: a bear's raid on a skep, or
         // another's cut of the next one, is not the player's.
-        let Some(click) = sfx.clicked.iter().position(|&(a, clicked, _)| a == action && clicked == cell) else { continue };
-        sfx.clicked.remove(click);
-        let at = cell.as_vec3() + Vec3::splat(0.5);
-        let gain = falloff(listener.map_or(0.0, |ear| at.distance(ear)), HEARD_WITHIN);
-        let (pick, jitter) = (sfx.random(), sfx.random());
-        let way = sfx.ways.get(&action).and_then(|ways| way_of(ways, &[with]));
-        let Some(clip) = way.or_else(|| sfx.actions.get(&action)).and_then(|clips| clips.get((pick * clips.len() as f32) as usize)) else { continue };
-        if gain <= 0.0 {
-            continue;
+        let Some(click) = clicked.iter().position(|&(a, clicked, _)| a == action && clicked == cell) else { continue };
+        clicked.remove(click);
+        let way = ways.get(&action).and_then(|ways| way_of(ways, &[with]));
+        let Some(clips) = way.or_else(|| actions.get(&action)) else { continue };
+        if let Some(voice) = voiced(turns, clips, master(&settings), 0.04, Some(cell.as_vec3() + Vec3::splat(0.5))) {
+            commands.spawn(voice);
         }
-        let speed = clip.speed * (0.96 + 0.08 * jitter);
-        let playback = PlaybackSettings { speed, ..PlaybackSettings::DESPAWN.with_volume(Volume::Linear(clip.gain * gain * master)) };
-        commands.spawn((
-            AudioPlayer(clip.source.clone()),
-            PlaybackSettings { spatial: true, spatial_scale: Some(SpatialScale::new(PAN_SCALE)), ..playback },
-            Transform::from_translation(at),
-            Voice::at(Category::Everyday, at),
-        ));
     }
 }
 
@@ -1364,7 +1289,7 @@ fn play_actions(
     let Some(net) = net else { return };
     let proposed = net.take_proposed();
     let (Some(mut sfx), true) = (sfx, sound_on(global)) else { return };
-    let master = MASTER * settings.sound_volume as f32 / 100.0;
+    let sfx = &mut *sfx;
     let now = time.map_or(0.0, |time| time.elapsed_secs());
     for proposed in proposed {
         let action = proposed.action;
@@ -1379,11 +1304,12 @@ fn play_actions(
             }
             continue;
         }
-        let (pick, jitter) = (sfx.random(), sfx.random());
         // The way it is done (flint knapped, a hearth kindled), else the action's own.
         let way = sfx.ways.get(&action).and_then(|ways| way_of(ways, &proposed.with));
-        let Some(clip) = way.or_else(|| sfx.actions.get(&action)).and_then(|clips| clips.get((pick * clips.len() as f32) as usize)) else { continue };
-        play_clip(&mut commands, clip, master, jitter);
+        let Some(clips) = way.or_else(|| sfx.actions.get(&action)) else { continue };
+        if let Some(voice) = voiced(&mut sfx.turns, clips, master(&settings), 0.04, None) {
+            commands.spawn(voice);
+        }
     }
 }
 
@@ -1394,12 +1320,6 @@ const BROUGHT_WITHIN: f32 = 10.0;
 /// Seconds after the click on an action heard when done that the server's doing it is
 /// taken for that click.
 const DONE_WITHIN: f32 = 3.0;
-
-fn play_clip(commands: &mut Commands, clip: &Clip, master: f32, jitter: f32) {
-    let speed = clip.speed * (0.96 + 0.08 * jitter);
-    let playback = PlaybackSettings { speed, ..PlaybackSettings::DESPAWN.with_volume(Volume::Linear(clip.gain * master)) };
-    commands.spawn((AudioPlayer(clip.source.clone()), playback, Voice::of(Category::Everyday)));
-}
 
 /// How many of each item the player carries: the pack, the pointer and the pouches.
 fn carried(inventory: &voxmar_engine::inventory::Inventory) -> FxHashMap<BlockId, u32> {
@@ -1457,15 +1377,13 @@ fn play_brought(
     if sfx.awaiting.is_empty() || !sound_on(global) {
         return;
     }
-    let master = MASTER * settings.sound_volume as f32 / 100.0;
+    let Sfx { awaiting, brings, turns, .. } = &mut *sfx;
     for item in gained(&before, &counts) {
         let def = launch.content.blocks.def(item);
-        let Some((at, clips)) = answered(&sfx.awaiting, &sfx.brings, |tag| def.has_tag(tag)) else { continue };
-        let clips = clips.to_vec();
-        sfx.awaiting.remove(at);
-        let (pick, jitter) = (sfx.random(), sfx.random());
-        if let Some(clip) = clips.get((pick * clips.len() as f32) as usize) {
-            play_clip(&mut commands, clip, master, jitter);
+        let Some((at, clips)) = answered(awaiting, brings, |tag| def.has_tag(tag)) else { continue };
+        awaiting.remove(at);
+        if let Some(voice) = voiced(turns, clips, master(&settings), 0.04, None) {
+            commands.spawn(voice);
         }
     }
 }
@@ -1483,14 +1401,11 @@ fn play_wear(
         wore.clear();
         return;
     };
-    let master = MASTER * settings.sound_volume as f32 / 100.0;
+    let Sfx { wore: clips, turns, .. } = &mut *sfx;
     for worn in wore.read() {
-        let (pick, jitter) = (sfx.random(), sfx.random());
-        let clips = &sfx.wore[usize::from(worn.broke)];
-        let Some(clip) = clips.get((pick * clips.len() as f32) as usize) else { continue };
-        let speed = clip.speed * (0.96 + 0.08 * jitter);
-        let playback = PlaybackSettings { speed, ..PlaybackSettings::DESPAWN.with_volume(Volume::Linear(clip.gain * master)) };
-        commands.spawn((AudioPlayer(clip.source.clone()), playback, Voice::of(Category::Everyday)));
+        if let Some(voice) = voiced(turns, &clips[usize::from(worn.broke)], master(&settings), 0.04, None) {
+            commands.spawn(voice);
+        }
     }
 }
 
@@ -1503,56 +1418,79 @@ struct Strides {
     /// Highest point since last on the ground.
     peak: f32,
     was_in_water: bool,
+    /// The ground last stood on, which a jump pushes off.
+    ground: Option<BlockId>,
 }
 
-/// Footsteps every stride, from whatever is underfoot, in the manner of Minecraft and of
-/// footstep mods such as Presence Footsteps: the ground's own step; the rustle of plants,
-/// moss or petals the feet pass through, with the ground under them softer; a splash in
-/// shallow water; strokes while swimming; and a thud when landing from a fall.
-fn footsteps(player: Res<LocalPlayer>, world: Res<ClientWorld>, mut cues: MessageWriter<SoundCue>, mut state: Local<Strides>) {
+/// Blocks fallen that land with a thud of the body too, and that land as hard as any.
+const HARD_LANDING: f32 = 3.0;
+const HARDEST_LANDING: f32 = 9.0;
+
+/// Footsteps every stride, from whatever is underfoot, in the manner of footstep mods such
+/// as Presence Footsteps: the ground's own step, or its harder one at a run; the rustle of
+/// plants, moss or petals the feet pass through, with the ground under them softer; a splash
+/// in shallow water; strokes while swimming; a push off the ground at a jump, and a thud
+/// when landing, heavier the farther the fall.
+fn footsteps(player: Res<LocalPlayer>, world: Res<ClientWorld>, mut cues: MessageWriter<SoundCue>, mut events: MessageWriter<events::Event>, mut state: Local<Strides>) {
     let state = &mut *state;
-    // Falling or jumping into water splashes.
-    if player.joined && player.in_water && !state.was_in_water && player.velocity.y < -3.0 {
-        cues.write(SoundCue::new(Sound::Water, Cue::Land));
-    }
-    state.was_in_water = player.in_water;
     let position = player.position;
     let previous = state.last.replace(position).unwrap_or(position);
-    if !player.joined || player.flying {
+    let wading = player.in_water;
+    if player.joined && !player.flying && wading != state.was_in_water {
+        // Falling or jumping into water splashes, wading in or climbing out pours.
+        if wading && player.velocity.y < -3.0 {
+            cues.write(SoundCue::new(Sound::Water, Cue::Land).scaled((player.velocity.y.abs() / 10.0).clamp(0.6, 1.3)));
+        } else if !wading && !player.on_ground {
+            events.write(events::Event::new("water_out"));
+        }
+    }
+    state.was_in_water = wading;
+    if !player.joined || player.flying || player.dead {
         state.travelled = 0.0;
         state.peak = position.y;
+        state.was_grounded = player.on_ground;
         return;
     }
     let feet = position.floor().as_ivec3();
     let ground = ground_under(&world, position);
     // A plant, carpet or flower the feet stand in.
     let cover = world.block(feet).filter(|&b| world.registry.info(b).render == RenderKind::Plant);
-    let wading = player.in_water;
     if player.on_ground {
-        if !state.was_grounded && state.peak - position.y > 1.2 {
-            if let Some(block) = ground {
-                cues.write(SoundCue::for_block(&world, block, Cue::Land));
+        let fallen = state.peak - position.y;
+        if !state.was_grounded && fallen > 0.6 {
+            // A hop's landing is a firm step; a fall's is heard in the knees.
+            let hard = ((fallen - 0.6) / HARDEST_LANDING).clamp(0.0, 1.0);
+            for cue in step_cues(&world.registry, ground, cover, wading, Cue::Land) {
+                cues.write(cue.scaled(0.65 + 0.6 * hard.sqrt()).pitched(1.04 - 0.14 * hard));
             }
-            if wading {
-                cues.write(SoundCue::new(Sound::Water, Cue::Step));
+            if fallen > HARD_LANDING && !wading {
+                events.write(events::Event::new("land_hard").scaled(0.6 + 0.4 * hard));
             }
+            state.travelled = 0.0;
         }
         state.travelled += (position - previous).with_y(0.0).length();
-        let stride = if player.sprinting { 2.1 } else { 1.7 };
+        let (stride, cue) = if player.sprinting { (2.1, Cue::Run) } else { (1.7, Cue::Step) };
         if state.travelled >= stride {
             state.travelled = 0.0;
-            for cue in step_cues(&world.registry, ground, cover, wading) {
+            for cue in step_cues(&world.registry, ground, cover, wading, cue) {
                 cues.write(cue);
             }
         }
         state.peak = position.y;
+        state.ground = ground;
     } else {
-        state.peak = state.peak.max(position.y);
-        if player.in_water {
+        if state.was_grounded && !wading && player.velocity.y > 2.0 {
+            for cue in step_cues(&world.registry, state.ground, cover, false, Cue::Jump) {
+                cues.write(cue);
+            }
+            events.write(events::Event::new("jump"));
+        }
+        state.peak = if wading { position.y } else { state.peak.max(position.y) };
+        if wading {
             state.travelled += (position - previous).length();
             if state.travelled >= 2.4 {
                 state.travelled = 0.0;
-                cues.write(SoundCue::new(Sound::Water, Cue::Step));
+                events.write(events::Event::new("swim"));
             }
         }
     }
@@ -1569,20 +1507,20 @@ fn ground_under(world: &ClientWorld, feet: Vec3) -> Option<BlockId> {
         .find(|&b| world.registry.info(b).solid)
 }
 
-/// The sounds of one step: the ground's, unless something covers it (a plant, moss
-/// carpet, petals), whose rustle then leads with the ground under it softer; and a splash
-/// when wading.
-fn step_cues(registry: &BlockRegistry, ground: Option<BlockId>, cover: Option<BlockId>, wading: bool) -> Vec<SoundCue> {
+/// The sounds of one step (or a run's, a jump's, a landing: `cue`): the ground's, unless
+/// something covers it (a plant, moss carpet, petals), whose rustle then leads with the
+/// ground under it softer; and a splash when wading.
+fn step_cues(registry: &BlockRegistry, ground: Option<BlockId>, cover: Option<BlockId>, wading: bool, cue: Cue) -> Vec<SoundCue> {
     let mut cues = Vec::new();
     if let Some(cover) = cover {
-        cues.push(SoundCue::of(registry, cover, Cue::Step));
+        cues.push(SoundCue::of(registry, cover, cue));
     }
     if let Some(ground) = ground {
         let softer = if cover.is_some() || wading { 0.5 } else { 1.0 };
-        cues.push(SoundCue::of(registry, ground, Cue::Step).scaled(softer));
+        cues.push(SoundCue::of(registry, ground, cue).scaled(softer));
     }
     if wading {
-        cues.push(SoundCue::new(Sound::Water, Cue::Step).scaled(0.7));
+        cues.push(SoundCue::new(Sound::Water, if cue == Cue::Run { Cue::Run } else { Cue::Step }).scaled(0.7));
     }
     cues
 }
@@ -1611,241 +1549,6 @@ impl Noise {
     }
 }
 
-/// How a material sounds, as parameters of one small synthesizer.
-struct Recipe {
-    /// Seconds for a step; other cues scale it.
-    length: f32,
-    /// Centre and sharpness of the band-passed noise.
-    center: f32,
-    q: f32,
-    /// Grains per second; 0 means continuous noise.
-    grains: f32,
-    grain_length: f32,
-    /// Seconds for the attack (soft materials swell in).
-    attack: f32,
-    /// Pitched resonances (frequency, decay per second): wood bodies, glass partials.
-    tones: &'static [(f32, f32)],
-    tone_gain: f32,
-}
-
-fn recipe(sound: Sound) -> Recipe {
-    let base = Recipe { length: 0.12, center: 1500.0, q: 1.0, grains: 0.0, grain_length: 0.004, attack: 0.002, tones: &[], tone_gain: 0.0 };
-    match sound {
-        Sound::Stone => Recipe { length: 0.09, center: 1500.0, q: 1.3, tones: &[(150.0, 30.0)], tone_gain: 0.35, ..base },
-        Sound::Wood => Recipe { length: 0.15, center: 900.0, q: 2.2, tones: &[(240.0, 16.0), (590.0, 24.0)], tone_gain: 0.6, ..base },
-        Sound::Soil => Recipe {
-            length: 0.12,
-            center: 450.0,
-            q: 0.8,
-            grains: 200.0,
-            grain_length: 0.007,
-            attack: 0.01,
-            tones: &[(90.0, 30.0)],
-            tone_gain: 0.25,
-        },
-        Sound::Grass => Recipe { length: 0.14, center: 1800.0, q: 0.9, grains: 350.0, grain_length: 0.005, attack: 0.015, ..base },
-        Sound::Sand => Recipe { length: 0.2, center: 1300.0, q: 0.5, grains: 600.0, grain_length: 0.004, attack: 0.035, ..base },
-        Sound::Gravel => Recipe { length: 0.14, center: 1100.0, q: 1.4, grains: 260.0, grain_length: 0.008, ..base },
-        Sound::Snow => Recipe { length: 0.17, center: 950.0, q: 0.9, grains: 420.0, grain_length: 0.007, attack: 0.012, ..base },
-        Sound::Glass => Recipe {
-            length: 0.22,
-            center: 4200.0,
-            q: 2.0,
-            tones: &[(2110.0, 22.0), (3370.0, 30.0), (5180.0, 42.0)],
-            tone_gain: 0.5,
-            ..base
-        },
-        Sound::Leaves => Recipe { length: 0.2, center: 4200.0, q: 0.7, grains: 900.0, grain_length: 0.002, attack: 0.03, ..base },
-        Sound::Water => Recipe { length: 0.32, center: 800.0, q: 0.7, attack: 0.01, tones: &[], ..base },
-        Sound::Mud => Recipe {
-            length: 0.16,
-            center: 420.0,
-            q: 1.6,
-            grains: 120.0,
-            grain_length: 0.012,
-            attack: 0.012,
-            tones: &[(110.0, 22.0)],
-            tone_gain: 0.3,
-        },
-        Sound::Moss => Recipe { length: 0.15, center: 950.0, q: 0.7, grains: 280.0, grain_length: 0.006, attack: 0.025, ..base },
-    }
-}
-
-/// Synthesizes one variant of a cue as mono samples in -1..1.
-fn render(sound: Sound, cue: Cue, seed: u64) -> Vec<f32> {
-    if cue == Cue::Pickup {
-        return pop(seed);
-    }
-    if sound == Sound::Water {
-        return water(cue, seed);
-    }
-    let recipe = recipe(sound);
-    let (length_scale, pitch, grain_scale) = match cue {
-        Cue::Step => (1.0, 1.0, 1.0),
-        Cue::Land => (1.3, 0.8, 1.3),
-        Cue::Place => (1.1, 0.9, 1.2),
-        Cue::Break => (1.8, 0.82, 1.6),
-        Cue::Hit => (0.6, 1.1, 0.7),
-        Cue::Pickup => unreachable!("rendered by `pop`"),
-    };
-    let mut noise = Noise(seed);
-    let length = recipe.length * length_scale * (0.9 + 0.2 * noise.unit());
-    let count = (length * RATE as f32) as usize;
-
-    // Grain mask: short Hann windows at random times with random strength.
-    let mut mask = vec![if recipe.grains > 0.0 { 0.0 } else { 1.0 }; count];
-    if recipe.grains > 0.0 {
-        let grain = (recipe.grain_length * RATE as f32) as usize;
-        let grains = (recipe.grains * grain_scale * length) as usize;
-        for _ in 0..grains {
-            let start = (noise.unit() * count as f32) as usize;
-            let strength = 0.3 + 0.7 * noise.unit();
-            for j in 0..grain.min(count.saturating_sub(start)) {
-                mask[start + j] += strength * (0.5 - 0.5 * (TAU * j as f32 / grain as f32).cos());
-            }
-        }
-    }
-
-    // Chamberlin state-variable band-pass.
-    let center = recipe.center * pitch;
-    let f = 2.0 * (std::f32::consts::PI * center / RATE as f32).sin();
-    let damping = 1.0 / recipe.q;
-    let (mut low, mut band) = (0.0f32, 0.0f32);
-
-    let decay = 4.5 / length;
-    let mut samples = Vec::with_capacity(count);
-    for (i, &m) in mask.iter().enumerate() {
-        let t = i as f32 / RATE as f32;
-        let envelope = (t / recipe.attack).min(1.0) * (-t * decay).exp();
-        let input = noise.next() * m;
-        low += f * band;
-        let high = input - low - damping * band;
-        band += f * high;
-        let mut sample = band * 1.5;
-        for &(frequency, tone_decay) in recipe.tones {
-            sample += recipe.tone_gain * (TAU * frequency * pitch * t).sin() * (-t * tone_decay).exp();
-        }
-        // Placing gets a soft low thump under the material.
-        if cue == Cue::Place || cue == Cue::Land {
-            sample += 0.5 * (TAU * 70.0 * t).sin() * (-t * 28.0).exp();
-        }
-        samples.push(sample * envelope);
-    }
-
-    // Warm the top end with a gentle low-pass, match loudness (RMS, so continuous hiss is
-    // not louder than grainy crunches), keep peaks in range, and fade the last
-    // milliseconds so clips never click.
-    let mut warm = 0.0f32;
-    for sample in &mut samples {
-        warm += 0.35 * (*sample - warm);
-        *sample = warm;
-    }
-    let rms = (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt().max(1e-6);
-    let peak = samples.iter().fold(1e-6f32, |p, s| p.max(s.abs()));
-    let scale = (0.16 / rms).min(0.9 / peak);
-    let fade = (0.005 * RATE as f32) as usize;
-    let len = samples.len();
-    for (i, sample) in samples.iter_mut().enumerate() {
-        let tail = ((len - i) as f32 / fade as f32).min(1.0);
-        *sample *= scale * tail;
-    }
-    samples
-}
-
-/// Picking an item up: a short, soft pop whose pitch springs upward, like a bubble
-/// bursting, a little different each time.
-fn pop(seed: u64) -> Vec<f32> {
-    let mut noise = Noise(seed);
-    let base = dsp::between(&mut noise, 520.0, 760.0);
-    let length = 0.09;
-    let count = (length * RATE as f32) as usize;
-    let mut phase = 0.0f32;
-    let mut samples: Vec<f32> = (0..count)
-        .map(|i| {
-            let t = i as f32 / RATE as f32;
-            let frequency = base * (1.0 + 1.3 * (1.0 - (-t * 55.0).exp()));
-            phase += TAU * frequency / RATE as f32;
-            let envelope = (t / 0.002).min(1.0) * (-t * 48.0).exp();
-            (phase.sin() + 0.25 * (2.0 * phase).sin()) * envelope
-        })
-        .collect();
-    dsp::normalise(&mut samples, 0.16, 0.9);
-    samples
-}
-
-/// Water: a stroke while swimming (a step in water) is a soft swash of moving water with
-/// a few fine bubbles in its wake; landing in water is a splash; anything else a small
-/// swash.
-fn water(cue: Cue, seed: u64) -> Vec<f32> {
-    let mut noise = Noise(seed);
-    let mut samples = match cue {
-        Cue::Land => splash(&mut noise),
-        Cue::Step => swash(&mut noise, 1.0),
-        _ => swash(&mut noise, 0.6),
-    };
-    dsp::normalise(&mut samples, 0.16, 0.9);
-    samples
-}
-
-/// Water pushed aside: a band of soft noise that swells and ebbs, sloshing a little, its
-/// tone rising with the push, with a hint of fizz and a few small bubbles left behind.
-fn swash(noise: &mut Noise, size: f32) -> Vec<f32> {
-    let length = dsp::between(noise, 0.45, 0.6) * (0.6 + 0.4 * size);
-    let count = dsp::seconds(length);
-    let slosh = (dsp::between(noise, 7.0, 12.0), TAU * noise.unit());
-    let mut pink = Pink::default();
-    let mut body = Svf::new(500.0, 0.8);
-    let mut dark = OnePole::new(2000.0);
-    let mut fizz = OnePole::new(3000.0);
-    let mut samples: Vec<f32> = (0..count)
-        .map(|i| {
-            let x = i as f32 / count as f32;
-            let t = i as f32 / RATE as f32;
-            let swell = if x < 0.3 { (x / 0.3 * PI / 2.0).sin().powi(2) } else { ((1.0 - x) / 0.7).powf(1.5) };
-            body.tune(420.0 + 520.0 * swell);
-            let wobble = 1.0 + 0.3 * (TAU * slosh.0 * t + slosh.1).sin();
-            (dark.low(body.band(pink.next(noise.next()))) * wobble + 0.02 * fizz.high(noise.next())) * swell
-        })
-        .collect();
-    for _ in 0..6 + (noise.unit() * 8.0) as usize {
-        let at = dsp::between(noise, 0.1, 0.9) * length;
-        let frequency = 600.0 * 3.5f32.powf(noise.unit());
-        dsp::bubble(&mut samples, at, frequency, dsp::between(noise, 0.05, 0.15), dsp::between(noise, 0.05, 0.3));
-    }
-    samples
-}
-
-/// Falling into water: the slap of the surface, the low whump of water thrown aside, the
-/// spray pattering back down and the air dragged under bubbling up.
-fn splash(noise: &mut Noise) -> Vec<f32> {
-    let mut samples = vec![0.0f32; dsp::seconds(1.1)];
-    let (mut slap, mut soft) = (OnePole::new(500.0), OnePole::new(4000.0));
-    for (i, sample) in samples.iter_mut().enumerate().take(dsp::seconds(0.3)) {
-        let t = i as f32 / RATE as f32;
-        *sample += 0.8 * soft.low(slap.high(noise.next())) * (t / 0.002).min(1.0) * (-t / 0.035).exp();
-    }
-    let mut whump = [Svf::new(260.0, 0.7), Svf::new(260.0, 0.7)];
-    for (i, sample) in samples.iter_mut().enumerate().take(dsp::seconds(0.6)) {
-        let t = i as f32 / RATE as f32;
-        let x = whump.iter_mut().fold(noise.next(), |x, f| f.low(x));
-        *sample += 3.0 * x * (t / 0.006).min(1.0) * (-t / 0.09).exp();
-    }
-    let mut t = 0.03f32;
-    while t < 0.8 {
-        let strength = 0.35 * (-(t - 0.03) / 0.22).exp() * dsp::between(noise, 0.2, 1.0);
-        let (decay, center) = (dsp::between(noise, 0.0006, 0.002), dsp::between(noise, 1500.0, 4500.0));
-        dsp::tap(&mut samples, noise, t, decay, center, strength);
-        t += dsp::gap(noise, 500.0);
-    }
-    for _ in 0..14 {
-        let at = dsp::between(noise, 0.04, 0.6);
-        let frequency = 450.0 * 4.5f32.powf(noise.unit().powf(0.8));
-        let gain = dsp::between(noise, 0.06, 0.2) * (1.0 - at);
-        dsp::bubble(&mut samples, at, frequency, gain, dsp::between(noise, 0.1, 0.4));
-    }
-    samples
-}
-
 /// Encodes mono samples as a 16-bit PCM WAV file.
 pub(crate) fn wav(samples: &[f32]) -> Vec<u8> {
     wav_at(RATE, samples)
@@ -1857,14 +1560,9 @@ pub(crate) fn wav_at(rate: u32, samples: &[f32]) -> Vec<u8> {
 }
 
 /// Encodes two channels of equal length as a 16-bit PCM WAV file.
+#[cfg(test)]
 pub(crate) fn wav_stereo(left: &[f32], right: &[f32]) -> Vec<u8> {
-    wav_stereo_at(RATE, left, right)
-}
-
-/// Encodes two channels of equal length at `rate` as a 16-bit PCM WAV file.
-pub(crate) fn wav_stereo_at(rate: u32, left: &[f32], right: &[f32]) -> Vec<u8> {
-    debug_assert_eq!(left.len(), right.len());
-    encode(2, rate, left.len(), left.iter().zip(right).flat_map(|(&l, &r)| [l, r]))
+    encode(2, RATE, left.len(), left.iter().zip(right).flat_map(|(&l, &r)| [l, r]))
 }
 
 /// A WAV file of `frames` frames of `channels` interleaved samples at `rate`.
@@ -1892,19 +1590,9 @@ fn encode(channels: u16, rate: u32, frames: usize, samples: impl Iterator<Item =
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use bevy::audio::Volume;
 
-    #[test]
-    fn every_cue_renders_clean_audio() {
-        for sound in Sound::ALL {
-            for cue in Cue::ALL {
-                let samples = render(sound, cue, 7);
-                assert!(samples.len() > RATE as usize / 50, "{sound:?} {cue:?} too short");
-                assert!(samples.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
-                assert!(samples.last().unwrap().abs() < 0.05, "{sound:?} {cue:?} ends abruptly");
-            }
-        }
-    }
+    use super::*;
 
     /// A muted run (a capture, VOXMAR_MUTE) starts no sound at all, and an unmuted one
     /// does: block sounds and thunder here, the rest through the same `Audible` set.
@@ -1914,10 +1602,10 @@ mod tests {
             let mut app = App::new();
             let mut clips = FxHashMap::default();
             clips.insert((Sound::Stone, Cue::Step), vec![Clip { source: Handle::default(), gain: 1.0, speed: 1.0 }]);
-            let rolls = [vec![Handle::default()], vec![Handle::default()], vec![Handle::default()]];
+            let rolls = std::array::from_fn(|_| vec![Clip { source: Handle::default(), gain: 1.0, speed: 1.0 }]);
             app.insert_resource(GlobalVolume::new(global))
                 .insert_resource(Settings::default())
-                .insert_resource(Sfx { clips, materials: Vec::new(), material: Vec::new(), thunder: rolls, actions: FxHashMap::default(), brings: FxHashMap::default(), ways: FxHashMap::default(), awaiting: Vec::new(), when_done: FxHashSet::default(), brought_within: FxHashMap::default(), clicked: Vec::new(), catch: Vec::new(), work_done: Vec::new(), wore: Default::default(), counter: 0 })
+                .insert_resource(Sfx { clips, thunder: rolls, ..default() })
                 .add_message::<SoundCue>()
                 .add_message::<Thunder>()
                 .configure_sets(Update, Audible.run_if(sound_on))
@@ -1925,7 +1613,7 @@ mod tests {
             app.world_mut().write_message(SoundCue::new(Sound::Stone, Cue::Step));
             app.world_mut().write_message(Thunder { distance: 100.0 });
             app.update();
-            assert_eq!(app.world_mut().query::<&AudioPlayer>().iter(app.world()).count(), started, "at {global:?}");
+            assert_eq!(app.world_mut().query::<&Voice>().iter(app.world()).count(), started, "at {global:?}");
         }
         // No audio at all (no global volume) is muted too.
         assert!(!App::new().world_mut().run_system_cached(sound_on).unwrap());
@@ -1938,12 +1626,12 @@ mod tests {
         let id = |name: &str| blocks.id(&format!("base:{name}")).unwrap_or_else(|| panic!("{name}"));
         let heard = |cues: Vec<SoundCue>| cues.iter().map(|c| (c.sound, c.gain)).collect::<Vec<_>>();
         // Bare ground: its own step.
-        assert_eq!(heard(step_cues(blocks, Some(id("stone")), None, false)), [(Sound::Stone, 1.0)]);
+        assert_eq!(heard(step_cues(blocks, Some(id("stone")), None, false, Cue::Step)), [(Sound::Stone, 1.0)]);
         // Through grass and flowers, or over moss carpet: their rustle, the ground softer.
-        assert_eq!(heard(step_cues(blocks, Some(id("grass_block")), Some(id("poppy")), false)), [(Sound::Grass, 1.0), (Sound::Grass, 0.5)]);
-        assert_eq!(heard(step_cues(blocks, Some(id("stone")), Some(id("moss_carpet")), false))[0], (Sound::Moss, 1.0));
+        assert_eq!(heard(step_cues(blocks, Some(id("grass_block")), Some(id("poppy")), false, Cue::Step)), [(Sound::Grass, 1.0), (Sound::Grass, 0.5)]);
+        assert_eq!(heard(step_cues(blocks, Some(id("stone")), Some(id("moss_carpet")), false, Cue::Step))[0], (Sound::Moss, 1.0));
         // Wading: a splash over the ground.
-        assert_eq!(heard(step_cues(blocks, Some(id("sand")), None, true)), [(Sound::Sand, 0.5), (Sound::Water, 0.7)]);
+        assert_eq!(heard(step_cues(blocks, Some(id("sand")), None, true, Cue::Step)), [(Sound::Sand, 0.5), (Sound::Water, 0.7)]);
     }
 
     /// A pot loaded stirs, a rack loaded thumps like its wood, either emptied pops; a load
@@ -1983,7 +1671,7 @@ mod tests {
         let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
         let recorded = Recordings::load(&content.files).unwrap();
         let thunder = &recorded.thunder;
-        for list in [&thunder.near, &thunder.middle, &thunder.far, &recorded.swim, &recorded.splash] {
+        for list in [&thunder.near, &thunder.middle, &thunder.far] {
             assert!(!list.is_empty());
             for path in list {
                 let [left, _] = crate::ambience::tests::decode(path);
@@ -2240,8 +1928,11 @@ mod tests {
         let slab = blocks.def(blocks.id("base:cobblestone_slab").unwrap());
         assert!(recorded.materials[0].fits(slab) && !cobble.fits(slab));
         assert_eq!(named("base:cobblestone_slab"), Some("cobblestone"));
-        assert_eq!(cobble.clips(Cue::Hit), Some((&cobble.step[..], 1.0)));
-        assert_eq!(cobble.clips(Cue::Land), Some((&cobble.step[..], LANDING_PITCH)));
+        // What it leaves out is made of its steps, a landing lower, a run quicker.
+        for (cue, higher) in [(Cue::Run, true), (Cue::Jump, true), (Cue::Land, false), (Cue::Hit, false)] {
+            let (paths, _, speed) = cobble.clips(cue).unwrap();
+            assert_eq!((paths, speed > 1.0), (&cobble.step[..], higher), "{cue:?}");
+        }
         assert_eq!((cobble.clips(Cue::Place), cobble.clips(Cue::Break), cobble.clips(Cue::Pickup)), (None, None, None));
         for wrong in [
             r#"(materials: [(tags: ["stone"], step: ["s.ogg"])])"#,
@@ -2376,7 +2067,7 @@ mod tests {
             assert_eq!(found, Some(material), "{block}");
         }
         for material in &recorded.materials {
-            for (paths, longest) in [(&material.step, 0.3), (&material.place, 0.6), (&material.breaks, 1.0)] {
+            for (paths, longest) in [(&material.step, 0.45), (&material.place, 0.95), (&material.breaks, 1.3)] {
                 assert!(!paths.is_empty(), "{} lacks a cue", material.name);
                 for path in paths {
                     let [left, right] = crate::ambience::tests::decode(path);
@@ -2472,50 +2163,117 @@ mod tests {
         }
     }
 
-    /// Everything the player does and touches is heard within the everyday band (blocks'
-    /// cues as synthesized, the water's and our own recordings as levelled to them), and
-    /// thunder within the weather's, from overhead and from each reach's nearest.
+    /// Every sound a package names, and every one we ship, by its asset path: each named clip is
+    /// there and decodes at the game's rate, each shipped one is named by something (nothing
+    /// is left behind when a sound is remade), and what is heard often has takes enough.
+    #[test]
+    fn every_clip_is_there_and_every_file_is_heard() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let content = voxmar_server::load_content(&assets).unwrap();
+        let recorded = Recordings::load(&content.files).unwrap();
+        assert_eq!(recorded.check_files(&assets), Ok(()));
+        let mut named: FxHashSet<String> = recorded.clip_lists().into_iter().flat_map(|(_, clips)| clips.iter().cloned()).collect();
+        named.extend(crate::fight_fx::style::FightLook::load(&content.files).unwrap().sounds.into_values().flat_map(|sound| sound.takes));
+        let ambience = crate::ambience::defs::Ambience::load(&content.files).unwrap();
+        named.extend(ambience.beds.into_iter().flat_map(|bed| bed.segments).chain(ambience.sounds.into_iter().flat_map(|sound| sound.takes)));
+        named.extend(crate::creature_sounds::Bank::load(&content.files, &content.creatures).unwrap().clips.into_iter().map(|clip| clip.path));
+        let mut shipped = FxHashSet::default();
+        for package in ["base", "core"] {
+            let mut folders = vec![assets.join("content").join(package).join("sounds")];
+            while let Some(folder) = folders.pop() {
+                for entry in std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+                    if entry.is_dir() {
+                        folders.push(entry);
+                    } else {
+                        shipped.insert(entry.strip_prefix(&assets).unwrap().to_string_lossy().into_owned());
+                    }
+                }
+            }
+        }
+        let mut missing: Vec<_> = named.difference(&shipped).collect();
+        let mut unheard: Vec<_> = shipped.difference(&named).collect();
+        (missing.sort(), unheard.sort());
+        assert!(missing.is_empty(), "named and not there: {missing:#?}");
+        assert!(unheard.is_empty(), "shipped and never heard: {unheard:#?}");
+        for path in &named {
+            let [left, right] = crate::ambience::tests::decode(path);
+            assert!(left.len() > RATE as usize / 200 && left.iter().chain(&right).all(|s| s.is_finite() && s.abs() < 1.6), "{path}");
+        }
+        for (sound, family) in &recorded.families {
+            for cue in [Cue::Step, Cue::Run, Cue::Hit] {
+                assert!(family.clips(cue).unwrap().0.len() >= 5, "{sound:?} {cue:?} is heard to repeat");
+            }
+            for cue in [Cue::Land, Cue::Place, Cue::Break] {
+                assert!(family.clips(cue).unwrap().0.len() >= 4, "{sound:?} {cue:?} is heard to repeat");
+            }
+        }
+    }
+
+    /// What is struck, stepped on and set down sounds as it is touched: the loudest of a step or
+    /// a tap comes within a tenth of a second of the click that made it.
+    #[test]
+    fn steps_and_taps_land_at_once() {
+        let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
+        let recorded = Recordings::load(&content.files).unwrap();
+        let window = RATE as usize / 50;
+        for (sound, family) in &recorded.families {
+            for path in [&family.step, &family.run, &family.hit].into_iter().flatten() {
+                let [left, _] = crate::ambience::tests::decode(path);
+                let loudest = left.windows(window).step_by(64).map(|w| w.iter().map(|s| s * s).sum::<f32>()).enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0;
+                let at = (loudest * 64 + window / 2) as f32 / RATE as f32;
+                assert!(at < 0.13, "{sound:?}: {path} is loudest {at:.2} s in");
+            }
+        }
+    }
+
+    /// Everything the player does and touches, and all that happens to them, is heard within
+    /// the everyday band, and thunder within the weather's, from overhead and from each
+    /// reach's nearest.
     #[test]
     fn everyday_sounds_and_thunder_are_heard_within_their_bands() {
         use crate::mix::tests::{measure, within};
         let content = voxmar_server::load_content(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")).unwrap();
         let recorded = Recordings::load(&content.files).unwrap();
         let mut heard = Vec::new();
-        let mut target: FxHashMap<Cue, (f32, f32)> = FxHashMap::default();
-        for sound in Sound::ALL {
+        let mut hear = |paths: &[String], gain: f32| heard.extend(paths.iter().map(|path| (path.clone(), measure(path)[0] * gain * MASTER)));
+        for material in recorded.families.values().chain(&recorded.materials) {
             for cue in Cue::ALL {
-                for v in 0..VARIANTS {
-                    let samples = render(sound, cue, mix(sound as u64 * 131 + cue as u64 * 17 + v));
-                    let level = loudness(&samples, 1);
-                    let entry = target.entry(cue).or_default();
-                    *entry = (entry.0 + level, entry.1 + 1.0);
-                    heard.push((format!("{sound:?} {cue:?} {v}"), level * cue.gain()));
+                if let Some((paths, gain, _)) = material.clips(cue) {
+                    hear(paths, cue.gain() * gain);
                 }
             }
         }
-        for (cue, paths) in [(Cue::Step, &recorded.swim), (Cue::Land, &recorded.splash)] {
-            heard.extend(paths.iter().map(|path| (path.clone(), measure(path)[0] * cue.gain() * RECORDED_GAIN)));
-        }
-        let pickup = Cue::Pickup.gain() * level(&target, Cue::Pickup) / ACTION_LOUDNESS;
-        heard.extend(recorded.pickup.iter().map(|path| (path.clone(), measure(path)[0] * pickup)));
+        hear(&recorded.pickup, Cue::Pickup.gain());
+        let place = Cue::Place.gain();
         for sound in recorded.actions.values() {
-            let gain = sound.volume * Cue::Place.gain() * level(&target, Cue::Place) / ACTION_LOUDNESS;
-            heard.extend(sound.sounds.iter().map(|path| (path.clone(), measure(path)[0] * gain)));
-            for brought in &sound.brings {
-                let gain = brought.volume * Cue::Place.gain() * level(&target, Cue::Place) / ACTION_LOUDNESS;
-                heard.extend(brought.sounds.iter().map(|path| (path.clone(), measure(path)[0] * gain)));
-            }
-            for way in &sound.ways {
-                let gain = way.volume * Cue::Place.gain() * level(&target, Cue::Place) / ACTION_LOUDNESS;
-                heard.extend(way.sounds.iter().map(|path| (path.clone(), measure(path)[0] * gain)));
-            }
+            hear(&sound.sounds, sound.volume * place);
+            sound.brings.iter().for_each(|brought| hear(&brought.sounds, brought.volume * place));
+            sound.ways.iter().for_each(|way| hear(&way.sounds, way.volume * place));
         }
+        recorded.events.values().for_each(|event| hear(&event.sounds, event.volume * place));
+        recorded.work_done.iter().for_each(|work| hear(&work.sounds, work.volume * place));
+        [&recorded.tool_worn, &recorded.tool_break].into_iter().for_each(|paths| hear(paths, Cue::Break.gain()));
+        hear(&recorded.fire.catch, recorded.fire.volume * place);
         let everyday = within(crate::mix::Category::Everyday, heard);
         let thunder = [(&recorded.thunder.near, 0.0), (&recorded.thunder.middle, NEAR_LIGHTNING), (&recorded.thunder.far, FAR_LIGHTNING)]
             .into_iter()
-            .flat_map(|(paths, distance)| paths.iter().map(move |path| (path.clone(), measure(path)[0] * thunder_gain(distance))));
+            .flat_map(|(paths, distance)| paths.iter().map(move |path| (path.clone(), measure(path)[0] * thunder_gain(distance) * MASTER)));
         let weather = within(crate::mix::Category::Weather, thunder);
         crate::mix::tests::all([everyday, weather]);
+    }
+
+    /// No take is heard twice running, all are heard in time, and each a little apart in pitch.
+    #[test]
+    fn takes_take_turns() {
+        let mut sources = Assets::<AudioSource>::default();
+        let takes: Vec<Handle<AudioSource>> = (0..5).map(|_| sources.add(AudioSource { bytes: Arc::from([]) })).collect();
+        let mut turns = Turns::default();
+        let heard: Vec<_> = (0..200).map(|_| turns.take(&takes, |take| take).unwrap().id()).collect();
+        assert!(heard.windows(2).all(|pair| pair[0] != pair[1]));
+        assert!(takes.iter().all(|take| heard.iter().filter(|id| **id == take.id()).count() > 15));
+        assert_eq!(turns.take(&takes[..1], |take| take).map(Handle::id), Some(takes[0].id()), "one alone is heard again");
+        assert!(turns.take(&takes[..0], |take| take).is_none());
+        assert!((0..200).map(|_| turns.between(0.9, 1.1)).all(|x| (0.9..=1.1).contains(&x)));
     }
 
     /// An action with ways heard only by what they bring awaits it only when done one of
@@ -2578,7 +2336,7 @@ mod tests {
             let mut app = App::new();
             app.insert_resource(GlobalVolume::new(global))
                 .insert_resource(Settings::default())
-                .insert_resource(Sfx { clips: FxHashMap::default(), materials: Vec::new(), material: Vec::new(), thunder: Default::default(), actions, brings: FxHashMap::default(), ways: FxHashMap::default(), awaiting: Vec::new(), when_done: FxHashSet::default(), brought_within: FxHashMap::default(), clicked: Vec::new(), catch: Vec::new(), work_done: Vec::new(), wore: Default::default(), counter: 0 })
+                .insert_resource(Sfx { actions, when_done: FxHashSet::default(), ..default() })
                 .insert_resource(net)
                 .add_systems(Update, play_actions);
             // Crafting has no sound here: nothing plays for it.
@@ -2586,7 +2344,7 @@ mod tests {
             app.world().resource::<crate::net::Net>().propose(craft, voxmar_engine::action::ActionTarget::Slot(1));
             app.update();
             app.update();
-            let playing = app.world_mut().query::<&AudioPlayer>().iter(app.world()).count();
+            let playing = app.world_mut().query::<&Voice>().iter(app.world()).count();
             assert_eq!(playing, started, "volume {global:?}");
             assert!(app.world().resource::<crate::net::Net>().take_proposed().is_empty());
         }
@@ -2607,13 +2365,13 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(GlobalVolume::new(Volume::Linear(1.0)))
             .insert_resource(Settings::default())
-            .insert_resource(Sfx { clips: FxHashMap::default(), materials: Vec::new(), material: Vec::new(), thunder: Default::default(), actions, brings: FxHashMap::default(), ways: FxHashMap::default(), awaiting: Vec::new(), when_done: [tend_bees].into_iter().collect(), brought_within: FxHashMap::default(), clicked: Vec::new(), catch: Vec::new(), work_done: Vec::new(), wore: Default::default(), counter: 0 })
+            .insert_resource(Sfx { actions, when_done: [tend_bees].into_iter().collect(), ..default() })
             .insert_resource(net)
             .insert_resource(Time::<()>::default())
             .insert_resource(LocalPlayer::default())
             .add_message::<Done>()
             .add_systems(Update, action_sounds());
-        let playing = |app: &mut App| app.world_mut().query::<&AudioPlayer>().iter(app.world()).count();
+        let playing = |app: &mut App| app.world_mut().query::<&Voice>().iter(app.world()).count();
         let cut = Done { at: IVec3::new(4, 64, 2), action: tend_bees, with: skep };
         let next_skep = Done { at: IVec3::new(5, 64, 2), ..cut };
         app.world_mut().write_message(cut);
@@ -2664,9 +2422,8 @@ mod tests {
     }
 
     /// `cargo test --profile iter -p voxmar_client weather_sound_preview -- --ignored`
-    /// writes the recorded thunder (at the volume of a strike 100, 500 and 1500 blocks
-    /// away), swimming strokes and splashes to `target/sound_preview/`, as the game plays
-    /// them; `ambience_preview` has the rain and water beds.
+    /// writes the recorded thunder (at the volume of a strike 100, 500 and 1500 blocks away) to
+    /// `target/sound_preview/`, as the game plays it; `ambience_preview` has the rain.
     #[test]
     #[ignore]
     fn weather_sound_preview() {
@@ -2685,35 +2442,6 @@ mod tests {
             }
         }
         std::fs::write(dir.join("thunder.wav"), wav(&thunder)).unwrap();
-        let mut water = Vec::new();
-        for (list, cue, every) in [(&recorded.swim, Cue::Step, 0.9), (&recorded.splash, Cue::Land, 3.6)] {
-            for path in list {
-                let [left, right] = crate::ambience::tests::decode(path);
-                let gain = cue.gain() * RECORDED_GAIN * MASTER;
-                water.extend(left.iter().zip(&right).map(|(l, r)| 0.5 * (l + r) * gain));
-                water.extend(gap(every - left.len() as f32 / RATE as f32));
-            }
-        }
-        std::fs::write(dir.join("water.wav"), wav(&water)).unwrap();
         println!("wrote {}", dir.display());
-    }
-
-    /// `cargo test -p voxmar_client sfx_preview -- --ignored` writes every cue, one after
-    /// another, to `target/sfx_preview.wav` for listening.
-    #[test]
-    #[ignore]
-    fn sfx_preview() {
-        let mut all = Vec::new();
-        for sound in Sound::ALL {
-            for cue in Cue::ALL {
-                for v in 0..2 {
-                    all.extend(render(sound, cue, v).iter().map(|s| s * cue.gain()));
-                    all.extend(std::iter::repeat_n(0.0, RATE as usize / 4));
-                }
-            }
-            all.extend(std::iter::repeat_n(0.0, RATE as usize / 2));
-        }
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/sfx_preview.wav");
-        std::fs::write(path, wav(&all)).unwrap();
     }
 }
