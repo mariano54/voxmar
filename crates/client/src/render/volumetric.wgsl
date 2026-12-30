@@ -108,8 +108,10 @@ const FLASH_LIGHT = vec3(1.2, 1.3, 1.6);
 const SUN_LOOKS = vec2(12.0, 48.0);
 const SUN_SHADE: f32 = 0.42;
 // How much more sky light cloud takes than shaded ground does, and sunlight off the land.
-const CLOUD_AMBIENT: f32 = 1.55;
+const CLOUD_AMBIENT: f32 = 1.35;
 const CLOUD_BOUNCE: f32 = 0.16;
+// How much of the sun comes down through thin cloud to its underside.
+const SUN_THROUGH: f32 = 0.42;
 
 // What a stretch of air adds to the view, and how much of what lies behind it shows.
 struct Air {
@@ -314,10 +316,12 @@ fn cloud_layer(a: Atmosphere, eye: vec3<f32>, direction: vec3<f32>, distance: f3
             // Sky light, less of it low down, where the cloud above hides the sky.
             let ambient = sky_base * mix(0.72, 1.1, h) + from_under * mix(1.0, 0.35, h) * (1.0 - 0.5 * density);
             // Lightning inside the cloud lights it from within, a few hundred blocks round.
-            var inner = vec3(0.0);
+            // And sunlight come down through the cloud, more where it is thinner, so an underside
+            // is modelled in soft greys from its bright rim to its heart rather than one flat tone.
+            var inner = sunlight * max(to_sun.y, 0.0) * SUN_THROUGH * exp(-2.6 * max(dh.z, 0.0)) * (1.0 - 0.8 * storm);
             if a.cloud_flash.w > 0.0 {
                 let to_flash = p - a.cloud_flash.xyz;
-                inner = FLASH_LIGHT * a.cloud_flash.w * exp(-dot(to_flash, to_flash) / (FLASH_REACH * FLASH_REACH));
+                inner += FLASH_LIGHT * a.cloud_flash.w * exp(-dot(to_flash, to_flash) / (FLASH_REACH * FLASH_REACH));
             }
             color += through * alpha * (lit + ambient + flash + inner);
             weighted += through * alpha * at;

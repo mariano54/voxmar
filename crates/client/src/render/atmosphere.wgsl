@@ -450,17 +450,18 @@ const CLOUD_BASE_SOFTNESS: f32 = 8.0;
 // that is (above 0, heart deepest, its heads and creases showing), for the
 // eye at `eye` (see `cloud_core`). `billows` (0..1, for samples near enough to show them)
 // lets 3D puffs eat into its edges and tops, so heaped cloud is lumpy rather than smooth.
-fn cloud_density_h(a: Atmosphere, p: vec3<f32>, eye: vec3<f32>, billows: f32) -> vec2<f32> {
+fn cloud_density_h(a: Atmosphere, p: vec3<f32>, eye: vec3<f32>, billows: f32) -> vec3<f32> {
     let range = cloud_lift_range(a);
     if a.clouds.z < 0.005 || p.y <= a.cloud_shape.x - range || p.y >= a.cloud_shape.y + range {
-        return vec2(0.0);
+        return vec3(0.0);
     }
     let offset = p.xz - eye.xz;
     let h = cloud_height(a, p, cloud_lift(a, offset));
     if h <= 0.0 || h >= 1.0 {
-        return vec2(0.0);
+        return vec3(0.0);
     }
     var core = cloud_core(a, offset, h);
+    var depth = core;
     if billows > 0.0 && core > -0.35 {
         // Heads of cauliflower, big ones made of smaller, carried with the cloud and slowly
         // turning over: noise folded about its middle, which bulges between sharp creases.
@@ -471,12 +472,15 @@ fn cloud_density_h(a: Atmosphere, p: vec3<f32>, eye: vec3<f32>, billows: f32) ->
         let knobs = 1.0 - abs(2.0 * value_noise3(q * 2.6 + 23.0) - 1.0);
         let lump = heads * 0.48 + puffs * 0.33 + knobs * 0.19;
         // They swell and eat its edges, tops most, and leave its heart and flat base alone.
-        core += (lump - 0.64) * mix(0.55, 1.05, a.clouds.w) * mix(0.45, 1.15, h) * billows * (1.0 - saturate(core * 1.1));
+        // Where there is hardly any cloud they only eat, or stray crumbs of it litter the sky.
+        let swell = (lump - 0.64) * mix(0.55, 1.05, a.clouds.w) * mix(0.45, 1.15, h) * billows * (1.0 - saturate(core * 1.1));
+        core += min(swell, max(swell, 0.0) * smoothstep(-0.3, 0.02, core));
+        depth = core + (lump - 0.6) * 0.9 * billows;
     }
     // The underside thickens over its last few blocks rather than at once, so flying up
     // into a cloud is a gradual whiteout, not a wall (Mariano's playtest, 2026-10-06).
     let soft_base = smoothstep(0.0, CLOUD_BASE_SOFTNESS / max(a.cloud_shape.y - a.cloud_shape.x, 1.0), h);
-    return vec2(saturate(core * cloud_edge(a)) * soft_base, h);
+    return vec3(saturate(core * cloud_edge(a)) * soft_base, h, depth);
 }
 
 fn cloud_density(a: Atmosphere, p: vec3<f32>, eye: vec3<f32>, billows: f32) -> f32 {
