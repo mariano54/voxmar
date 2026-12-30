@@ -952,6 +952,10 @@ pub struct CreatureDef {
     /// Whether its young fight back as its grown do; unset, they run (a piglet).
     #[serde(default)]
     pub young_fight: bool,
+    /// Blocks it keeps between the front of its face and whoever it fights, so all of it
+    /// and its tells stay in their view (`Creature::stands_off`); unset, `STAND`.
+    #[serde(default)]
+    pub stand: Option<f32>,
     /// The kind that now and then comes at the head of a group of it (`Leader`).
     #[serde(default)]
     pub leader: Option<Leader>,
@@ -1309,7 +1313,31 @@ pub struct Creature {
     pub leader: Option<(CreatureId, f32)>,
 }
 
+/// What a fighting creature keeps between its face and whoever it fights, unless it says.
+pub const STAND: f32 = 0.5;
+/// Further up or down than this is no level fight.
+const UNLEVEL: f32 = 0.6;
+/// Half a player's width.
+const PLAYER_HALF: f32 = crate::physics::player::WIDTH / 2.0;
+
 impl Creature {
+    /// How far its middle keeps from the middle of whoever it fights, at its individual
+    /// `scale`: its face short of theirs by `stand`, never out of its own shortest blow's
+    /// reach, and never closer than `clearance` past touching. It closes in, follows and
+    /// lunges no nearer, and steps back to it between blows. Only on a level with them (`dy`
+    /// up or down to their feet): at one on a step or down a hole it goes right up.
+    pub fn stands_off(&self, scale: f32, dy: f32, clearance: f32) -> f32 {
+        let half = self.def.body.size.0 * 0.5 * scale;
+        if dy.abs() > UNLEVEL {
+            return half + PLAYER_HALF + clearance;
+        }
+        let front = self.reach.max(self.def.body.size.0 * 0.5) * scale;
+        let shortest = self.def.attack.iter().chain(self.def.moves.iter().map(|m| &m.attack)).filter(|a| a.charge.is_none()).map(|a| a.reach).fold(f32::INFINITY, f32::min);
+        let wanted = front + PLAYER_HALF + self.def.stand.unwrap_or(STAND);
+        // As `edge` measures a blow's reach, a little inside it.
+        wanted.min(half + 0.3 + shortest - 0.1).max(half + PLAYER_HALF + clearance)
+    }
+
     /// Whether it fights back or hunts at all.
     pub fn fights(&self) -> bool {
         self.def.attack.is_some() && self.behaviours.iter().any(|b| matches!(b.behaviour, Behaviour::Defend | Behaviour::Hunt { .. }))

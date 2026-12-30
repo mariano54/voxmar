@@ -275,6 +275,17 @@ are let be. One who strikes a young one she goes for at once, from anywhere abou
 gives the young room gets her usual warning if they come near her instead. A kept one guards
 nothing. A wild boar guards within 6 blocks and huffs 1 second, a brown bear 8 and 1.2.
 
+## Standing off
+
+Dec 29. An attacker keeps where the player can read it. `Creature::stands_off` is how far its
+middle stays from theirs: the front of its face half a block (`STAND`; `stand` on a kind in
+creatures.ron) short of them, always inside its own shortest blow's reach, and never nearer
+than the body push. It closes, tracks and lunges no nearer than that, gives ground between blows
+when the player walks into it (more than a quarter block nearer), and a charge or a spring that
+reaches someone stops there with its front at them rather than on top of them. Only on level
+ground: at someone on a step or down a hole it goes right up, or it could not reach them. It
+moves nothing of the player's: they may still walk in as close as the body push lets them.
+
 ## Leaders
 
 Dec 29. Now and then something stronger comes at the head of a wild group: a kind of its own
@@ -286,7 +297,7 @@ flint in hand.
 
 | Leader | Leads | Its trick, which no guard stops | How it is told | The moment after |
 | --- | --- | --- | --- | --- |
-| Scarred wolf (level 16) | wolves, 22 groups in 100 | springs from 2.5 blocks off or more | flattens itself, 0.95 s | 1.4 s spent, 1.6 s dazed if it met a wall |
+| Scarred wolf (level 16) | wolves, 22 groups in 100 | springs, turn about with its bites | flattens itself, 0.95 s | 1.4 s spent, 1.6 s dazed if it met a wall |
 | Bristleback (8) | wild boar, 16 | charges, as Old Tusk does, slower and shorter: his lesson early | paws, crouched, 1.1 s | 1 s, 3 s dazed at a tree or a braced spear |
 | Brood crawler (11) | cave crawlers, 12 | rears over you and comes down; kept away from, it spits | rears up tall, 1.1 s | 1.3 s |
 | Hollow warden (10) | shamblers, 12 | both arms overhead | rears up tall, 1.2 s | 1.5 s |
@@ -296,10 +307,23 @@ sometimes, coins for the monsters, now and then a weapon or lockpicks, and a pag
 journal. The reckoning `a_leader_is_lost_by_trading_blows_and_won_by_dodging_the_heavy_ones`
 (engine/tests/first_fights.rs) holds the shape for a player a day or two in: trading blows
 loses or nearly, dodging the heavy ones wins with 20% to 85% of their health, in 8 to 32 s.
-On the clock (`first_age_fights_balanced`, 4 runs each), a brand-new player with a stone sword
-who never answers wins 2 in 4 against the scarred wolf and the bristleback, 1 in 4 against the
-hollow warden and never against the brood crawler; guarding alone wins all 8 against the first
-two and 2 in 8 against the others, whose heavy blow it does not stop. The bot does not dodge.
+On the clock (`first_age_fights_balanced`, 8 runs each) a brand-new player, 20 health and a stone
+sword, plays it three ways. **Open** never answers a blow. **Guarding** raises the guard for every
+other one. **Reading** steps aside from three heavy blows in four and guards every other plain
+one. The last two run once under a third of their health.
+
+| Leader | Open: won, died | Guarding: won, away, died | Reading: won, away, died | Health left, reading |
+| --- | --- | --- | --- | --- |
+| Scarred wolf | 3, 5 | 3, 5, 0 | 5, 2, 1 | 59% |
+| Bristleback | 4, 4 | 5, 3, 0 | 8, 0, 0 | 71% |
+| Brood crawler | 2, 6 | 0, 8, 0 | 6, 2, 0 | 49% |
+| Hollow warden | 2, 6 | 1, 6, 1 | 5, 3, 0 | 54% |
+
+So reading wins 24 of 32, the bristleback the gentlest teacher, and guarding alone wins 9 and gets away from 22: the
+heavy blow goes through the guard within some ten seconds, and a sprint (6.1 blocks a second)
+outruns every leader. Of the kinds a first day holds, boar, badger and aurochs fall to any of the
+three ways, a wolf kills an open player 1 time in 4, and a brown bear is not to be fought yet
+(0 of 12) but can be run from (8 of 8). `FIGHT_ONLY`, `FIGHT_RUNS` and `FIGHT_GUARD` pick what runs.
 Tests: `a_leader_comes_at_the_head_of_its_kind_after_the_first_day` (server); `leaders_probe`
 prints what spawns by biome on the first night, later nights and by day.
 

@@ -141,7 +141,8 @@ fn a_charge_runs_straight_and_strikes_the_first_player_in_its_way() {
     let told = field.told();
     assert!(matches!(told.as_slice(), [Defended::Hit | Defended::Missed]), "his blow was judged once, as a blow: {told:?}");
     let at = field.at();
-    assert!((at.z - 48.5).abs() < 2.0 && at.z < 48.5, "he stopped at the player, not past them: {at}");
+    let off = field.server.content.creatures.get(field.server.creatures.live[&field.tusk].species).stands_off(1.0, 0.0, 0.0);
+    assert!((48.5 - at.z - off).abs() < 0.3, "he stopped with his front at the player, not on top of them: {at}, {off} wanted");
     assert!((at.x - 40.5).abs() < 0.05, "straight on: {at}");
 
     // Stepped aside as he comes: he runs on past, the whole of his charge.
