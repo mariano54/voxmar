@@ -145,7 +145,7 @@ class Glb:
         return out
 
 
-def draw(tri, uv, tex, size, yaw, pitch=-12.0, middle=(0, 0.5, -0.1), wide=1.9, ground=0.0, back=(176, 196, 214)):
+def draw(tri, uv, tex, size, yaw, pitch=-12.0, middle=(0, 0.5, -0.1), wide=1.9, ground=0.0, back=(176, 196, 214), plain=False, sun=(0.45, 0.80, 0.38)):
     """A picture of triangles in model space, seen from `yaw` degrees round (0 from behind,
     90 from its right) with a long lens; a floor of block squares slid by `ground`."""
     W, H = size
@@ -178,11 +178,10 @@ def draw(tri, uv, tex, size, yaw, pitch=-12.0, middle=(0, 0.5, -0.1), wide=1.9, 
     gz = np.where(hit, eye[2] + ray[..., 2] * np.where(hit, s, 0), 0)
     fine = ((np.floor(gx * 4) + np.floor((gz - ground) * 4)) % 2) * 0.03
     check = (np.floor(gx) + np.floor(gz - ground)) % 2
-    floor = np.array([0.42, 0.52, 0.31]) * (0.92 + 0.10 * check + fine)[..., None]
+    floor = np.full((H, W, 3), 0.62) if plain else np.array([0.42, 0.52, 0.31]) * (0.92 + 0.10 * check + fine)[..., None]
     img = np.where(hit[..., None], floor, img)
     z = np.where(hit, 1 / np.maximum(far * 0 + (np.where(hit, s, 1)) * -(ray @ eye_dir), 1e-6), 0.0)
-    sun = np.array([0.45, 0.80, 0.38])
-    sun = sun / np.linalg.norm(sun)
+    sun = np.array(sun) / np.linalg.norm(sun)
     # Its shadow on the floor.
     shadow = tri - (tri[..., 1:2] / sun[1]) * sun
     shadow[..., 1] = 0.0005

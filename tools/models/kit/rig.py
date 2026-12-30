@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .xf import V, frame, rx, slerp, turn
+from .xf import V, frame, rx, ry, rz, slerp, turn
 
 
 @dataclass
@@ -28,12 +28,28 @@ class Leg:
 
 
 @dataclass
+class Arm:
+    """An arm, from the collarbone out. `grip` is where the hand closes on what it holds: at
+    rest, the arm hanging, a haft runs forward through it and its edge looks down."""
+
+    name: str
+    left: bool
+    clav: str
+    upper: str
+    lower: str
+    hand: str
+    fingers: str
+    grip: str
+
+
+@dataclass
 class Rig:
     names: list = field(default_factory=list)
     parent: dict = field(default_factory=dict)
     at: dict = field(default_factory=dict)
     tip: dict = field(default_factory=dict)
     legs: list = field(default_factory=list)
+    arms: list = field(default_factory=list)
     # How far the lids grow to shut, and how big the animal is against the measures its
     # family's clips are written in (every distance they say is multiplied by it).
     lids: float = 0.1
@@ -108,6 +124,16 @@ CHANNELS = {
     "all.pitch": 0.0, "all.yaw": 0.0, "all.roll": 0.0, "all.x": 0.0, "all.y": 0.0, "all.z": 0.0,
 }
 FOOT = {"x": 0.0, "y": 0.0, "z": 0.0, "heel": 0.0, "toe": 0.0, "yaw": 0.0, "blade": 0.0, "knee": 0.0, "free": 0.0, "spread": 0.0, "upper": 0.0, "lower": 0.0}
+# An arm hangs at 0: `pitch` raises it forward, `out` to its side, `twist` turns it about
+# its own length (the thumb inward); then the elbow, the forearm's own turn, the
+# wrist (`wrist` cocks what is held up, `bend` folds the palm in, `roll` turns it), and how far
+# the hand is closed. With `ik` (0..1) the wrist goes to x, y, z in model
+# space instead, the elbow hanging `elbow_out` degrees out from straight down; with `hold`
+# (0..1) it goes to the haft in the other hand, `along` blocks toward its head.
+ARM = {
+    "shrug": 0.0, "reach": 0.0, "pitch": 0.0, "out": 0.0, "twist": 0.0, "elbow": 0.0, "turn": 0.0, "wrist": 0.0, "bend": 0.0, "roll": 0.0, "fist": 0.0,
+    "ik": 0.0, "x": 0.0, "y": 0.0, "z": 0.0, "elbow_out": 25.0, "hold": 0.0, "along": 0.0,
+}
 
 
 class Solver:
@@ -210,11 +236,60 @@ class Solver:
             rl = frame(ankle - knee, F[:, 1]) @ frame(c0 - b0, side0).T
             for bone, r, l in zip((leg.upper, leg.lower, leg.foot, leg.toe), (ru, rl, foot_turn, turn(f("toe"), f("yaw"), 0)), loose):
                 put(bone, slerp(r, l, free) if free > 1e-3 else r)
+        # The arm that only holds on comes after the one that wields.
+        for arm in sorted(rig.arms, key=lambda a: c.get(f"{a.name}.hold", 0.0)):
+            self._arm(arm, c, world, place, put, local, far)
+        # Anything else is keyed by its own name: a turn, a place, a size.
         for n in rig.names:
             if n not in out:
-                local(n, np.eye(3))
+                h = lambda k: c.get(f"{n}.{k}", 0.0)
+                move = V(h("x"), h("y"), h("z")) * rig.scale
+                local(n, turn(h("pitch"), h("yaw"), h("roll")), move, 1.0 + h("size"))
         whole = turn(g("all.pitch"), g("all.yaw"), g("all.roll"))
         if not np.allclose(whole, np.eye(3)) or any(abs(g(k)) > 1e-6 for k in ("all.x", "all.y", "all.z")):
             out["root"] = (whole, V(g("all.x"), g("all.y"), g("all.z")), 1.0)
         self.world, self.place = world, place
         return out
+
+    def _arm(self, arm, c, world, place, put, local, far):
+        rig = self.rig
+        f = lambda k: c.get(f"{arm.name}.{k}", ARM[k]) * far(k)
+        s = -1.0 if arm.left else 1.0
+        local(arm.clav, turn(0, s * f("reach"), s * f("shrug")))
+        up = world[arm.clav]
+        upper = up @ rx(f("pitch")) @ rz(s * f("out")) @ ry(s * f("twist"))
+        fore = upper @ rx(f("elbow"))
+        ik, hold = f("ik"), f("hold")
+        if ik > 0 or hold > 0:
+            shoulder = place[arm.clav] + up @ (rig.at[arm.upper] - rig.at[arm.clav])
+            to = V(f("x"), f("y"), f("z"))
+            if hold > 0:
+                other = next(a for a in rig.arms if a is not arm)
+                haft = place[other.grip] + world[other.grip] @ V(0, 0, -c.get(f"{arm.name}.along", 0.0) * rig.scale)
+                # The palm on the haft: the wrist stands off it toward the shoulder.
+                reach = np.linalg.norm(rig.at[arm.grip] - rig.at[arm.hand])
+                back = shoulder - haft
+                to = haft + back / max(np.linalg.norm(back), 1e-6) * reach
+                ik = hold
+            a0, b0, c0 = rig.at[arm.upper], rig.at[arm.lower], rig.at[arm.hand]
+            l1, l2 = np.linalg.norm(b0 - a0), np.linalg.norm(c0 - b0)
+            v = to - shoulder
+            d = np.clip(np.linalg.norm(v), abs(l1 - l2) * 1.05, (l1 + l2) * 0.998)
+            ax = v / max(np.linalg.norm(v), 1e-9)
+            pole = up @ rz(s * f("elbow_out")) @ V(0, -1, 0.35)
+            pole = pole - ax * np.dot(pole, ax)
+            pole = pole / max(np.linalg.norm(pole), 1e-9)
+            ang = np.arccos(np.clip((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1))
+            elbow = l1 * (np.cos(ang) * ax + np.sin(ang) * pole)
+            # The elbow's own axis, across the arm's bend, is the x of its bones at rest.
+            across = np.cross(pole, ax)
+            across = across / np.linalg.norm(across)
+            side = V(1, 0, 0)
+            ru = frame(elbow, across) @ frame(b0 - a0, side).T
+            rl = frame(ax * d - elbow, across) @ frame(c0 - b0, side).T
+            upper, fore = slerp(upper, ru, ik), slerp(fore, rl, ik)
+        put(arm.upper, upper)
+        put(arm.lower, fore @ ry(s * f("turn")))
+        local(arm.hand, turn(f("wrist"), s * f("roll"), -s * f("bend")))
+        local(arm.fingers, rz(-s * f("fist") * 95))
+        local(arm.grip, np.eye(3))

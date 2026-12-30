@@ -87,7 +87,7 @@ class Clip:
 
 def mirrored(clip, name):
     """The same clip done to the other side."""
-    swap = {"fl": "fr", "fr": "fl", "hl": "hr", "hr": "hl", "ear_l": "ear_r", "ear_r": "ear_l"}
+    swap = {"fl": "fr", "fr": "fl", "hl": "hr", "hr": "hl", "al": "ar", "ar": "al", "ear_l": "ear_r", "ear_r": "ear_l"}
 
     def flip(pose):
         out = {}
