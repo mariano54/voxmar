@@ -51,6 +51,7 @@ pub struct HitLook {
     pub weigh: Weigh,
     pub sparks: Burst,
     pub tufts: Burst,
+    #[serde(default)]
     pub mark: MarkStyle,
 }
 
@@ -79,6 +80,13 @@ pub struct MarkStyle {
     pub colour: (f32, f32, f32),
     pub strong: (f32, f32, f32),
     pub big: f32,
+}
+
+impl Default for MarkStyle {
+    /// A hit given without one leaves a plain white mark.
+    fn default() -> Self {
+        MarkStyle { life: 0.13, size: 0.6, least: 0.4, most: 1.1, colour: (1.5, 1.5, 1.5), strong: (3.0, 1.9, 0.6), big: 1.35 }
+    }
 }
 
 /// How a flinch is sized: a creature `mass` cubic blocks big (its width squared by its
@@ -702,6 +710,9 @@ mod tests {
         for weigh in ["(mass: 0, light: 1.8, heavy: 0.4, glancing: 0.7, telling: 1.5)", "(mass: 0.5, light: 0.5, heavy: 0.4, glancing: 0.7, telling: 1.5)", "(mass: 0.5, light: 1.8, heavy: 2, glancing: 0.7, telling: 1.5)", "(mass: 0.5, light: 1.8, heavy: 0.4, glancing: 0, telling: 1.5)", "(mass: 0.5, light: 1.8, heavy: 0.4, glancing: 0.7, telling: 9)"] {
             assert!(with(&weighed(weigh)).unwrap_err().contains("hit.weigh"), "{weigh} let through");
         }
+        assert!(with("(glint: (life: 9, size: 0.4, colour: (1, 1, 1), heavy: (1, 0, 0)))").unwrap_err().contains("glint"));
+        let marked = weighed("()").replace(", weigh: ()", ", mark: (life: 0.1, size: 1, least: 2, most: 1, colour: (1, 1, 1), strong: (1, 1, 1), big: 1)");
+        assert!(with(&marked).unwrap_err().contains("hit.mark"));
         let stagger = |sway: f32, rate: f32, ease: f32, rear: f32| {
             format!(
                 "(stagger: (stance: (nod: 0.5, crouch: 0.1, rear: {rear}, lean: -0.1, paw: 0), sway: {sway}, sway_rate: {rate}, ease: {ease}, sparks: (count: 6, speed: 0.8, life: 0.7, size: 0.06)))"

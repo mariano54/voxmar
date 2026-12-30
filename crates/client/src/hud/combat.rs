@@ -1140,7 +1140,8 @@ mod tests {
         format!(
             r#"(meter: (width: 24, height: 3, below: 12, frame: (0,0,0), empty: (0,0,0), fill: (0,0,0), beat: (0,0,0), buffer: (0,0,0), linger: 3.0),
             pips: (size: 3, gap: 2, off: (0,0,0), on: (0,0,0), ready: (0,0,0)),
-            splats: ({splats}))"#
+            splats: ({splats}),
+            mark: (size: 17, seconds: 0.2, pop: 1.5, color: (0,0,0), strong: (0,0,0), kill: (0,0,0)))"#
         )
     }
 
@@ -1196,7 +1197,7 @@ mod tests {
         let tiny = style_with(&format!("{good}, {}, flash: (color: (0,0,0), seconds: 0.6)", KINDS.replacen("\"plain\": (color: (0,0,0))", "\"plain\": (color: (0,0,0), scale: 1)", 1)));
         assert!(CombatStyle::load(&[file("core", &tiny)]).unwrap_err().contains("plain splat's scale"));
         // The meter's and pips' sizes: nothing, or never ending, is refused too.
-        for (from, to, says) in [("width: 24", "width: 0", "meter.width"), ("width: 24", "width: inf", "meter.width"), ("height: 3,", "height: 0,", "meter.height"), ("height: 3,", "height: inf,", "meter.height"), ("size: 3", "size: 0", "pips.size"), ("size: 3", "size: inf", "pips.size")] {
+        for (from, to, says) in [("width: 24", "width: 0", "meter.width"), ("width: 24", "width: inf", "meter.width"), ("height: 3,", "height: 0,", "meter.height"), ("height: 3,", "height: inf,", "meter.height"), ("size: 3", "size: 0", "pips.size"), ("size: 3", "size: inf", "pips.size"), ("size: 17", "size: 0", "mark.size"), ("pop: 1.5", "pop: inf", "mark.pop")] {
             let refused = CombatStyle::load(&[file("core", &with(good, 0.6).replacen(from, to, 1))]).unwrap_err();
             assert!(refused.contains(says), "{to}: {refused}");
         }
