@@ -15,6 +15,9 @@ use crate::world::ClientWorld;
 const LOOKS: f32 = 1.5;
 /// How far their bed may be from where the server has them stand.
 const REACH: i32 = 2;
+/// How long a cheer goes on, and from one mouthful to the next.
+const CHEERS: f32 = 2.0;
+const MOUTHFUL: f32 = 4.6;
 /// How long each of two who talk goes on before the other does.
 const TURN: f32 = 3.4;
 
@@ -40,29 +43,61 @@ pub struct Life {
     ground: Option<usize>,
     talk: Option<usize>,
     listen: Option<usize>,
-    wave: Option<usize>,
+    /// How they greet: with a hand up from whatever they do, or standing to it (a bow).
+    greets: Option<usize>,
     nod: Option<usize>,
+    eats: [Option<usize>; 2],
+    trade: Option<usize>,
+    cower: Option<usize>,
+    cheer: Option<usize>,
+    carry: Option<usize>,
+    /// How many of their walks they carry something on, how many they have set out on, and
+    /// how long they have been going.
+    loads: f32,
+    walks: u32,
+    going: f32,
+    /// Seconds into a cheer, or until one begins.
+    cheering: Option<f32>,
     seed: u32,
     waits: f32,
     was: Option<(Pose, IVec3)>,
     now: Doing,
     greeting: Option<f32>,
+    /// Whether their greeting is made from the waist up.
+    upper: bool,
 }
 
 impl Life {
-    pub fn new(rig: &Rig, works: &[Work], seed: u32) -> Self {
+    /// Someone who works by `works`, greets by the clip `greets` (a wave unless said) and
+    /// carries something on the share `loads` of their walks.
+    pub fn new(rig: &Rig, works: &[Work], greets: Option<&str>, loads: f32, seed: u32) -> Self {
         let clip = |name: &str| rig.clip(name);
+        let upper = clip(greets.unwrap_or("wave")).is_some_and(|c| rig.clips[c].meta.upper);
         Self {
+            upper,
             works: works.iter().filter_map(|w| Some((rig.clip(&w.clip)?, w.at.clone()))).collect(),
             sleep: clip("sleep"),
             sit: clip("sit"),
             ground: clip("sit_ground"),
             talk: clip("talk"),
             listen: clip("listen"),
-            wave: clip("wave"),
+            greets: clip(greets.unwrap_or("wave")),
             nod: clip("nod"),
+            eats: [clip("eat"), clip("drink")],
+            trade: clip("trade"),
+            cower: clip("cower"),
+            cheer: clip("cheer"),
+            carry: clip("carry"),
+            loads,
             seed,
             ..Self::default()
+        }
+    }
+
+    /// Something worth it: they cheer, a moment on.
+    pub fn cheers(&mut self) {
+        if self.cheering.is_none() {
+            self.cheering = Some(-0.2 - 0.7 * unit_from(mix(u64::from(self.seed), 74)));
         }
     }
 
@@ -76,14 +111,41 @@ impl Life {
         let mut doing = Doing::default();
         if let Some(t) = self.greeting.as_mut() {
             *t += dt;
-            doing.over = if unit_from(mix(u64::from(self.seed), 71)) < 0.7 { self.wave } else { self.nod };
+            // A bow is made standing still; a hand goes up, or the head nods, over anything.
+            let hails = if self.upper { if unit_from(mix(u64::from(self.seed), 71)) < 0.7 { self.greets } else { self.nod } } else { self.greets };
+            if self.upper {
+                doing.over = hails;
+            } else if !go {
+                doing.act = hails;
+            }
             doing.talks = *t > 0.3 && *t < 1.5;
             if *t > 2.0 {
                 self.greeting = None;
             }
         }
+        if let Some(t) = self.cheering.as_mut() {
+            *t += dt;
+            if *t > CHEERS {
+                self.cheering = None;
+            } else if *t > 0.0 && !go && !matches!(pose, Pose::Resting | Pose::Cowering | Pose::Eating) {
+                return Doing { act: self.cheer, ..doing };
+            }
+        }
         if go {
             self.was = None;
+            if self.going == 0.0 {
+                self.walks += 1;
+            }
+            self.going += dt;
+            // Off somewhere with their arms full, now and then; not at a run.
+            let laden = unit_from(mix(u64::from(self.seed), 300 + u64::from(self.walks))) < self.loads;
+            if laden && self.going > 0.6 && pose != Pose::Cowering && doing.over.is_none() {
+                doing.over = self.carry;
+            }
+            return doing;
+        }
+        self.going = 0.0;
+        if doing.act.is_some() {
             return doing;
         }
         let cell = (at + Vec3::Y * 0.2).floor().as_ivec3();
@@ -93,6 +155,10 @@ impl Life {
             self.waits = LOOKS * (0.8 + 0.4 * unit_from(mix(u64::from(self.seed), 72)));
             self.now = match pose {
                 Pose::Resting => self.rests(world, cell),
+                // At a meal, and at a talk, they keep the seat they have.
+                Pose::Eating | Pose::Talking => Doing { act: self.sit.filter(|_| seated(world, cell)), ..Doing::default() },
+                Pose::Trading => Doing { act: self.trade, ..Doing::default() },
+                Pose::Cowering => Doing { act: self.cower, ..Doing::default() },
                 Pose::Working => self.works(world, at, cell),
                 _ => Doing::default(),
             };
@@ -100,18 +166,25 @@ impl Life {
         if pose == Pose::Talking && self.greeting.is_none() {
             // Turn and turn about: the two of a pair by their own numbers.
             let speaks = ((now / TURN) as u64 + u64::from(self.seed)).is_multiple_of(2);
-            return Doing { act: if speaks { self.talk } else { self.listen }, talks: speaks, ..doing };
+            let says = if speaks { self.talk } else { self.listen };
+            return match self.now.act {
+                Some(sits) => Doing { act: Some(sits), over: if speaks { self.talk } else { None }, talks: speaks, ..doing },
+                None => Doing { act: says, talks: speaks, ..doing },
+            };
+        }
+        if pose == Pose::Eating && doing.over.is_none() {
+            // A bite or a swallow, and a while to enjoy it.
+            let at = (now + unit_from(mix(u64::from(self.seed), 73)) * MOUTHFUL) / MOUTHFUL;
+            let which = usize::from(unit_from(mix(u64::from(self.seed), 500 + at as u64)) < 0.45);
+            doing.over = self.eats[which].filter(|_| at.fract() < 0.55);
         }
         Doing { over: doing.over, talks: doing.talks, ..self.now }
     }
 
     fn rests(&self, world: &ClientWorld, cell: IVec3) -> Doing {
         let tagged = |c: IVec3, tag: &str| world.block(c).is_some_and(|b| world.registry.def(b).has_tag(tag));
-        // On a seat: the server has their feet where one sat there has them.
-        for c in [cell, cell - IVec3::Y] {
-            if tagged(c, "seat") {
-                return Doing { act: self.sit, ..Doing::default() };
-            }
+        if seated(world, cell) {
+            return Doing { act: self.sit, ..Doing::default() };
         }
         let mut near: Vec<IVec3> = (-REACH..=REACH).flat_map(|x| (-1..=1).flat_map(move |y| (-REACH..=REACH).map(move |z| cell + IVec3::new(x, y, z)))).filter(|&c| tagged(c, "bed")).collect();
         near.sort_by_key(|c| (*c - cell).length_squared());
@@ -156,6 +229,12 @@ impl Life {
 /// How high a bed is lain on.
 const MATTRESS: f32 = 0.5;
 
+/// Whether someone whose feet are in `cell` is on a seat: the server has them where one sat
+/// there has theirs.
+fn seated(world: &ClientWorld, cell: IVec3) -> bool {
+    [cell, cell - IVec3::Y].into_iter().any(|c| world.block(c).is_some_and(|b| world.registry.def(b).has_tag("seat")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,7 +269,7 @@ mod tests {
     fn they_rest_on_what_is_there() {
         let rig = wardrobe();
         let cell = FEET.floor().as_ivec3();
-        let rest = |set: &[(IVec3, &str)]| Life::new(&rig, &[], 1).frame(&world(set), Pose::Resting, FEET, false, 0.0, 0.05);
+        let rest = |set: &[(IVec3, &str)]| Life::new(&rig, &[], None, 0.0, 1).frame(&world(set), Pose::Resting, FEET, false, 0.0, 0.05);
         let abed = rest(&[(cell + IVec3::X, "oak_bed")]);
         assert_eq!(done(&rig, abed), Some("sleep"));
         assert!(abed.at.is_some_and(|at| at.distance(FEET + Vec3::X) < 0.8), "lies at {:?}", abed.at);
@@ -205,12 +284,12 @@ mod tests {
         let rig = wardrobe();
         let cell = FEET.floor().as_ivec3();
         let works = [Work { clip: "pitch".into(), at: vec!["hay_bale".into()] }, Work { clip: "lean".into(), at: vec![] }];
-        let work = |set: &[(IVec3, &str)]| Life::new(&rig, &works, 1).frame(&world(set), Pose::Working, FEET, false, 0.0, 0.05);
+        let work = |set: &[(IVec3, &str)]| Life::new(&rig, &works, None, 0.0, 1).frame(&world(set), Pose::Working, FEET, false, 0.0, 0.05);
         let hay = work(&[(cell + IVec3::X * 2, "hay_bale")]);
         assert_eq!(done(&rig, hay), Some("pitch"));
         assert!(hay.yaw.is_some_and(|yaw| (yaw + std::f32::consts::FRAC_PI_2).abs() < 0.01), "turned {:?}", hay.yaw);
         assert_eq!(done(&rig, work(&[])), Some("lean"));
-        let going = Life::new(&rig, &works, 1).frame(&world(&[]), Pose::Working, FEET, true, 0.0, 0.05);
+        let going = Life::new(&rig, &works, None, 0.0, 1).frame(&world(&[]), Pose::Working, FEET, true, 0.0, 0.05);
         assert_eq!(going.act, None, "on their way they work at nothing");
     }
 
@@ -219,7 +298,7 @@ mod tests {
     fn talk_goes_turn_and_turn_about() {
         let rig = wardrobe();
         let world = world(&[]);
-        let (mut one, mut other) = (Life::new(&rig, &[], 4), Life::new(&rig, &[], 7));
+        let (mut one, mut other) = (Life::new(&rig, &[], None, 0.0, 4), Life::new(&rig, &[], None, 0.0, 7));
         let mut spoke = [0, 0];
         for i in 0..40 {
             let now = i as f32 * 0.5;
@@ -228,5 +307,31 @@ mod tests {
             spoke = [spoke[0] + u32::from(both[0]), spoke[1] + u32::from(both[1])];
         }
         assert!(spoke[0] > 10 && spoke[1] > 10, "{spoke:?}");
+    }
+
+    /// At a meal they sit on what seat there is and take a mouthful now and then; frightened
+    /// they cower, and hand over what is traded; walking, some have their arms full.
+    #[test]
+    fn meals_trades_fright_and_loads_show() {
+        let rig = wardrobe();
+        let cell = FEET.floor().as_ivec3();
+        let inn = world(&[(cell, "oak_stool")]);
+        let name = |clip: Option<usize>| clip.map(|c| rig.clips[c].name.clone());
+        let mut life = Life::new(&rig, &[], None, 1.0, 3);
+        let mut mouthfuls = std::collections::BTreeSet::new();
+        for i in 0..400 {
+            let doing = life.frame(&inn, Pose::Eating, FEET, false, i as f32 * 0.1, 0.1);
+            assert_eq!(name(doing.act).as_deref(), Some("sit"));
+            mouthfuls.insert(name(doing.over));
+        }
+        assert_eq!(mouthfuls, [None, Some("eat".into()), Some("drink".into())].into());
+        for (pose, clip) in [(Pose::Trading, "trade"), (Pose::Cowering, "cower")] {
+            assert_eq!(name(life.frame(&world(&[]), pose, FEET, false, 0.0, 0.1).act).as_deref(), Some(clip));
+        }
+        let laden = (0..20).map(|_| life.frame(&inn, Pose::Idle, FEET, true, 0.0, 0.1)).last().unwrap();
+        assert_eq!(name(laden.over).as_deref(), Some("carry"));
+        life.cheers();
+        let cheered = (0..20).any(|_| name(life.frame(&inn, Pose::Idle, FEET, false, 0.0, 0.1).act).as_deref() == Some("cheer"));
+        assert!(cheered, "no cheer");
     }
 }

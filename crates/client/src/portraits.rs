@@ -501,7 +501,7 @@ impl Sitter {
             return Self::Modelled(model, stands);
         }
         // One of their calling, as they stand in the world.
-        if let Some(look) = body.person.as_deref().and_then(|kind| wardrobe.people.villager(kind, &body.colours, &Traits::default(), 11)) {
+        if let Some(look) = body.person.as_deref().and_then(|kind| wardrobe.people.villager(kind, &body.colours, &Traits::default(), 11, 0)) {
             let (rig, moves, dyed) = wardrobe.sitter(&look);
             let mut animator = Animator::new(&rig, &moves, 11, false);
             animator.frame(&rig, &moves, &Frame { dt: 1e-3, ..Default::default() });

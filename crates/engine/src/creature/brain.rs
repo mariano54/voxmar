@@ -89,6 +89,12 @@ pub enum Pose {
     Working,
     /// Stopped to talk with a neighbour or a player.
     Talking,
+    /// At a meal or a drink, seated or standing.
+    Eating,
+    /// Handing a player what they traded for.
+    Trading,
+    /// Frightened, arms over their head.
+    Cowering,
 }
 
 /// A player as a creature sees them.

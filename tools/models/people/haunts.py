@@ -87,48 +87,66 @@ def shambler():
 
 # --- The hollow warden --------------------------------------------------------------------
 
-GRIM = P(
-    y=-0.040, hl__x=-0.055, hr__x=0.055, hl__yaw=18, hr__yaw=-18, hl__z=-0.02, hr__z=0.03, chest__pitch=-9, head__pitch=-4,
-    al__pitch=8, al__out=20, al__elbow=26, al__fist=0.9, al__twist=22, ar__pitch=8, ar__out=22, ar__elbow=22, ar__fist=0.9, ar__twist=22,
-)
+# Its blade is wielded in both hands: the right at the guard, the left at the pommel.
+BOTH = P(ar__ik=1, ar__aim=1, ar__fist=1.0, ar__elbow_out=34, al__hold=1, al__along=-0.17, al__fist=1.0, al__elbow_out=30)
+
+
+def _blade(x, y, z, up, across=0, edge=0, **more):
+    """The right hand there, the blade pointing `up` and `across`."""
+    return P(BOTH, ar__x=x, ar__y=y, ar__z=z, ar__up=up, ar__across=across, ar__edge=edge, **more)
+
+
+GRIM = P(y=-0.040, hl__x=-0.055, hr__x=0.055, hl__yaw=18, hr__yaw=-18, hl__z=-0.02, hr__z=0.03, chest__pitch=-9, head__pitch=-4)
+# At rest, its point in the ground before it and both hands on it.
+PLANTED = P(GRIM, _blade(0.02, 1.17, -0.33, -88, 0, 90))
 
 
 def warden():
     out = []
-    heave = lambda t: {"chest.pitch": 2.4 * np.sin(2 * np.pi * t / 4.0), "al.shrug": 3 * np.sin(2 * np.pi * t / 4.0), "ar.shrug": 3 * np.sin(2 * np.pi * t / 4.0), "y": 0.006 * np.sin(2 * np.pi * t / 4.0)}
-    out.append(over("warden.idle", 8.0, True, [(0.0, P(GRIM, head__yaw=0)), (2.6, P(GRIM, head__yaw=0)), (3.6, P(GRIM, head__yaw=26, chest__yaw=6)), (5.2, P(GRIM, head__yaw=26, chest__yaw=6)), (6.4, P(GRIM, head__yaw=-14, chest__yaw=-3))], GRIM, fn=heave, still=True))
+    heave = lambda t: {"chest.pitch": 2.4 * np.sin(2 * np.pi * t / 4.0), "y": 0.006 * np.sin(2 * np.pi * t / 4.0)}
+    out.append(over("warden.idle", 8.0, True, [(0.0, P(PLANTED, head__yaw=0)), (2.6, P(PLANTED, head__yaw=0)), (3.6, P(PLANTED, head__yaw=26, chest__yaw=6)), (5.2, P(PLANTED, head__yaw=26, chest__yaw=6)), (6.4, P(PLANTED, head__yaw=-14, chest__yaw=-3))], PLANTED, fn=heave, still=True))
 
-    def gait(name, stride, seconds, lean, swing):
+    def gait(name, stride, seconds, lean, swing, held, free):
         g = Gait(stride=stride, seconds=seconds, falls=FALLS, duty=(0.63, 0.63), lift=(0.095, 0.095), mid=(0, 0.02), narrow=-0.020, land=(12, 12), push=(-20, -20), fold=(-14, -14))
 
         def body(p):
-            o = {k: v for k, v in GRIM.items() if not k.startswith(("hl.", "hr."))}
+            o = {k: v for k, v in P(GRIM, held).items() if not k.startswith(("hl.", "hr."))}
             # Each foot comes down like a dropped anvil: the body sinks onto it and heaves up.
             stamp = np.exp(-((p * 2) % 1.0) * 6.0)
             o.update({
-                "y": -0.035 - 0.040 * stamp + wave(p, 0.014, 0.33, 2), "x": wave(p, -0.048, 0.30), "pelvis.roll": wave(p, -5, 0.27), "pelvis.yaw": wave(p, -9), "chest.roll": wave(p, 7, 0.30), "chest.yaw": wave(p, 13, 0.02),
-                "chest.pitch": lean - 4 * stamp, "head.pitch": -4 + 4 * stamp, "head.yaw": wave(p, -5, 0.02),
-                "al.pitch": 8 - swing * np.cos(2 * np.pi * (p - 0.05)), "ar.pitch": 8 + swing * np.cos(2 * np.pi * (p - 0.05)),
+                "y": -0.035 - 0.040 * stamp + wave(p, 0.014, 0.33, 2), "x": wave(p, -0.048, 0.30), "pelvis.roll": wave(p, -5, 0.27), "pelvis.yaw": wave(p, -9), "chest.roll": wave(p, 7, 0.30), "chest.yaw": o.get("chest.yaw", 0) + wave(p, 13 if free else 7, 0.02),
+                "chest.pitch": lean - 4 * stamp, "head.pitch": -4 + 4 * stamp, "head.yaw": -0.5 * o.get("chest.yaw", 0) + wave(p, -5, 0.02),
+                # The blade is thrown up by each footfall and settles late.
+                "ar.y": o["ar.y"] - 0.030 * stamp + wave(p, 0.012, 0.42, 2), "ar.up": o["ar.up"] + 4 * stamp + wave(p, 3, 0.10),
             })
+            if free:
+                o.update({"al.hold": 0.0, "al.pitch": 8 - swing * np.cos(2 * np.pi * (p - 0.05)), "al.out": 20, "al.elbow": 26, "al.twist": 22})
             return o
 
         return stepping(name, g, body)
 
-    out.append(gait("warden.walk", 0.98, 1.10, -11, 14))
-    out.append(gait("warden.run", 1.72, 0.80, -20, 26))
-    # Overhead: a step back, both fists hauled up over the helm, a long hang there with the
-    # whole frame shaking, and down into the ground before it.
-    lift = P(GRIM, y=-0.02, z=0.10, chest__pitch=14, head__pitch=12, **arms_(pitch=110, out=8, elbow=70, twist=20, fist=1.0))
-    top = P(GRIM, y=0.012, z=0.13, chest__pitch=24, head__pitch=20, hl__heel=-10, hr__heel=-8, **arms_(pitch=172, out=2, elbow=44, twist=20, fist=1.0))
-    smash = P(GRIM, y=-0.22, z=-0.20, hl__z=-0.30, hr__z=0.10, hr__heel=-24, chest__pitch=-52, pelvis__pitch=-12, head__pitch=-10, **arms_(pitch=118, out=-6, elbow=4, twist=20, fist=1.0))
-    sunk = P(smash, y=-0.27, chest__pitch=-62, **arms_(pitch=92, out=-6, elbow=6, twist=20, fist=1.0))
-    strain = lambda t: {"chest.roll": 1.6 * np.sin(2 * np.pi * 11 * t) * float(0.55 < t < 0.98), "head.roll": 2.0 * np.sin(2 * np.pi * 11 * t + 1) * float(0.55 < t < 0.98)}
-    out.append(over("warden.overhead", 2.5, False, [(0.40, lift), (0.72, top), (0.97, P(top, chest__pitch=27, z=0.15)), (1.07, smash), (1.16, sunk), (1.75, P(sunk, y=-0.25)), (2.10, P(GRIM, y=-0.12, chest__pitch=-26))], GRIM, fn=strain, strike=1.0, recover=1.30))
-    # Backhand: the right fist drawn across to the left hip and flung out.
-    cock = P(GRIM, y=-0.08, z=0.04, chest__yaw=46, chest__pitch=-14, head__yaw=-16, pelvis__yaw=14, ar__pitch=48, ar__out=-46, ar__elbow=96, ar__twist=50, al__pitch=-12, al__out=26)
-    fling = P(GRIM, y=-0.10, z=-0.12, hl__z=-0.14, chest__yaw=-30, chest__pitch=-14, head__yaw=8, pelvis__yaw=-10, ar__pitch=72, ar__out=48, ar__elbow=8, ar__twist=10, al__pitch=24, al__out=30)
-    past = P(fling, chest__yaw=-48, ar__pitch=52, ar__out=82, ar__elbow=16)
-    out.append(over("warden.backhand", 1.25, False, [(0.34, cock), (0.50, P(cock, chest__yaw=52)), (0.58, fling), (0.68, past), (0.86, past)], GRIM, strike=0.53, recover=0.78))
+    out.append(gait("warden.walk", 0.98, 1.10, -11, 14, _blade(0.215, 1.195, -0.225, 134, -5), True))
+    out.append(gait("warden.run", 1.72, 0.80, -20, 26, _blade(0.300, 0.930, -0.060, 196, 20, chest__yaw=-24), False))
+    # Overhead: it gets under the blade, hauls it out of the ground and up with its back,
+    # the point trailing; hangs there with the whole frame shaking; and lets it fall. The
+    # blade stays where it fell, is wrenched at once, and comes free.
+    under = P(GRIM, _blade(0.04, 1.00, -0.36, -70, -6, 60), y=-0.13, chest__pitch=-24, head__pitch=4, z=-0.02)
+    haul = P(GRIM, _blade(0.10, 1.22, -0.40, 40, -8), y=-0.05, z=0.05, chest__pitch=4, chest__yaw=-10, head__pitch=6, hr__z=0.12)
+    top = P(GRIM, _blade(0.035, 1.80, -0.05, 138), y=0.005, z=0.12, chest__pitch=22, head__pitch=16, hl__heel=-10, hr__heel=-10, hr__z=0.12)
+    hung = P(top, _blade(0.035, 1.80, 0.00, 152), chest__pitch=27, z=0.145)
+    smash = P(GRIM, _blade(0.02, 0.86, -0.72, -10), y=-0.22, z=-0.20, hl__z=-0.30, hr__z=0.14, hr__heel=-26, chest__pitch=-50, pelvis__pitch=-12, head__pitch=-6)
+    sunk = P(smash, _blade(0.02, 0.62, -0.70, -26), y=-0.27, chest__pitch=-62, head__pitch=-12)
+    wrench = P(sunk, _blade(0.03, 0.68, -0.64, -29), y=-0.20, chest__pitch=-46, z=-0.13, chest__roll=6)
+    drawn = P(GRIM, _blade(0.08, 0.98, -0.34, -40, -6, 30), y=-0.10, z=-0.02, chest__pitch=-22)
+    strain = lambda t: {"chest.roll": 1.6 * np.sin(2 * np.pi * 11 * t) * float(0.62 < t < 0.94), "head.roll": 2.0 * np.sin(2 * np.pi * 11 * t + 1) * float(0.62 < t < 0.94), "ar.up": 1.5 * np.sin(2 * np.pi * 11 * t) * float(0.62 < t < 0.94)}
+    out.append(over("warden.overhead", 2.5, False, [(0.22, under), (0.46, haul), (0.72, top), (0.92, hung), (1.02, smash), (1.10, sunk), (1.42, sunk), (1.56, wrench), (1.70, P(sunk, y=-0.25)), (1.86, P(wrench, y=-0.17)), (2.12, drawn)], PLANTED, fn=strain, strike=1.0, recover=1.30))
+    # Backhand: the blade hauled round behind its left hip and swept level out to its right,
+    # its weight taking the whole body round after it.
+    low = P(GRIM, y=-0.10, hl__z=-0.10, hr__z=0.08)
+    cock = P(low, _blade(-0.20, 1.02, -0.20, 6, 128, 90), z=0.04, chest__yaw=48, chest__pitch=-16, head__yaw=-20, pelvis__yaw=16)
+    fling = P(low, _blade(0.14, 1.02, -0.56, -4, 4, 90), z=-0.12, hl__z=-0.16, chest__yaw=-16, chest__pitch=-20, head__yaw=4, pelvis__yaw=-8)
+    past = P(low, _blade(0.44, 1.06, -0.24, 4, -104, 90), z=-0.10, hl__z=-0.16, chest__yaw=-54, chest__pitch=-14, head__yaw=20, pelvis__yaw=-18, hl__heel=-14)
+    out.append(over("warden.backhand", 1.25, False, [(0.32, cock), (0.47, P(cock, chest__yaw=54, ar__across=138)), (0.56, fling), (0.66, past), (0.90, P(past, chest__yaw=-48, ar__across=-112))], PLANTED, strike=0.53, recover=0.78))
     return out
 
 

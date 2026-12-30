@@ -4,7 +4,10 @@
 // its seed the rest: a figure, a build, hair, and one of the choices for each place worn. A
 // piece named "" is nothing; `share` is how often one is drawn against the others (1 unless
 // given), and `dyes` colours it apart from the rest of its wearer. The game refuses a piece
-// or a clip the wardrobe has not. A later package's kinds and worn items are added to these.
+// or a clip the wardrobe has not. A calling's `works` are done at the blocks `at` names (their
+// names or tags): the server stands them by one, the first kind of them there is. Their people
+// (`dress` in cultures.ron) change the cloth and the cut of all but a calling that is
+// `uniform`. A later package's kinds and worn items are added to these.
 #![enable(implicit_some)]
 (
     figures: {
@@ -45,11 +48,13 @@
                 "man": [[(piece: "tunic", share: 1.6), (piece: "shirt")], [(piece: "trousers")], [(piece: ""), (piece: "vest")], [(piece: "", share: 2.0), (piece: "cap_flat"), (piece: "cap_knit", share: 0.7), (piece: "hood", share: 0.3)]],
                 "woman": [[(piece: "dress", share: 1.8), (piece: "tunic")], [(piece: "trousers")], [(piece: "", share: 1.4), (piece: "apron_waist"), (piece: "shawl", share: 0.7)], [(piece: "", share: 2.0), (piece: "kerchief")]],
             },
-            works: [(clip: "wipe"), (clip: "sweep")],
+            works: [(clip: "wipe", at: ["table"]), (clip: "sweep")],
+            loads: 0.25,
         ),
         "farmer": (
+            loads: 0.35,
             wear: [[(piece: "tunic"), (piece: "shirt")], [(piece: "trousers")], [(piece: "boots")], [(piece: "cord"), (piece: "belt")], [(piece: "hat_straw", share: 4.0), (piece: "kerchief", share: 0.5)], [(piece: "", share: 1.6), (piece: "vest", share: 0.7), (piece: "headband", share: 0.1)]],
-            works: [(clip: "hoe", at: ["farmland", "tilled", "crop"]), (clip: "tend", at: ["plant", "sapling", "leaves"]), (clip: "pitch", at: ["hay_bale"]), (clip: "hoe")],
+            works: [(clip: "hoe", at: ["farmland", "tilled", "crop"]), (clip: "tend", at: ["crop", "sapling", "leaves"]), (clip: "pitch", at: ["hay_bale"]), (clip: "hoe")],
         ),
         "herder": (
             manner: "staff",
@@ -58,22 +63,24 @@
             holds: "crook",
         ),
         "baker": (
+            loads: 0.35,
             wear: [[(piece: "shirt")], [(piece: "trousers")], [(piece: "shoes")], [(piece: "apron_bib")], [(piece: "cap_baker")]],
-            works: [(clip: "knead")],
+            works: [(clip: "knead", at: ["campfire", "table"]), (clip: "knead")],
         ),
         "miller": (
+            loads: 0.35,
             wear: [[(piece: "shirt"), (piece: "tunic")], [(piece: "trousers")], [(piece: "boots"), (piece: "shoes")], [(piece: "apron_bib")], [(piece: "cap_flat", share: 2.0), (piece: "cap_knit", share: 0.8)]],
-            works: [(clip: "sweep"), (clip: "knead")],
+            works: [(clip: "pitch", at: ["sack"]), (clip: "sweep")],
         ),
         "tanner": (
             wear: [[(piece: "shirt")], [(piece: "trousers")], [(piece: "boots")], [(piece: "apron_bib")], [(piece: "gloves")], [(piece: "headband"), (piece: ""), (piece: "cap_flat", share: 0.5)]],
-            works: [(clip: "scrape")],
+            works: [(clip: "scrape", at: ["water"]), (clip: "scrape")],
         ),
         "smith": (
             build: (shoulders: 1.12, chest: 1.12, limbs: 1.16, belly: 1.04, legs: 0.97, head: 0.97),
             wear: [[(piece: "shirt")], [(piece: "trousers")], [(piece: "boots")], [(piece: "apron_bib")], [(piece: "gloves")], [(piece: "headband", share: 2.0), (piece: "")]],
             beard: [(piece: "beard_full", share: 2.0), (piece: "beard_short"), (piece: "moustache", share: 0.6), (piece: "", share: 0.4)],
-            works: [(clip: "hammer")],
+            works: [(clip: "hammer", at: ["polished_basalt"]), (clip: "hammer")],
         ),
         "trader": (
             wear: [[(piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "belt")], [(piece: "pouch")], [(piece: "cloak", share: 2.0), (piece: "vest")], [(piece: "hat_trader")]],
@@ -85,22 +92,24 @@
                 "man": [[(piece: "shirt")], [(piece: "trousers")], [(piece: "vest"), (piece: "")], [(piece: "apron_waist")], [(piece: "")]],
                 "woman": [[(piece: "dress")], [(piece: "apron_waist")], [(piece: "kerchief"), (piece: "")]],
             },
-            works: [(clip: "wipe"), (clip: "sweep")],
+            works: [(clip: "wipe", at: ["table", "barrel"]), (clip: "sweep")],
+            loads: 0.2,
         ),
         "priest": (
             wear: [[(piece: "robe")], [(piece: "shoes")], [(piece: "cord")], [(piece: "hood", share: 2.0), (piece: "shawl")]],
             hair: {"man": [(piece: "hair_ring", share: 1.4), (piece: "hair_cropped")]},
             beard: [(piece: "", share: 2.0), (piece: "beard_short")],
-            works: [(clip: "pray")],
+            works: [(clip: "pray", at: ["altar"]), (clip: "pray")],
+            greets: "bow",
         ),
         "fisher": (
             wear: [[(piece: "shirt"), (piece: "tunic", share: 0.6)], [(piece: "trousers")], [(piece: "boots")], [(piece: "vest"), (piece: "")], [(piece: "hat_fisher", share: 3.0), (piece: "cap_knit")], [(piece: "belt"), (piece: "cord")]],
-            works: [(clip: "fish")],
+            works: [(clip: "fish", at: ["water"]), (clip: "lean")],
         ),
         "woodcutter": (
             wear: [[(piece: "shirt"), (piece: "tunic")], [(piece: "trousers")], [(piece: "boots")], [(piece: "vest", share: 2.0), (piece: "")], [(piece: "belt")], [(piece: "cap_knit", share: 2.0), (piece: "headband")], [(piece: "gloves"), (piece: "")]],
             beard: [(piece: "beard_full", share: 2.0), (piece: "beard_short", share: 1.4), (piece: "", share: 0.6)],
-            works: [(clip: "chop")],
+            works: [(clip: "chop", at: ["chopping_block", "log"]), (clip: "chop")],
         ),
         "elder": (
             manner: "elder",
@@ -119,6 +128,7 @@
         // Keeps the watch: mail under the town's colours, a kettle hat, spear and shield.
         "guard": (
             manner: "guard",
+            uniform: true,
             build: (shoulders: 1.08, chest: 1.08, limbs: 1.08),
             wear: [
                 [(piece: "trousers")], [(piece: "boots")],
@@ -164,7 +174,7 @@
         // Monsters in a person's shape: a body of their own, no clothes. Colours: moss, bark,
         // rags; the light in their eyes is `Iris`.
         "shambler": (manner: "shambler", bare: true, build: (legs: 1.0, arms: 1.06), wear: [[(piece: "shambler")]], dyes: {Iris: (196, 240, 110)}),
-        "hollow_warden": (manner: "warden", bare: true, build: (shoulders: 1.04), wear: [[(piece: "warden")]], dyes: {Metal: (96, 106, 120), Leather: (52, 48, 56), Trim: (72, 54, 80), Iris: (132, 226, 255)}),
+        "hollow_warden": (manner: "warden", bare: true, holds: "warden_blade", build: (shoulders: 1.04), wear: [[(piece: "warden")]], dyes: {Metal: (96, 106, 120), Leather: (52, 48, 56), Trim: (72, 54, 80), Iris: (132, 226, 255)}),
     },
 
     // What is worn, by its item (combat.ron `sets` and `shields`).

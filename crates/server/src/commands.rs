@@ -612,6 +612,14 @@ impl Server {
             let reach = Words::text(crate::barks::BARK_COMMAND_REACH as u32);
             return Ok(Words::key(if made > 0 { "command.creatures.barked" } else { "command.creatures.no_one_to_bark" }).with("bark", name).with("reach", reach));
         }
+        // To see one of a settlement's people at it: `/creatures visit smith`, `visit resting`.
+        if what == "visit" {
+            let spot = species.and_then(|who| self.beside_one(at, who)).ok_or_else(|| Words::key("command.creatures.no_one_to_visit").with("who", species.unwrap_or("-")))?;
+            let p = self.players.get_mut(&player).unwrap();
+            p.fall_start = None;
+            p.teleport(spot);
+            return Ok(Words::key("command.creatures.visited").with("who", species.unwrap_or("-")));
+        }
         let only = match species {
             Some(species) => Some(self.content.creatures.find(species).ok_or_else(|| Words::key("command.summon.unknown").with("name", species))?),
             None => None,

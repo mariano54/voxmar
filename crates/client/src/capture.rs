@@ -115,6 +115,8 @@ pub struct CapturePlugin {
     pub claim: bool,
     /// Keep looking at the nearest creature (`--face-creature`).
     pub face_creature: bool,
+    /// Leave the interface and the hand out of it (`--bare`).
+    pub bare: bool,
     /// The creature to summon and strike before the shot (see the module docs).
     pub strike: Option<String>,
     /// The skill whose next level to note before the shot (see the module docs).
@@ -196,6 +198,7 @@ impl Plugin for CapturePlugin {
             dressed: self.wear.is_empty(),
             repeat: self.repeat,
             face_creature: self.face_creature,
+            bare: self.bare,
             strike: self.strike.clone(),
             tend: self.tend.clone(),
             grid: self.grid.clone(),
@@ -211,12 +214,13 @@ impl Plugin for CapturePlugin {
         .add_systems(PostStartup, render_offscreen.run_if(|state: Res<Capture>| !state.windowed))
         .add_systems(
             Update,
-            (target_ui.run_if(|state: Res<Capture>, studio: Option<Res<crate::studio::Studio>>| !state.windowed && studio.is_none()), capture, measure_flicker.after(capture), record_clip.after(capture), list_spills.after(capture)),
+            (target_ui.run_if(|state: Res<Capture>, studio: Option<Res<crate::studio::Studio>>| !state.windowed && !state.bare && studio.is_none()), capture, measure_flicker.after(capture), record_clip.after(capture), list_spills.after(capture)),
         )
         .add_systems(
             Update,
             mine.after(crate::interact::InteractSystems).before(crate::breaking::EffectSystems).run_if(in_state(Screen::InGame)),
         )
+        .add_systems(Update, crate::studio::bare_hand.before(crate::creatures::ShowCreatures).run_if(in_state(Screen::InGame)).run_if(|state: Res<Capture>| state.bare))
         .add_systems(Update, open_in_clip.in_set(crate::hud::screens::ScreenSystems).run_if(in_state(Screen::InGame)))
         .add_systems(Update, (hold, wear, press, play, dig, showcase, fill_grid).before(crate::interact::InteractSystems).run_if(in_state(Screen::InGame)))
         .add_systems(
@@ -265,6 +269,7 @@ pub(crate) struct Capture {
     dressed: bool,
     repeat: bool,
     face_creature: bool,
+    bare: bool,
     strike: Option<String>,
     tend: Option<String>,
     grid: Option<Vec<String>>,
@@ -571,9 +576,15 @@ fn press(
     // `--face-creature`: the eye follows the nearest creature, as a player tracks one.
     if state.face_creature {
         let eye = player.eye();
-        if let Some(view) = creatures.views().min_by(|a, b| a.position.distance(eye).total_cmp(&b.position.distance(eye))) {
-            // At the middle of its body, as an aimed blow is.
-            let to = creatures.centre(&launch, view.id).map_or(view.position + Vec3::Y * 0.25, |(middle, _)| middle) - eye;
+        // One of a settlement's people near before the cat at their feet.
+        let away = |v: &voxmar_protocol::CreatureView| {
+            let person = launch.content.creatures.get(v.species).def.kind == voxmar_engine::creature::Kind::Villager;
+            v.position.distance(eye) + if person { 0.0 } else { 4.0 }
+        };
+        if let Some(view) = creatures.views().min_by(|a, b| away(a).total_cmp(&away(b))) {
+            // At the middle of it, or a person's breast.
+            let tall = launch.content.creatures.get(view.species).def.body.size.1 * view.scale;
+            let to = view.position + Vec3::Y * (tall * 0.6).max(0.25) - eye;
             player.yaw = (-to.x).atan2(-to.z);
             player.pitch = to.y.atan2(to.xz().length());
         }

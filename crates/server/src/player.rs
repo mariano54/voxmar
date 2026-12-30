@@ -283,7 +283,7 @@ impl Player {
     }
 
     pub fn view(&self) -> PlayerView {
-        PlayerView { id: self.id, name: Some(self.name.clone()), position: self.position, yaw: self.yaw, pitch: self.pitch, held: self.held(), worn: std::array::from_fn(|i| self.inventory.worn[i].map(|stack| stack.item)), fight: Default::default() }
+        PlayerView { id: self.id, name: Some(self.name.clone()), position: self.position, yaw: self.yaw, pitch: self.pitch, held: self.held(), worn: std::array::from_fn(|i| self.inventory.worn[i].map(|stack| stack.item)), fight: Default::default(), busy: Default::default() }
     }
 
     pub fn aabb(&self) -> Aabb {
