@@ -469,12 +469,12 @@ impl Server {
         let species = self.content.creatures.get(live.species);
         let def = &species.def;
         let to = (target - live.body.position).with_y(0.0);
-        let touching = live.body.size.0 * 0.5 + PLAYER_HALF + self.content.combat.feel.creature_clearance;
+        let stands = species.stands_off(live.scale, target.y - live.body.position.y, self.content.combat.feel.creature_clearance);
         let pace = match species.attack_at(live.attack).and_then(|a| a.pace).unwrap_or(self.content.combat.feel.tracking_pace) {
             Pace::Walk => def.movement.walk,
             Pace::Run => def.movement.run,
         };
-        let walking = to.length() > touching;
+        let walking = to.length() > stands;
         Some(voxmar_engine::creature::motion::Drive {
             wish: if walking { to.normalize_or_zero() } else { Vec3::ZERO },
             speed: if walking { pace * live.scale.max(0.5) * (1.0 - self.fights.slow(creature, self.game_secs())) } else { 0.0 },
@@ -895,19 +895,30 @@ impl Server {
                 return;
             }
         }
-        // The first player in its way: the nearest it has come to.
-        let touching = size.0 * scale * 0.5 + PLAYER_HALF + feel.creature_clearance + 0.2;
+        // The first player in its way: the nearest it has come to. One right before it is met
+        // by its front, where it stands off them (`Creature::stands_off`), not by its middle,
+        // which would leave its head behind their eyes; no wider for that to step out of.
+        let species = self.content.creatures.get(kind);
+        let half = size.0 * scale * 0.5 + PLAYER_HALF;
+        let touching = half + feel.creature_clearance + 0.2;
+        let off = |p: Vec3| species.stands_off(scale, p.y - body.position.y, feel.creature_clearance);
+        let ahead = |p: Vec3| (p - body.position).with_y(0.0).dot(charge.along);
         let struck = self
             .players
             .values()
             .filter(|p| p.joined && p.health.alive() && !p.allow_flight)
             .filter(|p| {
-                let to = (p.position - body.position).with_y(0.0);
-                to.length() <= touching && to.dot(charge.along) >= 0.0 && self.content.creatures.get(kind).level(body.position.y, p.position.y, scale)
+                let (to, along) = ((p.position - body.position).with_y(0.0), ahead(p.position));
+                let met = along <= off(p.position) && (to - charge.along * along).length() <= half;
+                (met || to.length() <= touching) && along >= 0.0 && species.level(body.position.y, p.position.y, scale)
             })
             .min_by(|a, b| (a.position - body.position).with_y(0.0).length_squared().total_cmp(&(b.position - body.position).with_y(0.0).length_squared()))
-            .map(|p| p.id);
-        if let Some(player) = struck {
+            .map(|p| (p.id, (off(p.position) - ahead(p.position)).clamp(0.0, moved)));
+        if let Some((player, past)) = struck {
+            // Back over the ground of this tick that took it further in than that.
+            if let Some(live) = self.creatures.live.get_mut(&creature) {
+                live.body.position -= charge.along * past;
+            }
             self.end_charge(creature, None);
             let lands = self.fights.now();
             self.fights.windups.push(Windup { creature, player, due: self.tick, early: 0.0, by_clock: lands, lands: Some(lands), contact: true });
@@ -964,16 +975,17 @@ impl Server {
     }
 
     /// A creature lunges up to `lunge` blocks the way it faces (its aim locked), stopping
-    /// where it would touch the player at `to`, or at a wall. Returns where it ends.
+    /// where it stands off the player at `to` (`Creature::stands_off`), or at a wall. Returns
+    /// where it ends.
     fn lunge(&mut self, creature: u32, to: Vec3, lunge: f32) -> Vec3 {
         let Some(live) = self.creatures.live.get(&creature) else { return to };
         let body = live.body;
         let forward = body.forward();
-        let touching = body.size.0 * 0.5 + PLAYER_HALF + self.content.combat.feel.creature_clearance;
-        // As far as its nearest pass by the player, short of touching them.
+        let stands = self.content.creatures.get(live.species).stands_off(live.scale, to.y - body.position.y, self.content.combat.feel.creature_clearance);
+        // As far as its nearest pass by the player, short of crowding them.
         let along = (to - body.position).with_y(0.0).dot(forward);
         let side = ((to - body.position).with_y(0.0) - forward * along).length();
-        let room = (touching * touching - side * side).max(0.0).sqrt();
+        let room = (stands * stands - side * side).max(0.0).sqrt();
         let go = lunge.min((along - room).max(0.0));
         let mut at = body.position;
         let steps = (go / LUNGE_STEP).ceil() as u32;

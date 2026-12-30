@@ -39,6 +39,10 @@ struct FindDef {
     from: Vec<String>,
     #[serde(default)]
     with: Option<String>,
+    /// Turns up in the work of a full station as it is emptied, not in a block broken: `from`
+    /// names the station's blocks' tag.
+    #[serde(default)]
+    worked: bool,
     chance: f32,
     by: u32,
     #[serde(default)]
@@ -71,6 +75,7 @@ pub struct Find {
     pub title: String,
     from: Vec<String>,
     with: Option<String>,
+    worked: bool,
     chance: f32,
     by: u32,
     first: u32,
@@ -112,8 +117,8 @@ fn resolve(def: FindDef, package: &str, content: &Content) -> Result<Find, Strin
     let blocks: &BlockRegistry = &content.blocks;
     let at = |why: String| format!("`{}`: {why}", def.name);
     let qualify = |name: &str| if name.contains(':') { name.to_owned() } else { format!("{package}:{name}") };
-    if !(def.chance > 0.0 && def.chance <= 0.2) || def.by == 0 || def.first >= def.by {
-        return Err(at(format!("a chance ({}) over 0 to 0.2, and a `first` ({}) short of its `by` ({})", def.chance, def.first, def.by)));
+    if !(def.chance > 0.0 && def.chance <= if def.worked { 0.5 } else { 0.2 }) || def.by == 0 || def.first >= def.by {
+        return Err(at(format!("a chance ({}) over 0 to 0.2 (0.5 for one `worked`), and a `first` ({}) short of its `by` ({})", def.chance, def.first, def.by)));
     }
     if def.from.is_empty() || !def.from.iter().all(|tag| blocks.tagged(tag).next().is_some()) {
         return Err(at(format!("from {:?}: every tag must be some block's", def.from)));
@@ -136,13 +141,13 @@ fn resolve(def: FindDef, package: &str, content: &Content) -> Result<Find, Strin
         Some((skill, xp)) => Some((content.skills.id(&format!("core:{skill}")).or_else(|| content.skills.id(skill)).ok_or_else(|| at(format!("no skill `{skill}`")))?, *xp)),
         None => None,
     };
-    Ok(Find { name: qualify(&def.name), title: def.title.clone(), loot: loot::resolve(&loot, blocks).map_err(at)?, one_of, xp, from: def.from.clone(), with: def.with.clone(), chance: def.chance, by: def.by, first: def.first })
+    Ok(Find { name: qualify(&def.name), title: def.title.clone(), loot: loot::resolve(&loot, blocks).map_err(at)?, one_of, xp, from: def.from.clone(), with: def.with.clone(), worked: def.worked, chance: def.chance, by: def.by, first: def.first })
 }
 
 impl Find {
     /// Whether it may turn up in `block`, broken with `held`.
     fn hides_in(&self, block: &BlockDef, held: Option<&BlockDef>) -> bool {
-        (block.has_tag("natural") || block.has_tag("grass")) && self.from.iter().any(|tag| block.has_tag(tag)) && self.with.as_ref().is_none_or(|tool| held.is_some_and(|h| h.has_tag(tool)))
+        !self.worked && (block.has_tag("natural") || block.has_tag("grass")) && self.from.iter().any(|tag| block.has_tag(tag)) && self.with.as_ref().is_none_or(|tool| held.is_some_and(|h| h.has_tag(tool)))
     }
 
     /// What it holds this time.
@@ -168,13 +173,26 @@ impl Server {
         let finds = self.finds.clone();
         let (def, held) = (blocks.def(block), held.map(|h| blocks.def(h)));
         let fits: Vec<&Find> = finds.finds.iter().filter(|f| f.hides_in(def, held)).collect();
+        self.seek_among(agent, pos, &fits, finds.gap)
+    }
+
+    /// `agent` emptied a full station at `pos` that had done its work (`block`, as it showed):
+    /// whether something came out of it besides (a firing that went uncommonly well).
+    pub(crate) fn seek_work(&mut self, agent: PlayerId, pos: IVec3, block: BlockId) -> bool {
+        let (blocks, finds) = (self.content.blocks.clone(), self.finds.clone());
+        let def = blocks.def(block);
+        let fits: Vec<&Find> = finds.finds.iter().filter(|f| f.worked && f.from.iter().any(|tag| def.has_tag(tag))).collect();
+        self.seek_among(agent, pos, &fits, 0)
+    }
+
+    fn seek_among(&mut self, agent: PlayerId, pos: IVec3, fits: &[&Find], gap: u32) -> bool {
         let Some(player) = self.players.get_mut(&agent).filter(|p| !p.allow_flight) else { return false };
         if fits.is_empty() {
             return false;
         }
-        let since = player.tallies.entry(SINCE.into()).or_insert(finds.gap);
+        let since = player.tallies.entry(SINCE.into()).or_insert(gap);
         *since += 1;
-        let rested = *since > finds.gap;
+        let rested = *since > gap;
         let mut found = None;
         for find in fits {
             let first = if player.journal.get(Page::Discoveries, &find.name).is_some() { 0 } else { find.first };
@@ -186,6 +204,7 @@ impl Server {
             }
         }
         let Some(find) = found else { return false };
+        let find: &Find = find;
         let player = self.players.get_mut(&agent).expect("checked above");
         player.tallies.insert(SINCE.into(), 0);
         player.tallies.insert(format!("{SINCE}:{}", find.name), 0);
@@ -244,6 +263,19 @@ mod tests {
         }
     }
 
+    /// Now and then a full kiln's firing goes uncommonly well, the first within a few loads.
+    #[test]
+    fn a_full_kiln_now_and_then_fires_well() {
+        let mut server = crate::test_server();
+        let centre = pen(&mut server, 4);
+        join(&mut server, centre.as_vec3());
+        let kiln = server.content.blocks.expect("base:pit_kiln_fired");
+        let at: Vec<u32> = (1..=200).filter(|_| server.seek_work(1, centre, kiln)).collect();
+        assert!(at[0] <= 4 && at.windows(2).all(|w| w[1] - w[0] <= 9) && (25..80).contains(&at.len()), "{at:?}");
+        let stone = server.content.blocks.expect("base:stone");
+        assert!(!(0..100).any(|_| server.seek_work(1, centre, stone)));
+    }
+
     /// Plain stone by hand gives no geode, creative players find nothing, and what a player
     /// set down hides nothing (`break_loot` asks only of natural cells).
     #[test]
@@ -255,7 +287,7 @@ mod tests {
         assert!(found(&mut server, "base:oak_planks", None, 500).is_empty());
         server.players.get_mut(&1).unwrap().allow_flight = true;
         assert!(found(&mut server, "base:oak_leaves", None, 500).is_empty());
-        assert_eq!(server.finds.iter().count(), 4);
+        assert_eq!(server.finds.iter().count(), 5);
     }
 
     /// A file a find could not come from is refused, naming it.

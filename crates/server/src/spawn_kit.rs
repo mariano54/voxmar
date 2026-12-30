@@ -42,6 +42,9 @@ struct KitFile {
     /// minutes before its own takes over.
     #[serde(default)]
     fair: Option<(String, f32)>,
+    /// The wandering party that comes to a player at a new world's first dusk, once.
+    #[serde(default)]
+    guest: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +89,7 @@ pub struct SpawnKit {
     pieces: Vec<(BlockId, u8, u8, u8)>,
     pub camp: Option<Camp>,
     pub fair: Option<(String, f32)>,
+    pub guest: Option<String>,
 }
 
 impl SpawnKit {
@@ -127,7 +131,7 @@ impl SpawnKit {
             if def.fair.as_ref().is_some_and(|(_, minutes)| !(0.0..=60.0).contains(minutes)) {
                 return Err(at(&"fair weather opens a world for 0 to 60 minutes"));
             }
-            kit = SpawnKit { near: def.near, pieces, camp, fair: def.fair };
+            kit = SpawnKit { near: def.near, pieces, camp, fair: def.fair, guest: def.guest.map(|name| if name.contains(':') { name } else { format!("{}:{name}", file.package) }) };
         }
         Ok(kit)
     }
@@ -224,20 +228,24 @@ impl SpawnKit {
     pub fn camp_sites(&self, land: &Overworld, spawn: Vec3, ahead: Vec3) -> Vec<IVec2> {
         let Some(camp) = &self.camp else { return Vec::new() };
         let mut sites: Vec<(i32, IVec2)> = Vec::new();
-        for out in 0..5 {
-            let far = camp.away.0 + (camp.away.1 - camp.away.0) * out as f32 / 4.0;
-            // A little off the middle of the view first: straight ahead is the vista's. Where
-            // that is water or a slope, further round, and at last behind.
-            for (turn, bend) in [14.0f32, -14.0, 22.0, -22.0, 6.0, -6.0, 32.0, -32.0, 48.0, -48.0, 70.0, -70.0, 95.0, -95.0, 130.0, -130.0, 180.0].into_iter().enumerate() {
-                let at = spawn + Quat::from_rotation_y(bend.to_radians()) * ahead * far;
+        let (near, far) = camp.away;
+        // Every two blocks out, past the range it is meant for if need be, and every way
+        // round, a little off the middle of the view first: straight ahead is the vista's.
+        for out in (near as i32 / 2 * 2 - 4..=far as i32 + 10).step_by(2) {
+            for turn in 0..24 {
+                let bend = 14.0 + 15.0 * (turn / 2) as f32;
+                let bend = if turn % 2 == 0 { bend } else { -bend };
+                let at = spawn + Quat::from_rotation_y(bend.to_radians()) * ahead * out as f32;
                 let middle = IVec2::new(at.x.floor() as i32, at.z.floor() as i32);
-                let heights: Vec<i32> = (-1..=1).flat_map(|z| (-1..=1).map(move |x| (x, z))).map(|(x, z)| land.height(middle.x + x * CAMP, middle.y + z * CAMP)).collect();
-                let (low, high) = (heights.iter().copied().min().unwrap_or(0), heights.iter().copied().max().unwrap_or(0));
-                let off = (heights[4] + 1 - spawn.y as i32).abs();
-                if low < SEA_LEVEL || high - low > 2 || off > 5 {
+                let height = land.height(middle.x, middle.y);
+                let off = (height + 1 - spawn.y as i32).abs();
+                let level = |&(_, x, z): &(BlockId, i32, i32)| (land.height(middle.x + x, middle.y + z) - height).abs();
+                if height < SEA_LEVEL || off > 7 || camp.pieces.iter().any(|p| level(p) > 1) {
                     continue;
                 }
-                sites.push(((high - low) * 3 + off * 2 + turn as i32 * 2 + out, middle));
+                let steps: i32 = camp.pieces.iter().map(level).sum();
+                let wide = (near as i32 - out).max(out - far as i32).max(0);
+                sites.push((steps * 3 + off * 2 + turn * 2 + wide * 2, middle));
             }
         }
         sites.sort_unstable_by_key(|&(cost, at)| (cost, at.x, at.y));
@@ -274,11 +282,51 @@ impl SpawnKit {
     }
 }
 
+impl crate::Server {
+    /// At a new world's first dusk, whoever left the fire by the spawn comes to a player
+    /// (`guest`): out of the dark a little way off, where nobody is looking. Once a world.
+    pub(crate) fn first_dusk(&mut self) {
+        const SOON: f32 = 0.35;
+        if self.meta.first_guest || self.day < f64::from(voxmar_protocol::TICKS_PER_DAY as u32) * 0.4 {
+            return;
+        }
+        if self.day >= voxmar_protocol::TICKS_PER_DAY as f64 {
+            self.meta.first_guest = true;
+            return;
+        }
+        if self.daylight() > SOON {
+            return;
+        }
+        let kit = SpawnKit::load(&self.content.files, &self.content.blocks).expect("checked by load_content");
+        let Some(event) = kit.guest.and_then(|name| self.content.wandering.iter().position(|(_, event)| event.def.name == name)) else {
+            self.meta.first_guest = true;
+            return;
+        };
+        let callers: Vec<Vec3> = self.players.values().filter(|p| p.joined && p.health.alive() && !p.allow_flight).map(|p| p.position).collect();
+        for at in callers {
+            for i in 0..12u64 {
+                let turn = (mix(self.meta.seed ^ self.tick, i) % 628) as f32 / 100.0;
+                let far = 10.0 + i as f32 * 0.5;
+                let Some(spot) = self.standing_spot((at.x + turn.cos() * far).floor() as i32, (at.z + turn.sin() * far).floor() as i32, at.y as i32) else { continue };
+                if (spot.y as f32 - at.y).abs() > 5.0 || self.seen_by_a_player(spot, 60.0) {
+                    continue;
+                }
+                let player = self.players.iter().find(|(_, p)| p.position == at).map(|(&id, _)| id);
+                if self.begin_event_at(player, event, spot, self.meta.seed, true).is_some() {
+                    self.meta.first_guest = true;
+                    return;
+                }
+            }
+        }
+    }
+}
+
 /// The way worth waking to from `from` (a player's feet), as a unit direction over the
 /// ground: open before them, with far land in sight, a height or water on the skyline, and
-/// no slope or wood in their face. From the land's heights alone, so it is quick and the same
-/// on every machine.
-pub fn view(land: &Overworld, from: Vec3) -> Vec3 {
+/// no slope or wood in their face, nor a bush or a trunk that `stands` close before their
+/// eyes. From the land's heights and what is loaded about them, so it is quick and the same on
+/// every machine.
+pub fn view(land: &Overworld, from: Vec3, stands: impl Fn(IVec3) -> bool) -> Vec3 {
     const FAR: [f32; 12] = [6.0, 10.0, 15.0, 22.0, 32.0, 46.0, 66.0, 95.0, 135.0, 190.0, 270.0, 380.0];
     let eye = from.y + voxmar_engine::physics::player::EYE_HEIGHT;
     let way = |i: usize| Quat::from_rotation_y(i as f32 / WAYS as f32 * std::f32::consts::TAU) * Vec3::NEG_Z;
@@ -305,6 +353,12 @@ pub fn view(land: &Overworld, from: Vec3) -> Vec3 {
                 }
                 water |= ground < SEA_LEVEL - 1 && far >= 15.0;
             }
+        }
+        // What stands right before them, a glance down to a glance up: the nearer, the worse.
+        for pitch in [-0.25f32, -0.08, 0.08] {
+            let look = way(i) + Vec3::Y * pitch;
+            let shut = (2..=20).map(|k| k as f32 * 0.5).find(|&d| stands((from.with_y(eye) + look * d).floor().as_ivec3()));
+            score -= shut.map_or(0.0, |d| 1.1 * (1.0 - d / 11.0));
         }
         score + if water { 1.0 } else { 0.0 }
     };
@@ -420,6 +474,53 @@ mod tests {
         assert!(before >= 3, "{before} flint before the player");
         let (at, tick) = (voxmar_engine::glam::Vec2::new(spawn.x, spawn.z), server.tick);
         assert_eq!(server.weather.forced_at(at, tick).map(|(preset, _)| preset.short_name().to_owned()), kit.fair.map(|(name, _)| name));
+    }
+
+    /// Which seeds' spawns have a camp, how far off and how far from straight ahead: `SEEDS=5,7
+    /// cargo test --profile iter -p voxmar_server camp_census -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a census: prints where the camp lies from real spawns"]
+    fn camp_census() {
+        let seeds: Vec<u64> = std::env::var("SEEDS").map_or_else(|_| (1..=12).collect(), |s| s.split(',').map(|s| s.trim().parse().unwrap()).collect());
+        let content = crate::test_content();
+        let fire = content.blocks.expect("base:campfire");
+        for seed in seeds {
+            let mut config = crate::ServerConfig { seed, draw_key: Some(crate::TEST_DRAW_KEY), ..Default::default() };
+            let (save, meta) = crate::open_world(&mut config).expect("no save to open");
+            let (_, incoming) = crossbeam_channel::unbounded();
+            let (_, console) = crossbeam_channel::unbounded();
+            let mut server = crate::Server::new(config, meta, save, crate::save::WorldState::default(), content.clone(), incoming, console);
+            let (spawn, ahead) = (server.spawn, server.spawn_view());
+            let feet = spawn.floor().as_ivec3();
+            let lit = (-36..=36).flat_map(|x| (-36..=36).flat_map(move |z| (-10..=10).map(move |y| feet + IVec3::new(x, y, z)))).find(|&p| server.world.block(p) == Some(fire));
+            let to = lit.map(|p| (p.as_vec3() + 0.5 - spawn).with_y(0.0));
+            println!("camp: seed {seed} faces {:.2}, {:.2}: {}", ahead.x, ahead.z, to.map_or("none".into(), |to| format!("{:.0} blocks off, {:.0} degrees from ahead", to.length(), to.angle_between(ahead).to_degrees())));
+        }
+    }
+
+    /// Whoever left the fire comes at the first dusk, once, near a player and out of their
+    /// sight; not by day, nor in a world past its first.
+    #[test]
+    fn the_camper_comes_back_at_the_first_dusk() {
+        let mut server = crate::test_server();
+        let at = server.spawn;
+        crate::creatures::cornered_tests::join(&mut server, at);
+        server.day = 6_000.0;
+        server.first_dusk();
+        assert!(server.creatures.live.is_empty() && !server.meta.first_guest);
+        let dusk = (12_000..24_000).step_by(50).find(|&t| voxmar_engine::creature::daylight(t) < 0.3).unwrap();
+        server.day = dusk as f64;
+        for _ in 0..40 {
+            server.tick += 1;
+            server.first_dusk();
+        }
+        let came: Vec<f32> = server.creatures.live.values().map(|c| c.body.position.distance(at)).collect();
+        assert!(server.meta.first_guest && came.len() == 1 && (8.0..20.0).contains(&came[0]), "{came:?}");
+        let mut later = crate::test_server();
+        crate::creatures::cornered_tests::join(&mut later, at);
+        later.day = dusk as f64 + voxmar_protocol::TICKS_PER_DAY as f64;
+        later.first_dusk();
+        assert!(later.creatures.live.is_empty() && later.meta.first_guest);
     }
 
     /// The kit lays only into air on natural ground, never on what a player placed.
