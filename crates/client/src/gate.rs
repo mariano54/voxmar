@@ -14340,8 +14340,9 @@ impl SwingWatch {
 
 /// The gate's frame for the watched swing (game seconds).
 const SWING_FRAME: f32 = 1.0 / 60.0;
-/// Server seconds the watched swing has to play out and be answered.
-const SWING_WAIT: f32 = 4.0;
+/// Server seconds the watched swing has to play out and be answered: some sixty frames, as the
+/// hand stays out ready for the next blow, on a machine drawing as few as six a second.
+const SWING_WAIT: f32 = 12.0;
 
 /// Watches the weapon step's first swing: pressed once the bear is in reach and aimed at,
 /// then followed each frame until its stroke is back at rest and the server has answered

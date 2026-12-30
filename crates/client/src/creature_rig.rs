@@ -20,6 +20,7 @@ use voxmar_engine::creature::rig::Rig;
 use voxmar_engine::creature::{CreatureRegistry, Style};
 
 use crate::creature_anim::Moves;
+use crate::render::lamps::Lamps;
 
 /// Where the models are, under the assets.
 pub const FOLDER: &str = "models/creatures";
@@ -45,6 +46,10 @@ pub struct BodyLight {
     pub level: Vec4,
     pub flash: Vec4,
     pub tint: Vec4,
+    /// Where the lamp that lights it stands and its level (0..1; 0 for none).
+    pub lamp: Vec4,
+    /// That lamp's hue where it is no flame's, times how much of it is not, and that share.
+    pub lamp_colour: Vec4,
 }
 
 /// How strongly the sky rims a creature's edges.
@@ -55,12 +60,21 @@ impl BodyLight {
     /// `glows`.
     pub fn new(sky: u8, block: u8, glows: bool) -> Self {
         let level = Vec4::new(f32::from(sky) / 15.0, f32::from(block) / 15.0, f32::from(u8::from(glows)), RIM);
-        Self { level, flash: Vec4::ZERO, tint: Vec4::ONE }
+        Self { level, flash: Vec4::ZERO, tint: Vec4::ONE, lamp: Vec4::ZERO, lamp_colour: Vec4::ZERO }
     }
 
-    /// A blow's red over it (0..1), and its white over that, if it shows.
-    pub fn struck(mut self, red: f32, white: bool) -> Self {
-        self.flash = if white { Vec4::new(1.15, 1.15, 1.12, 0.58) } else { Vec4::new(0.85, 0.07, 0.04, red.clamp(0.0, 1.0) * 0.62) };
+    /// Lit from where the lamps about `at` stand, in their colour, as the ground there is.
+    pub fn by_lamp(mut self, lamps: &Lamps, at: Vec3) -> Self {
+        if self.level.y > 0.0 {
+            (self.lamp, self.lamp_colour) = lamps.around(at + Vec3::Y * 0.8);
+        }
+        self
+    }
+
+    /// A blow's red over it, and its white giving way to that (each 0..1).
+    pub fn struck(mut self, red: f32, white: f32) -> Self {
+        let red = Vec4::new(0.85, 0.07, 0.04, red.clamp(0.0, 1.0) * 0.62);
+        self.flash = red.lerp(Vec4::new(1.3, 1.3, 1.24, 0.62), white.clamp(0.0, 1.0));
         self
     }
 }

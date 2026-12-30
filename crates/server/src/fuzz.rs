@@ -378,7 +378,7 @@ fn saved_files(dir: &std::path::Path) -> std::collections::BTreeMap<String, Vec<
         for entry in std::fs::read_dir(dir.join(folder)).into_iter().flatten().flatten().filter(|e| e.path().is_file()) {
             let name = format!("{folder}/{}", entry.file_name().to_string_lossy());
             let mut bytes = std::fs::read(entry.path()).unwrap();
-            if name == "/world.ron" {
+            if name == "/world.ron" || name == "/world.ron.bak" {
                 let text = String::from_utf8(bytes).unwrap();
                 bytes = text.lines().filter(|l| !["last_played:", "generation:"].iter().any(|k| l.trim_start().starts_with(k))).collect::<Vec<_>>().join("\n").into_bytes();
             }

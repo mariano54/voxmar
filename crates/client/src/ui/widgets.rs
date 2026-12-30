@@ -605,6 +605,20 @@ impl Meter {
     pub fn trail(&self) -> Entity {
         self.trail
     }
+
+    /// What fills it.
+    pub fn fill(&self) -> Entity {
+        self.fill
+    }
+}
+
+/// What moves in a meter, filling `track` with `piece` and with no words: for a meter with
+/// a frame of its own (a boss's).
+pub fn spawn_fill(track: &mut ChildSpawnerCommands, piece: Piece) -> Meter {
+    let node = Node { position_type: PositionType::Absolute, left: Val::ZERO, width: Val::Percent(0.0), height: Val::Percent(100.0), ..default() };
+    let trail = track.spawn((node.clone(), BackgroundColor(TRAIL), TrailWait(0.0))).id();
+    let fill = track.spawn((node, piece.image())).id();
+    Meter { fill, trail, label: Entity::PLACEHOLDER }
 }
 
 /// The colour of what a meter lost lately, before it drains away.
@@ -633,8 +647,7 @@ pub fn spawn_meter(parent: &mut ChildSpawnerCommands, font: &Handle<Font>, piece
         };
         // The track's inside, which the fill, what was lost and the notches lie over.
         well.spawn(Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }).with_children(|track| {
-            trail = track.spawn((inside(0.0, 0.0), BackgroundColor(TRAIL), TrailWait(0.0))).id();
-            fill = track.spawn((inside(0.0, 0.0), piece.image())).id();
+            Meter { fill, trail, .. } = spawn_fill(track, piece);
             // Notches every tenth, to read the meter at a glance.
             for tick in 1..TICKS {
                 let mut notch = inside(tick as f32 * 100.0 / TICKS as f32, 0.0);
