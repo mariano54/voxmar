@@ -35,7 +35,7 @@
             // left and turning into shade below.
             "block/cobbled_{name}": (palettes: {"main": "{name}"}, layers: [
                 Paint(palette: "main", base: 0.62, shade: [
-                    Cells(count: (3, 3), jitter: 0.75, value: 0.26, edge: -0.9, bevel: 0.4, lip: 0.24, round: 0.16, warp: 1.0, straddle: true),
+                    Cells(count: (3, 3), jitter: 0.75, value: 0.26, edge: -0.85, bevel: 0.36, lip: 0.15, round: 0.16, warp: 1.0, straddle: true),
                     Noise(cells: (8, 8), amount: 0.12),
                 ], clean: true),
             ]),
